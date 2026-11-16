@@ -2,7 +2,7 @@
 
 **Read, write, calculate, template and render Word, Excel and PowerPoint documents (OOXML, legacy binary, RTF, ODF) in pure .NET. Not affiliated with Microsoft.**
 
-This package lays out documents, workbooks and presentations by its own implementation of the Office layout rules (a preview, not yet published) and paints them into a display list, which becomes tagged PDF (optionally PDF/UA-1 or PDF/A-2a) or page images (PNG, JPEG, TIFF, WebP, SVG). It also draws DrawingML shapes, charts, SmartArt, equations and embedded metafiles. How closely the result matches Office is checked against Office's own PDF export at the 1.0 gate; until then treat the layout as implemented, not verified.
+This package lays out documents, workbooks and presentations by its own implementation of the Office layout rules and paints them into a display list, which becomes tagged PDF (optionally PDF/UA-1 or PDF/A-2a) or page images (PNG, JPEG, TIFF, WebP, SVG). It also draws DrawingML shapes, charts, SmartArt, equations and embedded metafiles. How closely the result matches Office is checked against Office's own PDF export at the 1.0 gate; until then treat the layout as implemented, not verified.
 
 ```csharp
 using RecursiveAI.OneDocument;

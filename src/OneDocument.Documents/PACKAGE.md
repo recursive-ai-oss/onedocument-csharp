@@ -2,7 +2,7 @@
 
 **Read, write, calculate, template and render Word, Excel and PowerPoint documents (OOXML, legacy binary, RTF, ODF) in pure .NET. Not affiliated with Microsoft.**
 
-This package is the word-processing part of OneDocument (a preview, not yet published). It opens, edits and saves DOCX, DOCM, DOTX, DOTM and Flat OPC documents, and reads and writes RTF, ODT, HTML and Markdown through the same model:
+This package is the word-processing part of OneDocument. It opens, edits and saves DOCX, DOCM, DOTX, DOTM and Flat OPC documents, and reads and writes RTF, ODT, HTML and Markdown through the same model:
 
 - **Lossless.** Parts you did not edit are written back byte-identical (stored entries are copied, not recompressed). Edited parts keep unknown elements, attributes, prefixes, `mc:AlternateContent` and `extLst` in their original order.
 - **Lazy.** Opening reads the package structure and the main part; every other part is read when you first use it. Nothing is recalculated or changed by opening.
