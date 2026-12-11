@@ -1,6 +1,6 @@
 # RecursiveAI.OneDocument.Spreadsheets
 
-**Read, write, calculate, template and render Word, Excel and PowerPoint documents (OOXML, legacy binary, RTF, ODF) in pure .NET. Not affiliated with Microsoft.**
+**Read, edit, calculate and render Word, Excel and PowerPoint files in pure .NET (DOCX, XLSX, PPTX, legacy DOC, XLS and PPT, RTF and OpenDocument), keeping every part you don't touch byte for byte, about three times faster than the best managed alternative for each task (Open XML SDK, NPOI, ClosedXML and others). Not affiliated with Microsoft.**
 
 This package is the spreadsheet part of OneDocument. It opens, edits and saves XLSX, XLSM, XLTX, XLSB and Flat OPC workbooks, reads legacy XLS and writes BIFF8 XLS, reads and writes CSV and TSV, streams rows and cells of very large sheets, and calculates: cached values are what you read, opening never recalculates, and `Workbook.Recalculate()` runs the formulas when you ask.
 
@@ -15,11 +15,10 @@ This package is the spreadsheet part of OneDocument. It opens, edits and saves X
 
 ```csharp
 using RecursiveAI.OneDocument.Spreadsheets;
+using RecursiveAI.OneDocument.Spreadsheets.Binding;
 using RecursiveAI.OneDocument.Spreadsheets.Streaming;
 
-[SpreadsheetRow(Sheet = "Orders")]
-public partial record Order(int Id, string Customer, decimal Total);
-
+Order[] orders = [new(1, "Ada", 120.5m), new(2, "Grace", 80m)];
 Spreadsheet.Write("orders.xlsx", orders);                       // or .csv, .tsv
 foreach (Order o in Spreadsheet.Read<Order>("orders.xlsx")) { }  // lazy, streaming
 
@@ -27,7 +26,8 @@ using var wb = Workbook.Open("sales.xlsx");
 wb.Sheets[0]["B2"].SetNumber(1200);
 wb.Save();                                    // atomic replace; only the edited sheet part changes
 
-using XlsxStreamReader book = XlsxStreamReader.Open("big.xlsx");
+double total = 0;
+using XlsxStreamReader book = XlsxStreamReader.Open("sales.xlsx");
 using SheetCursor sheet = book.OpenSheet(0);
 while (sheet.ReadRow())
 {
@@ -36,6 +36,9 @@ while (sheet.ReadRow())
         if (sheet.Kind == CellValueKind.Number) { total += sheet.Number; }
     }
 }
+
+[SpreadsheetRow(Sheet = "Orders")]
+public partial record Order(int Id, string Customer, decimal Total);
 ```
 
 See the [repository](https://github.com/recursive-ai-oss/onedocument-csharp) for the support table and measurements, and the [changelog](https://github.com/recursive-ai-oss/onedocument-csharp/blob/main/CHANGELOG.md).

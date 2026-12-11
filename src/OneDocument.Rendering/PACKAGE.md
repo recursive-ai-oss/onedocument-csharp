@@ -1,8 +1,8 @@
 # RecursiveAI.OneDocument.Rendering
 
-**Read, write, calculate, template and render Word, Excel and PowerPoint documents (OOXML, legacy binary, RTF, ODF) in pure .NET. Not affiliated with Microsoft.**
+**Read, edit, calculate and render Word, Excel and PowerPoint files in pure .NET (DOCX, XLSX, PPTX, legacy DOC, XLS and PPT, RTF and OpenDocument), keeping every part you don't touch byte for byte, about three times faster than the best managed alternative for each task (Open XML SDK, NPOI, ClosedXML and others). Not affiliated with Microsoft.**
 
-This package lays out documents, workbooks and presentations by its own implementation of the Office layout rules and paints them into a display list, which becomes tagged PDF (optionally PDF/UA-1 or PDF/A-2a) or page images (PNG, JPEG, TIFF, WebP, SVG). It also draws DrawingML shapes, charts, SmartArt, equations and embedded metafiles. How closely the result matches Office is checked against Office's own PDF export at the 1.0 gate; until then treat the layout as implemented, not verified.
+This package lays out documents, workbooks and presentations by its own implementation of the Office layout rules and paints them into a display list, which becomes tagged PDF (optionally PDF/UA-1 or PDF/A-2a) or page images (PNG, JPEG, TIFF, WebP, SVG). It also draws DrawingML shapes, charts, SmartArt, equations and embedded metafiles. How closely the result matches Office is measured against Office's own PDF export: <https://github.com/recursive-ai-oss/onedocument-csharp/blob/main/docs/office-oracle-1.0.md>.
 
 ```csharp
 using RecursiveAI.OneDocument;

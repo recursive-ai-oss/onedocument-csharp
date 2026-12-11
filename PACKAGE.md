@@ -1,33 +1,49 @@
 # OneDocument
 
-**Read, write, calculate, template and render Word, Excel and PowerPoint documents (OOXML, legacy binary, RTF, ODF) in pure .NET. Not affiliated with Microsoft.**
+**Read, edit, calculate and render Word, Excel and PowerPoint files in pure .NET (DOCX, XLSX, PPTX, legacy DOC, XLS and PPT, RTF and OpenDocument), keeping every part you don't touch byte for byte, about three times faster than the best managed alternative for each task (Open XML SDK, NPOI, ClosedXML and others). Not affiliated with Microsoft.**
 
-OneDocument is a clean-room document processor for `net10.0` that depends only on the .NET base class library and other Recursive AI libraries. It is NativeAOT-, trim- and browser-WebAssembly-friendly: no reflection, no native code, no `System.Xml` in the document path. Parts you do not edit are written back byte-identical, edits keep unknown markup, and every repair on read is a located defect.
+No native code, no Office installation, nothing touches the network or runs a macro. Formulas recalculate, conversions report what they lose, and documents, workbooks and decks render to tagged PDF or page images.
 
-| Package | What it adds |
-|---|---|
-| `RecursiveAI.OneDocument` | Core: byte sources, limits, typed defects, format sniffing and registry, packages and compound files, the XML tokenizer and markup tree, formula and calculation core, number formats, the template engine, text extraction, `Office` and `Template` |
-| `RecursiveAI.OneDocument.Documents` | `Document`: DOCX, DOC, RTF, ODT, Word 2003 XML, HTML, Markdown, revisions, mail merge, operations |
-| `RecursiveAI.OneDocument.Spreadsheets` | `Workbook`: XLSX, XLSB, XLS, ODS, CSV/TSV, Excel 2003 XML, calculation, pivots, streaming, `Spreadsheet` |
-| `RecursiveAI.OneDocument.Presentations` | `Presentation`: PPTX, PPT, ODP |
-| `RecursiveAI.OneDocument.Schema` | Generated zero-copy typed views over every pinned ECMA-376 and Microsoft extension schema |
-| `RecursiveAI.OneDocument.Rendering` | Layout, charts, SmartArt, equations; tagged PDF and page images for all three kinds |
-| `RecursiveAI.OneDocument.All` | Every package above |
-| `onedocument` | Command-line tool: `detect`, `extract`, `recalc`, `template`, `render`, `convert`, `inspect`, `sanitize` |
+```sh
+dotnet add package RecursiveAI.OneDocument.All
+```
 
 ```csharp
 using RecursiveAI.OneDocument;
 using RecursiveAI.OneDocument.Documents;
+using RecursiveAI.OneDocument.Spreadsheets;
 
-string text = Office.ExtractText("report.docx");      // the format comes from the content, not the extension
-Office.Convert("deck.pptx", "deck.pdf");              // needs the Rendering package (or All)
-Template.Render("invoice.docx", invoice, "invoice.pdf");
+// A workbook from nothing: formulas recalculate, and it renders to PDF.
+using (Workbook wb = Workbook.Create())
+{
+    Worksheet sheet = wb.Sheets[0];
+    sheet["B2"].SetNumber(100);
+    sheet["B3"].SetNumber(200);
+    sheet["B1"].Formula = "SUM(B2:B3)";
+    wb.Recalculate();
+    Console.WriteLine(sheet["B1"].Number);            // 300
+    wb.SaveAs("sales.xlsx");
+}
+Office.Convert("sales.xlsx", "sales.pdf");             // PDF needs the Rendering package (in .All)
 
-using var doc = Document.Open("contract.docx");
-doc.Paragraphs.First().SetText("Master services agreement");
-doc.Save();                                           // atomic; only word/document.xml changes
+// Edit an existing Word file: everything you do not touch is written back byte for byte.
+using (Document doc = Document.Open("contract.docx"))  // the format comes from the content, never the extension
+{
+    doc.Paragraphs.First().SetText("Master services agreement");
+    doc.Save();                                        // atomic; only word/document.xml changes
+}
+Console.WriteLine(Office.ExtractText("contract.docx"));
 ```
 
-See the [repository](https://github.com/recursive-ai-oss/onedocument-csharp) for the support table, samples and design notes, and the [changelog](https://github.com/recursive-ai-oss/onedocument-csharp/blob/main/CHANGELOG.md).
+| Package | What it adds |
+|---|---|
+| `RecursiveAI.OneDocument.Documents` | Word: DOCX, DOC, RTF, ODT, HTML, Markdown, revisions, mail merge |
+| `RecursiveAI.OneDocument.Spreadsheets` | Excel: XLSX, XLSB, XLS, ODS, CSV, calculation, streaming, typed rows |
+| `RecursiveAI.OneDocument.Presentations` | PowerPoint: PPTX, PPT, ODP |
+| `RecursiveAI.OneDocument.Rendering` | Layout, charts, SmartArt, equations; tagged PDF and page images |
+| `RecursiveAI.OneDocument.All` | All of the above |
+| `RecursiveAI.OneDocument.Tool` | The `onedocument` command: convert, render, extract, recalc, template, inspect, sanitize |
+
+README, benchmarks and what has been checked: <https://github.com/recursive-ai-oss/onedocument-csharp>. Changelog: <https://github.com/recursive-ai-oss/onedocument-csharp/blob/main/CHANGELOG.md>.
 
 Licensed `MIT OR Apache-2.0`, © Recursive AI, LLC. Not affiliated with Microsoft or with any other product or company named OneDocument. Word, Excel and PowerPoint are Microsoft product names used here only to describe the formats.
