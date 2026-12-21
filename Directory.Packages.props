@@ -4,7 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Family libraries the shipped packages use, at published versions. -->
-    <PackageVersion Include="RecursiveAI.OneArchive" Version="1.2.0" />
+    <PackageVersion Include="RecursiveAI.OneArchive" Version="1.2.1" />
     <PackageVersion Include="RecursiveAI.OneMath" Version="1.0.0" />
     <PackageVersion Include="RecursiveAI.OneRender" Version="1.4.0" />
     <PackageVersion Include="RecursiveAI.OneRender.Pdf" Version="1.4.0" />

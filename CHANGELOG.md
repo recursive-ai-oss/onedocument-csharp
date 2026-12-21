@@ -9,6 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - `Cell.SetDate` on a cell whose number format is not a date allocated about 4.8 KB per call, because every call rebuilt the cell's whole style to add the date format. The style sheet now remembers which cell format a given format plus number format leads to, so setting dates down a column allocates about what setting numbers does. Setting `SheetRange.NumberFormat` uses the same shortcut. The cell formats, number formats and saved files are the same as before.
+- Saving a package allocated over 1 MB per zip entry inside RecursiveAI.OneArchive; it now references OneArchive 1.2.1, which fixes that.
 
 ## [1.0.0] - 2026-11-06
 
