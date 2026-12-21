@@ -311,7 +311,15 @@ public sealed class SheetRange
     public string? NumberFormat
     {
         get => Style.NumberFormatCode;
-        set => UpdateStyle(s => s with { NumberFormatCode = value });
+        set
+        {
+            RequireSize();
+            StyleSheet styles = _sheet.Workbook.Styles;
+            foreach (Cell cell in Cells())
+            {
+                cell.StyleIndex = styles.WithNumberFormat(cell.StyleIndex, value);
+            }
+        }
     }
 
     /// <summary>Removes every cell of the range completely: value, formula, style and any markup kept for it. Merged ranges that lie inside are unmerged.</summary>

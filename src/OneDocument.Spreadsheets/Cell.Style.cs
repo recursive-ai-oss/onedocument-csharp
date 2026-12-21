@@ -100,7 +100,7 @@ public sealed partial class Cell
         if (!Format().IsDateTime)
         {
             string code = value.TimeOfDay == TimeSpan.Zero ? NumberFormat.GetBuiltInCode(14)! : "m/d/yyyy h:mm";
-            UpdateStyle(s => s with { NumberFormatCode = code });
+            StyleIndex = _sheet.Workbook.Styles.WithNumberFormat(StyleIndex, code);
         }
     }
 }

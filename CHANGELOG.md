@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-21
+
+### Fixed
+
+- `Cell.SetDate` on a cell whose number format is not a date allocated about 4.8 KB per call, because every call rebuilt the cell's whole style to add the date format. The style sheet now remembers which cell format a given format plus number format leads to, so setting dates down a column allocates about what setting numbers does. Setting `SheetRange.NumberFormat` uses the same shortcut. The cell formats, number formats and saved files are the same as before.
+
 ## [1.0.0] - 2026-11-06
 
 **Read, write, calculate, template and render Word, Excel and PowerPoint documents (OOXML, legacy binary, RTF, ODF) in pure .NET. Not affiliated with Microsoft.**
