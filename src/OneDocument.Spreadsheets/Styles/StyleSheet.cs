@@ -54,6 +54,11 @@ public sealed class StyleSheet
     private ThemeColors? _theme;
     private Dictionary<string, int>? _fontKeys, _fillKeys, _borderKeys, _xfKeys;
 
+    // (cell format index, number format code) -> the cell format that results when only the number format changes.
+    // Filled by WithNumberFormat, which says why entries stay valid.
+    private readonly Dictionary<(int Format, string Code), int> _withNumberFormat = [];
+    private const int MaxWithNumberFormatEntries = 4096;
+
     internal StyleSheet(Workbook workbook, MarkupDocument doc, string? partName)
     {
         _workbook = workbook;
@@ -199,6 +204,7 @@ public sealed class StyleSheet
 
         _resolved = new ResolvedCellStyle?[_xfs.Count];
         _formatByXf = new NumberFormat?[_xfs.Count];
+        _withNumberFormat.Clear();
     }
 
     private static void Collect(MarkupNode parent, string local, List<MarkupNode> into)
@@ -613,6 +619,41 @@ public sealed class StyleSheet
         Array.Resize(ref _formatByXf, _xfs.Count);
         _xfKeys[key] = idx;
         return idx;
+    }
+
+    /// <summary>
+    /// Gives the cell format that <paramref name="formatIndex"/> becomes when only its number format changes to <paramref name="code"/>:
+    /// the same result as <c>GetOrAdd(CellStyleSpec.From(Resolve(formatIndex)) with { NumberFormatCode = code })</c>, remembered so that
+    /// setting the same format on many cells does not rebuild and re-serialise the whole style each time.
+    /// </summary>
+    /// <remarks>
+    /// An answer stays right because the style sheet only appends: fonts, fills, borders, number formats and cell formats are added and
+    /// never edited or removed through this class, <see cref="GetOrAdd"/> returns the first equal cell format, and an index inside the
+    /// list keeps its meaning (<see cref="Resolve"/> already caches by index on the same assumption). An index outside the list resolves
+    /// as format 0 now but could name a real format after an append, so it is never remembered.
+    /// </remarks>
+    internal int WithNumberFormat(int formatIndex, string? code)
+    {
+        if (formatIndex < 0 || formatIndex >= _xfs.Count)
+        {
+            return GetOrAdd(CellStyleSpec.From(Resolve(formatIndex)) with { NumberFormatCode = code });
+        }
+
+        // Null, empty and General all mean General (GetOrAddNumberFormat), so they share one entry.
+        var key = (formatIndex, string.IsNullOrEmpty(code) || code == "General" ? string.Empty : code);
+        if (_withNumberFormat.TryGetValue(key, out int cached))
+        {
+            return cached;
+        }
+
+        int result = GetOrAdd(CellStyleSpec.From(Resolve(formatIndex)) with { NumberFormatCode = code });
+        if (_withNumberFormat.Count >= MaxWithNumberFormatEntries)
+        {
+            _withNumberFormat.Clear();
+        }
+
+        _withNumberFormat[key] = result;
+        return result;
     }
 
     private static string XfKey(int nf, int font, int fill, int border, int xfId, bool quote, string? al, string? pr) =>
