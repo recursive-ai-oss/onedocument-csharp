@@ -31,6 +31,11 @@ public class SafeUrlTests
 
     [Theory]
     [InlineData("javascript:alert(1)")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("///a.example/i.png")]
+    [InlineData("/\\a.example/i.png")]
+    [InlineData("\\/a.example/i.png")]
+    [InlineData(" \t//a.example/i.png")]
     [InlineData("mailto:a@example.com")]
     [InlineData("tel:1")]
     [InlineData("ftp://a.example/i.png")]

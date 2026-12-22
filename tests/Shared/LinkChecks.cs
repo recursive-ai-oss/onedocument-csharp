@@ -21,7 +21,7 @@ internal static partial class LinkChecks
             {
                 if (e.GetAttribute(name) is { } v)
                 {
-                    Assert.True(Allowed(v, "http|https|mailto|tel|ftp"), e.LocalName + " " + name + "=" + v);
+                    Assert.True(Allowed(v, "http|https|mailto|tel|ftp|file", networkPaths: true), e.LocalName + " " + name + "=" + v);
                 }
             }
 
@@ -29,7 +29,7 @@ internal static partial class LinkChecks
             {
                 if (e.GetAttribute(name) is { } v)
                 {
-                    Assert.True(Allowed(v, "http|https|cid") || Image().IsMatch(v), e.LocalName + " " + name + "=" + v);
+                    Assert.True(Allowed(v, "http|https|cid", networkPaths: false) || Image().IsMatch(v), e.LocalName + " " + name + "=" + v);
                 }
             }
 
@@ -44,10 +44,10 @@ internal static partial class LinkChecks
         }
     }
 
-    private static bool Allowed(string value, string schemes)
+    private static bool Allowed(string value, string schemes, bool networkPaths)
     {
         string v = value.Trim([.. Enumerable.Range(0, 33).Select(static i => (char)i)]).Replace("\t", "").Replace("\n", "").Replace("\r", "");
-        if (v.Length >= 2 && v[0] is '/' or '\\' && v[1] is '/' or '\\')
+        if (v.Length >= 2 && v[0] is '/' or '\\' && v[1] is '/' or '\\' && !(networkPaths && v[0] == v[1]))
         {
             return false;
         }

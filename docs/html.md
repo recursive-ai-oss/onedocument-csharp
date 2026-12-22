@@ -104,8 +104,9 @@ Not written, each a loss item on `Document.ExportLoss`: `loss.html-headers-foote
 (deleted text; inserted text is written as plain text), `loss.html-equations` (plain text), `loss.html-charts`, `loss.html-drawings` (shapes, SmartArt, OLE objects
 without a picture), `loss.html-floating-pictures` (written in the line), `loss.html-text-boxes`, `loss.html-metafile`, `loss.html-unsafe-link`.
 
-Links are written only for `http`, `https`, `mailto`, `tel` and `ftp` addresses and for references without a scheme (relative, `#fragment`, `?query`);
-an address that names a host without a scheme (`//host`) is not one of them. The address is cleaned as a browser reads it (controls and spaces at the
+Links are written only for `http`, `https`, `mailto`, `tel`, `ftp` and `file` addresses and for references without a scheme (relative, `#fragment`, `?query`,
+and the network paths `//host/...` and `\\host\share\...`, which Office documents use; not the mixed spellings `/\host` and `\/host`). Something
+fetched without a click (a picture's address) is never a `file` address or a network path. The address is cleaned as a browser reads it (controls and spaces at the
 ends, and tabs and line ends anywhere, are removed) and the cleaned string is written. Any other link is written as its text
 (`loss.html-unsafe-link`). The same rule applies to Markdown output, `RtfHtmlConverter`, and the link annotations of PDF and SVG pages. SVG pictures
 are not embedded as `data:` addresses (`loss.html-images`); an image sink receives them.

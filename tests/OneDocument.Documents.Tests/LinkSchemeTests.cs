@@ -167,7 +167,7 @@ public class LinkSchemeTests
     public void Html_import_then_export()
     {
         // Here the input's own character references are decoded first, by the HTML parser.
-        string[] encoded = ["&#106;avascript:alert(1)", "&#x6A;avascript:alert(1)", "javascript&colon;alert(1)", "java&Tab;script:alert(1)", "&sol;&sol;evil.example", "&bsol;&bsol;evil.example"];
+        string[] encoded = ["&#106;avascript:alert(1)", "&#x6A;avascript:alert(1)", "javascript&colon;alert(1)", "java&Tab;script:alert(1)", "&sol;&bsol;evil.example", "&bsol;&sol;evil.example"];
         foreach (string url in encoded.Concat(All.Where(XmlText).Select(Attr)))
         {
             using Document d = Document.FromHtml("<p><a href=\"" + url + "\">label</a></p><p><img src=\"" + url + "\" alt=\"pic\"></p><table><tr><td><a href=\"" + url + "\">c</a></td></tr></table>");

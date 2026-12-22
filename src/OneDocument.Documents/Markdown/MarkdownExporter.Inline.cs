@@ -793,7 +793,7 @@ internal sealed partial class MarkdownExporter
                         EscapeBeforeBracket(sb, pendingSpace);
                         sb.Append(pendingSpace);
 
-                        if (link.Inner.Count == 1 && link.Inner[0] is TextIt only && only.Text == link.Url && !only.Bold && !only.Italic && !only.Strike && !only.Code && IsAbsoluteUri(link.Url) && !HoldsReference(link.Url) && !(inTable && link.Url.IndexOfAny(['|', '\\']) >= 0))
+                        if (link.Inner.Count == 1 && link.Inner[0] is TextIt only && only.Text == link.Url && !only.Bold && !only.Italic && !only.Strike && !only.Code && IsAbsoluteUri(link.Url) && !HoldsReference(link.Url) && !(inTable && link.Url.Contains('|', StringComparison.Ordinal)))
                         {
                             // The text is the address: an autolink says that in one piece.
                             sb.Append('<').Append(link.Url).Append('>');

@@ -8,7 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp` and relative addresses). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
+- HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp`, `file`, relative addresses and network paths). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
 - A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text following a bare web address. Such text now stays text.
 - SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
 
@@ -17,7 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 Compared with 1.0.2, you may notice:
 
 - Markdown output of a workbook or a presentation now leaves out hidden and very hidden sheets and hidden slides (with their notes); earlier versions wrote their contents. The other slides keep their numbers.
-- `ftps:` links, and links to a host named without a scheme (`//host`), are written as plain text.
+- `ftps:` links are written as plain text.
 - Spaces and control characters around a link address are trimmed.
 - In Markdown addresses, a character reference such as `&copy;` is written with `&amp;`, and backticks are escaped. Bars in table links and table code are escaped, and code holding `\|` in a table is written as two code spans.
 - Front matter values that would read as a tag or a link, such as some author names, are quoted and escaped.

@@ -11,8 +11,9 @@ namespace RecursiveAI.OneDocument;
 internal static class SafeUrl
 {
     /// <summary>
-    /// A navigation target (<c>a href</c> and the like): <c>http</c>, <c>https</c>, <c>mailto</c>, <c>tel</c>, <c>ftp</c>, or a reference without a
-    /// scheme (relative, <c>#fragment</c>, <c>?query</c>). Returns the string to write, or null when there must be no link.
+    /// A navigation target (<c>a href</c> and the like): <c>http</c>, <c>https</c>, <c>mailto</c>, <c>tel</c>, <c>ftp</c>, <c>file</c>, or a reference
+    /// without a scheme (relative, <c>#fragment</c>, <c>?query</c>, and the network paths <c>//host/...</c> and <c>\\host\share\...</c>, which Office
+    /// documents use; not the mixed spellings <c>/\host</c> and <c>\/host</c>). Returns the string to write, or null when there must be no link.
     /// </summary>
     public static string? Link(string url)
     {
@@ -23,20 +24,21 @@ internal static class SafeUrl
 
         if (Scheme(clean) is not { } colon)
         {
-            return clean;
+            return StartsWithTwoSlashes(clean) && clean[0] != clean[1] ? null : clean;
         }
 
         // Ascii.EqualsIgnoreCase is false for any non-ASCII letter, so look-alike spellings do not match.
         ReadOnlySpan<char> scheme = clean.AsSpan(0, colon);
         return Ascii.EqualsIgnoreCase(scheme, "http") || Ascii.EqualsIgnoreCase(scheme, "https") || Ascii.EqualsIgnoreCase(scheme, "mailto")
-            || Ascii.EqualsIgnoreCase(scheme, "tel") || Ascii.EqualsIgnoreCase(scheme, "ftp")
+            || Ascii.EqualsIgnoreCase(scheme, "tel") || Ascii.EqualsIgnoreCase(scheme, "ftp") || Ascii.EqualsIgnoreCase(scheme, "file")
             ? clean
             : null;
     }
 
     /// <summary>
     /// An address that is fetched without a click (<c>img src</c>, CSS <c>url()</c> and the like): <c>http</c>, <c>https</c>, a <c>data:</c> address
-    /// of an image type other than SVG, or a reference without a scheme. Returns the string to write, or null when it must be left out.
+    /// of an image type other than SVG, or a reference without a scheme that does not start with two slashes of either kind (which names another host
+    /// and, from a local page on Windows, a file share). Returns the string to write, or null when it must be left out.
     /// </summary>
     public static string? Resource(string url)
     {
@@ -47,7 +49,7 @@ internal static class SafeUrl
 
         if (Scheme(clean) is not { } colon)
         {
-            return clean;
+            return StartsWithTwoSlashes(clean) ? null : clean;
         }
 
         ReadOnlySpan<char> scheme = clean.AsSpan(0, colon);
@@ -86,9 +88,10 @@ internal static class SafeUrl
         return !subtype.Contains("svg", StringComparison.OrdinalIgnoreCase);
     }
 
-    // C0 controls and spaces are stripped from both ends and tab, LF and CR removed everywhere. Null when nothing is left, when another control
-    // character, a line separator or a surrogate without its pair remains (an output writer might drop it and so change what was checked), or when the address starts with two
-    // slashes of either kind, which names another host (and, from a local page on Windows, a file share).
+    private static bool StartsWithTwoSlashes(string url) => url.Length >= 2 && url[0] is '/' or '\\' && url[1] is '/' or '\\';
+
+    // C0 controls and spaces are stripped from both ends and tab, LF and CR removed everywhere. Null when nothing is left, or when another control
+    // character, a line separator or a surrogate without its pair remains (an output writer might drop it and so change what was checked).
     private static string? Clean(string url)
     {
         int start = 0;
@@ -122,12 +125,7 @@ internal static class SafeUrl
             sb.Append(c);
         }
 
-        if (sb.Length == 0 || (sb.Length >= 2 && sb[0] is '/' or '\\' && sb[1] is '/' or '\\'))
-        {
-            return null;
-        }
-
-        return sb.ToString();
+        return sb.Length == 0 ? null : sb.ToString();
     }
 
     // Where the scheme ends: the colon, when it comes before any of / \ ? #. Null for a reference without a scheme.
