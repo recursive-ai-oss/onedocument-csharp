@@ -35,4 +35,9 @@
     <ProjectReference Include="../../src/OneDocument.Generators/OneDocument.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/HtmlShape.cs" Link="HtmlShape.cs" />
+    <PackageReference Include="RecursiveAI.OneHtml" />
+  </ItemGroup>
+
 </Project>

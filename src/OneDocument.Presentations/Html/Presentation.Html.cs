@@ -62,7 +62,7 @@ public sealed partial class Presentation
             string? title = slide.Title;
             if (!string.IsNullOrWhiteSpace(title))
             {
-                sb.Append("<h2>").Append(Esc(title.Trim())).Append("</h2>\n");
+                sb.Append("<h2>").Append(HtmlOut.Text(title.Trim())).Append("</h2>\n");
             }
 
             foreach (Shape shape in slide.AllShapes())
@@ -82,7 +82,7 @@ public sealed partial class Presentation
                 {
                     if (line.Trim().Length > 0)
                     {
-                        sb.Append("<p>").Append(Esc(line.TrimEnd('\r'))).Append("</p>");
+                        sb.Append("<p>").Append(HtmlOut.Text(line.TrimEnd('\r'))).Append("</p>");
                     }
                 }
 
@@ -173,7 +173,7 @@ public sealed partial class Presentation
                     sb.Append(" style=\"margin-left:").Append((p.Level * 2).ToString(CultureInfo.InvariantCulture)).Append("em\"");
                 }
 
-                sb.Append('>').Append(Esc(text)).Append("</p>\n");
+                sb.Append('>').Append(HtmlOut.Text(text)).Append("</p>\n");
             }
         }
     }
@@ -205,7 +205,7 @@ public sealed partial class Presentation
                     sb.Append(" rowspan=\"").Append(cell.RowSpan.ToString(CultureInfo.InvariantCulture)).Append('"');
                 }
 
-                sb.Append('>').Append(Esc(cell.Text)).Append("</").Append(el).Append('>');
+                sb.Append('>').Append(HtmlOut.Text(cell.Text)).Append("</").Append(el).Append('>');
             }
 
             sb.Append("</tr>\n");
@@ -213,28 +213,5 @@ public sealed partial class Presentation
         }
 
         sb.Append("</table>\n");
-    }
-
-    private static string Esc(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        foreach (char c in text)
-        {
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                default:
-                    if (c >= ' ' || c is '\t' or '\n' or '\r')
-                    {
-                        sb.Append(c);
-                    }
-
-                    break;
-            }
-        }
-
-        return sb.ToString();
     }
 }

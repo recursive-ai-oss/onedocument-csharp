@@ -67,7 +67,7 @@ public sealed partial class Workbook
                 continue;
             }
 
-            sb.Append("<section class=\"sheet\">\n<h2>").Append(Esc(sheet.Name)).Append("</h2>\n");
+            sb.Append("<section class=\"sheet\">\n<h2>").Append(HtmlOut.Text(sheet.Name)).Append("</h2>\n");
             WriteSheet(sheet, sb, formats, formatOptions, ref formulas, ref styled, ref cells, cancellationToken);
             sb.Append("</section>\n");
         }
@@ -198,7 +198,7 @@ public sealed partial class Workbook
                     }
 
                     string text = DisplayText(sheet, v, style, formats, formatOptions, out bool numeric);
-                    sb.Append(numeric ? " class=\"n\">" : ">").Append(Esc(text)).Append("</td>");
+                    sb.Append(numeric ? " class=\"n\">" : ">").Append(HtmlOut.Text(text)).Append("</td>");
                 }
 
                 col = c + 1;
@@ -229,28 +229,5 @@ public sealed partial class Workbook
                     return (nf ?? NumberFormat.General).Format(v.Number, formatOptions);
                 }
         }
-    }
-
-    private static string Esc(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        foreach (char c in text)
-        {
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                default:
-                    if (c >= ' ' || c is '\t' or '\n' or '\r')
-                    {
-                        sb.Append(c);
-                    }
-
-                    break;
-            }
-        }
-
-        return sb.ToString();
     }
 }

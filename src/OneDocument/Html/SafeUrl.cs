@@ -87,7 +87,7 @@ internal static class SafeUrl
     }
 
     // C0 controls and spaces are stripped from both ends and tab, LF and CR removed everywhere. Null when nothing is left, when another control
-    // character or a line separator remains (an output writer might drop it and so change what was checked), or when the address starts with two
+    // character, a line separator or a surrogate without its pair remains (an output writer might drop it and so change what was checked), or when the address starts with two
     // slashes of either kind, which names another host (and, from a local page on Windows, a file share).
     private static string? Clean(string url)
     {
@@ -112,7 +112,9 @@ internal static class SafeUrl
                 continue;
             }
 
-            if (char.IsControl(c) || c is '\u2028' or '\u2029' or '\uFFFE' or '\uFFFF')
+            // A surrogate without its pair is dropped or replaced by whatever writes the address, which changes what was checked.
+            bool paired = !char.IsSurrogate(c) || (char.IsHighSurrogate(c) ? i + 1 < end && char.IsLowSurrogate(url[i + 1]) : i > start && char.IsHighSurrogate(url[i - 1]));
+            if (!paired || char.IsControl(c) || c is '\u2028' or '\u2029' or '\uFFFE' or '\uFFFF')
             {
                 return null;
             }

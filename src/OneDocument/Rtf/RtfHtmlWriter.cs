@@ -592,7 +592,10 @@ internal sealed class RtfHtmlWriter
                         continue; // not allowed in HTML
                     }
 
-                    _sb.Append(c);
+                    // A surrogate without its pair cannot be encoded.
+                    bool lone = char.IsHighSurrogate(c) ? k + 1 >= start + length || !char.IsLowSurrogate(_doc.Text[k + 1])
+                        : char.IsLowSurrogate(c) && (k == start || !char.IsHighSurrogate(_doc.Text[k - 1]));
+                    _sb.Append(lone ? '\uFFFD' : c);
                     break;
             }
 
@@ -600,26 +603,9 @@ internal sealed class RtfHtmlWriter
         }
     }
 
-    private void AppendAttribute(string value)
-    {
-        foreach (char c in value)
-        {
-            switch (c)
-            {
-                case '&': _sb.Append("&amp;"); break;
-                case '<': _sb.Append("&lt;"); break;
-                case '>': _sb.Append("&gt;"); break;
-                case '"': _sb.Append("&quot;"); break;
-                default:
-                    if (c >= ' ' && c != '\uFFFE' && c != '\uFFFF')
-                    {
-                        _sb.Append(c);
-                    }
-
-                    break;
-            }
-        }
-    }
+    // Line breaks and tabs are left out of an attribute here.
+    private void AppendAttribute(string value) =>
+        _sb.Append(HtmlOut.Attribute(value.Replace("\t", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal).Replace("\r", "", StringComparison.Ordinal)));
 
     private string FontFamily(int index)
     {
@@ -628,22 +614,14 @@ internal sealed class RtfHtmlWriter
             return "";
         }
 
-        var name = new StringBuilder();
-        foreach (char c in f.Name)
-        {
-            if (c >= ' ' && c != '\'' && c != '"' && c != '\\' && c != ';' && c != '<' && c != '>' && c != '&')
-            {
-                name.Append(c);
-            }
-        }
-
-        if (name.Length == 0)
+        string name = HtmlOut.CssString(f.Name, '\'');
+        if (name.Length == 2)
         {
             return "";
         }
 
         string generic = f.Family switch { 1 => ",serif", 2 => ",sans-serif", 3 => ",monospace", 4 => ",cursive", 5 => ",fantasy", _ => "" };
-        return "'" + name + "'" + generic;
+        return name + generic;
     }
 
     internal static string Hex(int rgb) => "#" + rgb.ToString("x6", CultureInfo.InvariantCulture);

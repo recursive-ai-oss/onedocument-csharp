@@ -13,7 +13,9 @@ namespace RecursiveAI.OneDocument.Rendering.Svg;
 /// <para>
 /// Fills, gradients, clips, transforms, opacity groups, blend modes, filters (the CSS filter functions as SVG filter primitives), one-layer
 /// masks, images, glyph runs, borders and outer box shadows are written as SVG elements. Semantic tags become <c>role</c>, <c>aria-label</c>,
-/// <c>&lt;title&gt;</c> and <c>&lt;a&gt;</c> links. What SVG cannot say (conic gradients, rounded or inset borders and shadows, masks of several
+/// <c>&lt;title&gt;</c> and <c>&lt;a&gt;</c> links. The markup of an inline SVG item (<c>DisplayList.SvgImage</c>) is copied into the output as
+/// it is, so give only markup you trust; rendering a document never adds such an item. What SVG cannot say (conic gradients, rounded or
+/// inset borders and shadows, masks of several
 /// layers, 3D transforms) is drawn by the <see cref="SvgOptions.Rasterizer"/> and embedded as an image at the place it belongs; without a
 /// rasterizer it is written without the effect. Every such step is reported in <see cref="SvgWriteResult.Notes"/>.
 /// </para>
@@ -208,6 +210,31 @@ public static class SvgWriter
             }
 
             return sb?.ToString() ?? s;
+        }
+
+        // A family name as the value of the font-family property: as it is when CSS reads it as that name (words that are identifiers), else a CSS string.
+        private static string FontName(string name)
+        {
+            bool start = true;
+            for (int i = 0; i < name.Length; i++)
+            {
+                char c = name[i];
+                if (c == ' ' && !start && i + 1 < name.Length)
+                {
+                    start = true;
+                    continue;
+                }
+
+                bool letter = char.IsAsciiLetter(c) || c == '_' || (c >= 0xA0 && c is not ('\uFFFE' or '\uFFFF') && IsXmlChar(name, i));
+                if (!letter && (start || !(char.IsAsciiDigit(c) || c == '-')))
+                {
+                    return HtmlOut.CssString(name, '\'');
+                }
+
+                start = false;
+            }
+
+            return name;
         }
 
         // XML 1.0 Char production: surrogates are fine when paired.
@@ -852,7 +879,7 @@ public static class SvgWriter
             _images[(handle.Value, pixelated)] = id;
             string style = pixelated ? " image-rendering=\"optimizeSpeed\" style=\"image-rendering:pixelated\"" : string.Empty;
             _w.WriteLine("<defs><image id=\"" + id + "\" width=\"" + w.ToString(CultureInfo.InvariantCulture) + "\" height=\"" + h.ToString(CultureInfo.InvariantCulture)
-                + "\" preserveAspectRatio=\"none\"" + style + " xlink:href=\"data:" + data.MediaType + ";base64," + Convert.ToBase64String(data.Bytes) + "\"/></defs>");
+                + "\" preserveAspectRatio=\"none\"" + style + " xlink:href=\"data:" + Esc(data.MediaType) + ";base64," + Convert.ToBase64String(data.Bytes) + "\"/></defs>");
             return id;
         }
 
@@ -897,6 +924,8 @@ public static class SvgWriter
 
         // ---- inline SVG pictures
 
+        // SvgMarkup is written as it is, scripts and event attributes included: only the maker of the display list can add such an item, and
+        // is trusted with it. Nothing here or in the painters adds one from a file.
         private void SvgImage(DisplayItem it)
         {
             string? markup = it.SvgMarkup;
@@ -1177,7 +1206,7 @@ public static class SvgWriter
             ReadOnlySpan<int> clusters = run.Clusters;
             string text = new(run.Text);
             var head = new StringBuilder();
-            head.Append("<text font-family=\"").Append(Esc(face.FamilyName)).Append("\" font-size=\"").Append(N(run.FontSize)).Append('"');
+            head.Append("<text font-family=\"").Append(Esc(FontName(face.FamilyName))).Append("\" font-size=\"").Append(N(run.FontSize)).Append('"');
             if (face.Weight != 400 && face.Weight > 0)
             {
                 head.Append(" font-weight=\"").Append(face.Weight.ToString(CultureInfo.InvariantCulture)).Append('"');

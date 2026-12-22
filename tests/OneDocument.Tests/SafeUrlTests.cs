@@ -7,7 +7,7 @@ public class SafeUrlTests
     [Fact]
     public void Only_known_addresses_are_links()
     {
-        foreach (string url in LinkCases.Refused.Concat(["\u0001javascript:alert(1)\u001f", "javascript:\u0000", "a\uFFFE", "a\uFFFF", "a\u000Bb", "", "  "]))
+        foreach (string url in LinkCases.Refused.Concat(["\u0001javascript:alert(1)\u001f", "javascript:\u0000", "a\uFFFE", "a\uFFFF", "a\u000Bb", "/\uD800/host", "\\\uDC00\\host", "java\uD800script:alert(1)", "a\uD800", "\uDC00", "", "  "]))
         {
             Assert.True(SafeUrl.Link(url) is null, url);
         }
@@ -17,6 +17,7 @@ public class SafeUrlTests
             Assert.Equal(url, SafeUrl.Link(url));
         }
 
+        Assert.Equal("https://a.example/\U0001F600", SafeUrl.Link("https://a.example/\U0001F600"));
         Assert.Equal("https://a.example/x y", SafeUrl.Link(" \u0001ht\ttps://a.exa\r\nmple/x y "));
     }
 

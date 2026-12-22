@@ -29,4 +29,9 @@
     <ProjectReference Include="../../src/OneDocument.Presentations/OneDocument.Presentations.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/HtmlShape.cs" Link="HtmlShape.cs" />
+    <PackageReference Include="RecursiveAI.OneHtml" />
+  </ItemGroup>
+
 </Project>

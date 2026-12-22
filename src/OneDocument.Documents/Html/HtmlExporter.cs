@@ -94,33 +94,9 @@ internal sealed partial class HtmlExporter
 
     private static string Pt(double twips) => (twips / 20.0).ToString("0.##", CultureInfo.InvariantCulture) + "pt";
 
-    private static string Esc(string text)
-    {
-        StringBuilder? sb = null;
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            string? rep = c switch { '&' => "&amp;", '<' => "&lt;", '>' => "&gt;", _ => null };
-            if (c < ' ' && c is not ('\t' or '\n' or '\r') || c is '\uFFFE' or '\uFFFF')
-            {
-                rep = string.Empty;
-            }
+    private static string Esc(string text) => HtmlOut.Text(text);
 
-            if (rep is not null)
-            {
-                sb ??= new StringBuilder(text, 0, i, text.Length + 16);
-                sb.Append(rep);
-            }
-            else
-            {
-                sb?.Append(c);
-            }
-        }
-
-        return sb?.ToString() ?? text;
-    }
-
-    private static string EscAttr(string text) => Esc(text).Replace("\"", "&quot;", StringComparison.Ordinal);
+    private static string EscAttr(string text) => HtmlOut.Attribute(text);
 
     private MarkupNode LoadRelated(string relName, out string? partName)
     {
@@ -1063,22 +1039,6 @@ internal sealed partial class HtmlExporter
     }
 
     // Run properties as CSS declarations (ECMA-376 Part 1 §17.3.2).
-    // A name from the document inside a quoted CSS string, in a style attribute or in the style element. Nothing that could end the string, the
-    // declaration or the element is kept: the style element is read as raw text, so escaping does not work there.
-    private static string CssName(string name)
-    {
-        var sb = new StringBuilder(name.Length);
-        foreach (char c in name)
-        {
-            if (!char.IsControl(c) && c is not ('"' or ';' or '<' or '>' or '\\'))
-            {
-                sb.Append(c);
-            }
-        }
-
-        return sb.ToString();
-    }
-
     private static void RunDecls(MarkupNode rpr, List<string> d, bool includeToggles)
     {
         if (rpr.IsNull)
@@ -1131,7 +1091,7 @@ internal sealed partial class HtmlExporter
         MarkupNode fonts = Child(rpr, "rFonts");
         if (!fonts.IsNull && (A(fonts, "ascii") ?? A(fonts, "hAnsi")) is { Length: > 0 } fam)
         {
-            d.Add("font-family:\"" + CssName(fam) + "\"");
+            d.Add("font-family:" + HtmlOut.CssString(fam));
         }
 
         if (A(Child(rpr, "sz"), "val") is { } sz && Int(sz) > 0)

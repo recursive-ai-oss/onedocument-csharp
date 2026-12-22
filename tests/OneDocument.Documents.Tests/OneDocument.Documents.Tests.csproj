@@ -38,4 +38,8 @@
     <Compile Include="../Shared/LinkChecks.cs" Link="LinkChecks.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/HtmlShape.cs" Link="HtmlShape.cs" />
+  </ItemGroup>
+
 </Project>

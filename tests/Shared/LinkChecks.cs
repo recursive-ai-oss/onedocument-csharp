@@ -62,7 +62,7 @@ internal static partial class LinkChecks
     [GeneratedRegex("^data:image/(png|jpeg|gif|bmp|webp);")]
     private static partial Regex Image();
 
-    [GeneratedRegex("\"[^\"\\\\\n]*\"|'[^'\\\\\n]*'")]
+    [GeneratedRegex("\"(\\\\[^\n]|[^\"\\\\\n])*\"|'(\\\\[^\n]|[^'\\\\\n])*'")]
     private static partial Regex Quoted();
 
     [GeneratedRegex(@"url\s*\(", RegexOptions.IgnoreCase)]
