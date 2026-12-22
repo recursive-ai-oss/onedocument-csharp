@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using RecursiveAI.OneDocument.Markup;
 using RecursiveAI.OneDocument.Packaging;
+using RecursiveAI.OneDocument.Redaction;
 using RecursiveAI.OneDocument.Schema;
 using P = RecursiveAI.OneDocument.Schema.Presentation;
 
@@ -423,10 +425,13 @@ public sealed partial class Presentation
     /// <summary>
     /// Deletes a slide: removes it from the slide list, its section and every custom show, and removes its part together with the parts
     /// only it used (its notes page, comments, charts, diagrams, embedded objects and pictures no other part uses). Layouts, masters,
-    /// themes and parts other slides use stay. The slide object must not be used afterwards.
+    /// themes and parts other slides use stay. A hyperlink or action elsewhere that jumps to the slide (on a run or shape of another
+    /// slide, a notes page, a layout or a master) is removed and its text or shape stays; one that also plays a sound keeps the sound and
+    /// does nothing else. The slide is also taken out of the outline view's slide list. The slide object must not be used afterwards.
     /// </summary>
     /// <param name="slide">A slide of this presentation.</param>
     /// <exception cref="ArgumentException">The slide belongs to another presentation or is not in the slide list.</exception>
+    /// <exception cref="OfficeLimitException">A part that links to the slide exceeds a limit; nothing is changed.</exception>
     /// <remarks>Document properties (<c>docProps/app.xml</c>) are not rewritten: the slide count and titles they hold are statistics PowerPoint recomputes when it saves.</remarks>
     public void DeleteSlide(Slide slide)
     {
@@ -434,13 +439,6 @@ public sealed partial class Presentation
         ThrowIfDisposed();
         List<SlideEntry> entries = ReadSlideEntries();
         SlideEntry entry = FindEntry(slide, entries);
-
-        entry.Element.Node.Remove();
-        SectionRemove(entry.Id);
-        RemoveFromCustomShows(entry.RelationshipId);
-        var rels = new List<Relationship>(Package.GetRelationships(MainPartName));
-        rels.RemoveAll(r => string.Equals(r.Id, entry.RelationshipId, StringComparison.Ordinal));
-        Package.SetRelationships(MainPartName, rels);
 
         // The slide's part and what only it owns. The closure follows owned relationships only; shared ones (layout, master, theme,
         // links to other slides) stay out.
@@ -511,10 +509,95 @@ public sealed partial class Presentation
             }
         }
 
+        // Read the parts that link to the slide before anything changes, so a part over a limit leaves the presentation as it was.
+        List<SlideReferrer> referrers = FindReferrers(entry, doomed);
+
+        entry.Element.Node.Remove();
+        SectionRemove(entry.Id);
+        RemoveFromCustomShows(entry.RelationshipId);
+        var rels = new List<Relationship>(Package.GetRelationships(MainPartName));
+        rels.RemoveAll(r => string.Equals(r.Id, entry.RelationshipId, StringComparison.Ordinal));
+        Package.SetRelationships(MainPartName, rels);
+        Unlink(referrers);
+
         foreach (string name in doomed)
         {
             ForgetPart(name);
             Package.RemovePart(name);
+        }
+    }
+
+    // A part that stays and has relationships to the slide being deleted: links and jumps on other slides, notes pages, layouts and
+    // masters, and the outline view's slide list.
+    private sealed record SlideReferrer(string? Source, HashSet<string> Ids, MarkupDocument? Document);
+
+    private List<SlideReferrer> FindReferrers(SlideEntry entry, HashSet<string> doomed)
+    {
+        var referrers = new List<SlideReferrer>();
+        foreach (string? source in Package.Parts.Select(static p => (string?)p.Name).Prepend(null).ToList())
+        {
+            if (source is not null && doomed.Contains(source))
+            {
+                continue;
+            }
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Relationship r in Package.GetRelationships(source))
+            {
+                // The slide list's own relationship goes with its entry.
+                bool isEntry = source is not null && string.Equals(source, MainPartName, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.Id, entry.RelationshipId, StringComparison.Ordinal);
+                if (!isEntry && string.Equals(ResolveTarget(source, r), entry.PartName, StringComparison.OrdinalIgnoreCase))
+                {
+                    ids.Add(r.Id);
+                }
+            }
+
+            if (ids.Count > 0)
+            {
+                referrers.Add(new SlideReferrer(source, ids, source is null ? null : Parts.Load(source, required: false)));
+            }
+        }
+
+        return referrers;
+    }
+
+    // Takes away what uses the relationships, then the relationships. A link keeps its text or shape; only the link goes.
+    private void Unlink(List<SlideReferrer> referrers)
+    {
+        foreach ((string? source, HashSet<string> ids, MarkupDocument? document) in referrers)
+        {
+            if (document is not null && !document.Root.IsNull)
+            {
+                foreach (MarkupNode e in RedactionSupport.Descendants(document.Root).ToList())
+                {
+                    string ns = TransitionalRelationships[..^1];
+                    string? id = e.GetAttribute(ns, "id");
+                    if (id is null)
+                    {
+                        ns = StrictRelationships[..^1];
+                        id = e.GetAttribute(ns, "id");
+                    }
+
+                    if (id is null || !ids.Contains(id))
+                    {
+                        continue;
+                    }
+
+                    // A link that also plays a sound keeps the sound and does nothing else, as PowerPoint writes such an action.
+                    if (e.LocalNameString.StartsWith("hlink", StringComparison.Ordinal) && e.ChildElements.Any(static c => c.LocalNameString == "snd"))
+                    {
+                        e.SetAttribute(ns, "id", string.Empty);
+                        e.SetAttribute("action", "ppaction://noaction");
+                    }
+                    else
+                    {
+                        e.Remove();
+                    }
+                }
+            }
+
+            Package.SetRelationships(source, [.. Package.GetRelationships(source).Where(r => !ids.Contains(r.Id))]);
         }
     }
 
