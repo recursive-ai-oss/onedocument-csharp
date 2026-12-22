@@ -37,7 +37,7 @@ Encrypted files open when `OpenContext.Password` is supplied: OOXML Agile and St
 | Operation | State |
 |---|---|
 | Find and replace, merge, append, split, protection | implemented (`operations-find-replace.md`, `operations-merge.md`, `protection.md`) |
-| Redaction (`Office.Redact`) | implemented, writes a new file and re-reads it to verify; the project's own completeness review (not an external audit) passed (`redaction-review.md`), with its open items listed there. Office opens the redacted outputs: not run (see `office-oracle-1.0.md`) |
+| Redaction (`Office.Redact`) | implemented, writes a new file and searches it for the matches (`redaction.md`). Office opens the redacted outputs: not run (see `office-oracle-1.0.md`) |
 | Inspect and sanitise (`Office.Inspect`, `Office.Sanitize`, `onedocument inspect`, `sanitize`) | implemented (`sanitize.md`); the Document Inspectors that automation can run (Word 5, Excel 5, PowerPoint 4) find nothing in 36 sanitised files that open, and Office opens them without repair (`office-oracle-1.0.md`); the project's own coverage review (not an external audit) passed (`sanitize-review.md`) |
 | VBA read, extract, remove | implemented, never executed (`vba.md`) |
 | Accessibility checking | implemented (`accessibility.md`); agreement with Office's checker is **pending**: the checker has no automation interface, so it was not measured (`office-oracle-1.0.md`) |
