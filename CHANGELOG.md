@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Giving a formula to a cell inside an array formula or data table saved a file Excel rejects. It now throws `OfficeUnsupportedException`; remove the formula on the first cell of the range first. A formula put inside a dynamic array's spill range now stops the spill.
 - Copying a sheet dropped the input cells of its data tables.
 - Spreadsheet templates that add rows or columns could leave a data table's range behind, or give the wrong formulas to shared formulas on other sheets that point into the expanded sheet.
+- Typed schema views (`RecursiveAI.OneDocument.Schema`): some `Add…` and `GetOrAdd…` members put the new element where the schema does not allow it, so the file failed validation. This affected chart data labels, chartex dimensions and text data, math run properties, ink actions, shape text boxes, a few Word elements that hold VML, and tables with range markup.
 
 ## [1.0.1] - 2026-12-21
 

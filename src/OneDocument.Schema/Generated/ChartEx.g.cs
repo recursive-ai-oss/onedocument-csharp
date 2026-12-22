@@ -5998,13 +5998,13 @@ public readonly struct NumericDimension : global::RecursiveAI.OneDocument.Schema
         if (ns == global::RecursiveAI.OneDocument.Schema.SchemaNamespace.ChartEx)
         {
             if (local.SequenceEqual("f"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
-            if (local.SequenceEqual("lvl"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExNumericLevel; }
-            if (local.SequenceEqual("nf"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
+            if (local.SequenceEqual("lvl"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExNumericLevel; }
+            if (local.SequenceEqual("nf"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
         }
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 1;
+            rank = 3;
             return any;
         }
 
@@ -7477,13 +7477,13 @@ public readonly struct StringDimension : global::RecursiveAI.OneDocument.Schema.
         if (ns == global::RecursiveAI.OneDocument.Schema.SchemaNamespace.ChartEx)
         {
             if (local.SequenceEqual("f"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
-            if (local.SequenceEqual("lvl"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExStringLevel; }
-            if (local.SequenceEqual("nf"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
+            if (local.SequenceEqual("lvl"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExStringLevel; }
+            if (local.SequenceEqual("nf"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
         }
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 1;
+            rank = 3;
             return any;
         }
 
@@ -7900,12 +7900,12 @@ public readonly struct TextData : global::RecursiveAI.OneDocument.Schema.IElemen
         if (ns == global::RecursiveAI.OneDocument.Schema.SchemaNamespace.ChartEx)
         {
             if (local.SequenceEqual("f"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExFormula; }
-            if (local.SequenceEqual("v"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.Simple; }
+            if (local.SequenceEqual("v"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.Simple; }
         }
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 1;
+            rank = 2;
             return any;
         }
 

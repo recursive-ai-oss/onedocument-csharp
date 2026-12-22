@@ -371,11 +371,11 @@ internal sealed class Emitter
             // xsd:any content: an element some root schema declares (pic:pic inside a:graphicData) is as good as declared here.
             // Microsoft extension elements (w14:ligatures in w:rPr) are declared by their own schemas as global elements and
             // may appear in the base types they extend; they count as declared too. Neither has a fixed place in the
-            // sequence, so both rank after the declared children.
+            // sequence, so they rank where the xsd:any particle stands, or else after the declared children.
             var lookup = Root + ".ViewFactory.RootKind(ns, local)";
             sb.Append("        var any = ").Append(t.HasWildcard ? lookup : Root + ".ViewFactory.IsExtensionNamespace(ns) ? " + lookup + " : " + Root + ".ViewKind.None")
               .Append(";\n        if (any != ").Append(Root).Append(".ViewKind.None)\n        {\n            rank = ")
-              .Append((t.Slots.Count == 0 ? 0 : t.Slots.Max(x => x.Rank) + 1).ToString(CultureInfo.InvariantCulture)).Append(";\n            return any;\n        }\n\n");
+              .Append(t.WildcardRank.ToString(CultureInfo.InvariantCulture)).Append(";\n            return any;\n        }\n\n");
         }
         sb.Append("        rank = -1;\n        return ").Append(Root).Append(".ViewKind.None;\n    }\n\n");
     }
@@ -475,6 +475,34 @@ internal sealed class Emitter
 
     // ---- factory ----
 
+    /// <summary>The ranks a content model gives by element name, besides the ones <c>ChildKind</c> reports.</summary>
+    private static void EmitForeignRank(StringBuilder sb, List<TypeDef> types)
+    {
+        sb.Append("    // Elements a content model names that no pinned schema declares; -1 for any other. Rank 0 never matters: nothing is put before it.\n");
+        EmitRankTable(sb, "ForeignRank", types, t => t.Foreign.Where(f => f.Rank > 0));
+    }
+
+    private static void EmitLaterRank(StringBuilder sb, List<TypeDef> types)
+    {
+        sb.Append("    // Elements a content model names again further on, with the rank of that place; -1 for any other.\n");
+        EmitRankTable(sb, "LaterRank", types, t => t.Later);
+    }
+
+    private static void EmitRankTable(StringBuilder sb, string method, List<TypeDef> types, Func<TypeDef, IEnumerable<(string Ns, string Local, int Rank)>> entries)
+    {
+        sb.Append("    internal static int ").Append(method).Append("(ViewKind parent, string uri, ReadOnlySpan<byte> local)\n    {\n        switch (parent)\n        {\n");
+        foreach (var t in types.Where(t => entries(t).Any()))
+        {
+            sb.Append("            case ViewKind.").Append(t.CsKindName).Append(":\n");
+            foreach (var f in entries(t).OrderBy(f => f.Ns, StringComparer.Ordinal).ThenBy(f => f.Local, StringComparer.Ordinal))
+                sb.Append("                if (uri == ").Append(Naming.Str(f.Ns)).Append(" && local.SequenceEqual(").Append(Naming.Lit(f.Local))
+                  .Append(")) return ").Append(f.Rank.ToString(CultureInfo.InvariantCulture)).Append(";\n");
+            sb.Append("                return -1;\n");
+        }
+        sb.Append("            default:\n                return -1;\n        }\n    }\n\n");
+    }
+
+
     private void EmitFactory()
     {
         var sb = new StringBuilder();
@@ -490,6 +518,8 @@ internal sealed class Emitter
         sb.Append("    /// <summary>True for the namespaces of the Microsoft extension schemas, whose elements may appear inside base-schema types.</summary>\n    /// <param name=\"ns\">The namespace.</param>\n    /// <returns>True for an extension namespace.</returns>\n    public static bool IsExtensionNamespace(SchemaNamespace ns) => ");
         var ext = _lib.Docs.Where(d => d.Entry.Path.StartsWith("ms/", StringComparison.Ordinal)).Select(d => "ns == SchemaNamespace." + d.EnumName).ToList();
         sb.Append(ext.Count == 0 ? "false" : string.Join(" || ", ext)).Append(";\n\n");
+        EmitForeignRank(sb, types);
+        EmitLaterRank(sb, types);
         sb.Append("    /// <summary>The view for a global element declared by a root schema (the element a part starts with, or one that can appear anywhere).</summary>\n");
         sb.Append("    /// <param name=\"ns\">The element's namespace.</param>\n    /// <param name=\"local\">The element's local name, UTF-8.</param>\n    /// <returns>The kind, or <see cref=\"ViewKind.None\"/> when no root schema declares the element.</returns>\n");
         sb.Append("    public static ViewKind RootKind(SchemaNamespace ns, ReadOnlySpan<byte> local)\n    {\n");

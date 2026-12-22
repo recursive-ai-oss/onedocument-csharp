@@ -40,10 +40,25 @@ internal sealed class ChildSlot
     /// <summary>True when the element has a simple type: it is reached as a raw element reference.</summary>
     public bool IsSimple { get; init; }
     public bool Many { get; set; }
-    public int Rank { get; init; }
+    /// <summary>Where the content model puts the element: a new child goes after every child of a lower or equal rank.</summary>
+    public int Rank { get; set; }
     public string Member { get; set; } = "";
     public string MethodSuffix { get; set; } = "";
     public ChildSlot Clone() => (ChildSlot)MemberwiseClone();
+}
+
+internal enum ParticleKind { Element, Any, Sequence, Choice, All }
+
+/// <summary>One particle of a content model as the schema writes it, with group references expanded. Minimum occurrences are left out: they do not affect order.</summary>
+internal sealed class Particle
+{
+    public required ParticleKind Kind { get; init; }
+    public string Ns { get; init; } = "";             // Element only
+    public string Local { get; init; } = "";          // Element only
+    /// <summary>The namespace the schema writes, where <see cref="Library.Resolve"/> reads it as another one; otherwise null.</summary>
+    public string? WrittenNs { get; init; }
+    public bool Repeats { get; init; }
+    public List<Particle> Items { get; } = new();
 }
 
 internal sealed class TypeDef
@@ -55,6 +70,13 @@ internal sealed class TypeDef
     public TypeDef? Base { get; set; }
     public List<AttrDef> Attrs { get; } = new();
     public List<ChildSlot> Slots { get; } = new();
+    public Particle Content { get; } = new() { Kind = ParticleKind.Sequence };
+    /// <summary>Elements the content model names but no pinned schema declares, so they have no slot; only their rank is known.</summary>
+    public List<(string Ns, string Local, int Rank)> Foreign { get; } = new();
+    /// <summary>Elements the content model names again further on (a table's range markup), with the rank of the furthest place.</summary>
+    public List<(string Ns, string Local, int Rank)> Later { get; } = new();
+    /// <summary>The rank of an element that xsd:any content, or an extension schema, lets in.</summary>
+    public int WildcardRank { get; set; }
     public bool HasText { get; set; }
     public bool HasWildcard { get; set; }
     public bool HasWildcardAttributes { get; set; }
@@ -215,7 +237,6 @@ internal sealed class Semantics
     private void Fill(TypeDef t, XElement ct)
     {
         t.Built = true;
-        int next = 0;
         if (ct.Attribute("mixed")?.Value == "true") t.HasText = true;
         var cc = Library.Child(ct, "complexContent");
         var sc = Library.Child(ct, "simpleContent");
@@ -232,7 +253,9 @@ internal sealed class Semantics
                 var b = BuildNamed(bq);
                 t.Base = b;
                 if (!b.Built) Notes.Add("recursive base " + bq);
-                Inherit(t, b, ref next);
+                Inherit(t, b);
+                // XSD: an extension appends to the base's content, a restriction states its content again.
+                if (deriv.Name.LocalName == "extension") t.Content.Items.Add(b.Content);
             }
             particleHost = deriv;
             attrHost = deriv;
@@ -246,7 +269,7 @@ internal sealed class Semantics
             {
                 var b = BuildNamed(bq);
                 t.Base = b;
-                Inherit(t, b, ref next);
+                Inherit(t, b);
             }
             particleHost = null;
             attrHost = deriv;
@@ -257,20 +280,20 @@ internal sealed class Semantics
             {
                 var ln = p.Name.LocalName;
                 if (ln is "sequence" or "choice" or "all" or "group")
-                    Walk(t, p, false, null, ref next, t.Name.Local.Contains("PrBase", StringComparison.Ordinal));
+                    Walk(t, p, false, t.Content, t.Name.Local.Contains("PrBase", StringComparison.Ordinal));
             }
         }
         CollectAttributes(t, attrHost);
+        ContentOrder.Assign(t);
     }
 
-    private static void Inherit(TypeDef t, TypeDef b, ref int next)
+    private static void Inherit(TypeDef t, TypeDef b)
     {
         foreach (var a in b.Attrs) t.Attrs.Add(a.Clone());
         foreach (var s in b.Slots) t.Slots.Add(s.Clone());
         if (b.HasText) t.HasText = true;
         if (b.HasWildcard) t.HasWildcard = true;
         if (b.HasWildcardAttributes) t.HasWildcardAttributes = true;
-        next = b.Slots.Count == 0 ? 0 : b.Slots.Max(s => s.Rank) + 1;
     }
 
     private static int Max(XElement e)
@@ -280,60 +303,67 @@ internal sealed class Semantics
         return v == "unbounded" ? int.MaxValue : int.Parse(v, CultureInfo.InvariantCulture);
     }
 
-    private void Walk(TypeDef t, XElement p, bool many, int? fixedRank, ref int next, bool bag)
+    private void Walk(TypeDef t, XElement p, bool many, Particle parent, bool bag)
     {
+        var max = Max(p);
+        if (max == 0) return;
         switch (p.Name.LocalName)
         {
             case "sequence":
-                if (fixedRank is null && (many || Max(p) > 1)) fixedRank = next++;
-                many |= Max(p) > 1;
-                foreach (var c in p.Elements()) Walk(t, c, many, fixedRank, ref next, bag);
-                break;
             case "choice":
             case "all":
-                fixedRank ??= next++;
-                many |= Max(p) > 1;
-                foreach (var c in p.Elements()) Walk(t, c, many, fixedRank, ref next, bag);
+            {
+                var kind = p.Name.LocalName switch { "sequence" => ParticleKind.Sequence, "choice" => ParticleKind.Choice, _ => ParticleKind.All };
+                var particle = new Particle { Kind = kind, Repeats = max > 1 };
+                parent.Items.Add(particle);
+                many |= max > 1;
+                foreach (var c in p.Elements()) Walk(t, c, many, particle, bag);
                 break;
+            }
             case "group":
             {
                 var gq = Library.Resolve(p, p.Attribute("ref")!.Value);
                 if (!_lib.Groups.TryGetValue(gq, out var g)) { Notes.Add("unresolved group " + gq); break; }
-                many |= Max(p) > 1;
+                var particle = new Particle { Kind = ParticleKind.Sequence, Repeats = max > 1 };
+                parent.Items.Add(particle);
+                many |= max > 1;
                 foreach (var c in g.Elements())
-                    if (c.Name.LocalName is "sequence" or "choice" or "all") Walk(t, c, many, fixedRank, ref next, bag || gq.Local.Contains("PrBase", StringComparison.Ordinal));
+                    if (c.Name.LocalName is "sequence" or "choice" or "all") Walk(t, c, many, particle, bag || gq.Local.Contains("PrBase", StringComparison.Ordinal));
                 break;
             }
             case "any":
                 t.HasWildcard = true;
+                parent.Items.Add(new Particle { Kind = ParticleKind.Any, Repeats = max > 1 });
                 break;
             case "element":
+                var name = ElementName(p);
+                var written = p.Attribute("ref") is { } r ? Library.ResolveRaw(p, r.Value).Ns : name.Ns;
+                parent.Items.Add(new Particle { Kind = ParticleKind.Element, Ns = name.Ns, WrittenNs = written == name.Ns ? null : written, Local = name.Local, Repeats = max > 1 });
                 // A property bag (rPr, trPr) is an unbounded choice in the schema, but each property occurs once.
-                AddSlot(t, p, bag ? Max(p) > 1 : many || Max(p) > 1, fixedRank ?? next++);
+                AddSlot(t, p, bag ? max > 1 : many || max > 1);
                 break;
         }
     }
 
-    private void AddSlot(TypeDef t, XElement e, bool many, int rank)
+    private QName ElementName(XElement e)
     {
-        string ns, local;
+        if (e.Attribute("ref") is { } r) return Library.Resolve(e, r.Value);
+        var doc = DocOf(e);
+        var qualified = e.Attribute("form") is { } f ? f.Value == "qualified" : doc.ElementsQualified;
+        return new QName(qualified ? doc.Ns : "", e.Attribute("name")!.Value);
+    }
+
+    private void AddSlot(TypeDef t, XElement e, bool many)
+    {
+        var name = ElementName(e);
+        var (ns, local) = (name.Ns, name.Local);
         TypeDef? type = null;
         bool simple = false;
-        var refAttr = e.Attribute("ref");
         XElement decl = e;
-        if (refAttr is not null)
+        if (e.Attribute("ref") is not null)
         {
-            var rq = Library.Resolve(e, refAttr.Value);
-            ns = rq.Ns; local = rq.Local;
-            if (!_lib.Elements.TryGetValue(rq, out var g)) { Notes.Add("unresolved element ref " + rq + " in " + t.Name); return; }
+            if (!_lib.Elements.TryGetValue(name, out var g)) { Notes.Add("unresolved element ref " + name + " in " + t.Name); return; }
             decl = g;
-        }
-        else
-        {
-            local = e.Attribute("name")!.Value;
-            var doc = DocOf(e);
-            var qualified = e.Attribute("form") is { } f ? f.Value == "qualified" : doc.ElementsQualified;
-            ns = qualified ? doc.Ns : "";
         }
         var typeAttr = decl.Attribute("type");
         if (typeAttr is not null)
@@ -353,7 +383,7 @@ internal sealed class Semantics
             if (existing.Type != type && !(existing.IsSimple && simple)) Notes.Add("element " + local + " has two types in " + t.Name);
             return;
         }
-        t.Slots.Add(new ChildSlot { Ns = ns, Local = local, Type = type, IsSimple = simple, Many = many, Rank = rank });
+        t.Slots.Add(new ChildSlot { Ns = ns, Local = local, Type = type, IsSimple = simple, Many = many });
     }
 
     private void CollectAttributes(TypeDef t, XElement host)
@@ -479,9 +509,8 @@ internal sealed class Semantics
                 foreach (var gq in _lib.Groups.Keys.Where(k => k.Ns == doc.Ns).OrderBy(k => k.Local, StringComparer.Ordinal))
                 {
                     var holder = new TypeDef { Name = new QName(doc.Ns, gq.Local), Doc = doc };
-                    var next = 0;
                     foreach (var c in _lib.Groups[gq].Elements())
-                        if (c.Name.LocalName is "sequence" or "choice" or "all") Walk(holder, c, false, null, ref next, false);
+                        if (c.Name.LocalName is "sequence" or "choice" or "all") Walk(holder, c, false, holder.Content, false);
                     foreach (var slot in holder.Slots)
                     {
                         if (RootElements.Any(r => r.Ns == slot.Ns && r.Local == slot.Local)) continue;

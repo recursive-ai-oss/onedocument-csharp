@@ -4356,6 +4356,51 @@ public static class ViewFactory
     /// <returns>True for an extension namespace.</returns>
     public static bool IsExtensionNamespace(SchemaNamespace ns) => ns == SchemaNamespace.Wordprocessing2010 || ns == SchemaNamespace.Wordprocessing2012 || ns == SchemaNamespace.Wordprocessing2015Symex || ns == SchemaNamespace.Wordprocessing2016Cid || ns == SchemaNamespace.Wordprocessing2018 || ns == SchemaNamespace.Wordprocessing2018Cex || ns == SchemaNamespace.Wordprocessing2020SdtDataHash || ns == SchemaNamespace.Wordprocessing2023Du || ns == SchemaNamespace.Wordprocessing2024SdtFormatLock || ns == SchemaNamespace.Wordprocessing2026Cei || ns == SchemaNamespace.WordprocessingShape || ns == SchemaNamespace.WordprocessingGroup || ns == SchemaNamespace.WordprocessingCanvas || ns == SchemaNamespace.WordprocessingDrawing2010 || ns == SchemaNamespace.WordprocessingDrawing2012 || ns == SchemaNamespace.WordprocessingOEmbed || ns == SchemaNamespace.Drawing2010 || ns == SchemaNamespace.Picture2010 || ns == SchemaNamespace.Drawing2012 || ns == SchemaNamespace.Drawing2014 || ns == SchemaNamespace.DrawingSvg || ns == SchemaNamespace.DrawingDecorative || ns == SchemaNamespace.DrawingClassification || ns == SchemaNamespace.DrawingHyperlinkColor || ns == SchemaNamespace.Presentation2010 || ns == SchemaNamespace.Presentation2012 || ns == SchemaNamespace.Presentation2013Command || ns == SchemaNamespace.Presentation201509 || ns == SchemaNamespace.Presentation201510 || ns == SchemaNamespace.Presentation2015 || ns == SchemaNamespace.Presentation2016Six || ns == SchemaNamespace.PresentationSectionZoom || ns == SchemaNamespace.PresentationSlideZoom || ns == SchemaNamespace.PresentationSummaryZoom || ns == SchemaNamespace.Presentation201710 || ns == SchemaNamespace.Presentation201703 || ns == SchemaNamespace.Presentation201804 || ns == SchemaNamespace.Presentation201808 || ns == SchemaNamespace.Presentation2019Command || ns == SchemaNamespace.Presentation202002 || ns == SchemaNamespace.Presentation202203 || ns == SchemaNamespace.Presentation2022Command || ns == SchemaNamespace.Presentation202208 || ns == SchemaNamespace.Presentation202302 || ns == SchemaNamespace.Chart2007 || ns == SchemaNamespace.Chart2012 || ns == SchemaNamespace.ChartStyle2012 || ns == SchemaNamespace.Chart2014 || ns == SchemaNamespace.Chart2014Ac || ns == SchemaNamespace.ChartEx || ns == SchemaNamespace.Chart201506 || ns == SchemaNamespace.Chart201703 || ns == SchemaNamespace.ChartDrawing2010 || ns == SchemaNamespace.DiagramDrawing || ns == SchemaNamespace.Diagram2010 || ns == SchemaNamespace.Diagram201611 || ns == SchemaNamespace.Diagram201612 || ns == SchemaNamespace.DrawingCommand2013 || ns == SchemaNamespace.Drawing201611 || ns == SchemaNamespace.DrawingInk2016 || ns == SchemaNamespace.Model3D || ns == SchemaNamespace.DrawingAnimation || ns == SchemaNamespace.DrawingAnimationModel3D || ns == SchemaNamespace.SketchyShapes || ns == SchemaNamespace.LiveFeed || ns == SchemaNamespace.ScriptLink || ns == SchemaNamespace.ImageFormula || ns == SchemaNamespace.SpreadsheetDrawing2010 || ns == SchemaNamespace.InkAction || ns == SchemaNamespace.Ink2010 || ns == SchemaNamespace.ThemeMl2012 || ns == SchemaNamespace.Slicer2010 || ns == SchemaNamespace.TimeSlicer2012 || ns == SchemaNamespace.SpreadsheetMacro2006 || ns == SchemaNamespace.SpreadsheetMacro2008 || ns == SchemaNamespace.WordprocessingMacro2006 || ns == SchemaNamespace.Spreadsheet2009 || ns == SchemaNamespace.Spreadsheet2009Ac || ns == SchemaNamespace.Spreadsheet2010 || ns == SchemaNamespace.Spreadsheet2010Ac || ns == SchemaNamespace.Spreadsheet2011Ac || ns == SchemaNamespace.Spreadsheet2014 || ns == SchemaNamespace.SpreadsheetRevision2014 || ns == SchemaNamespace.Spreadsheet2015 || ns == SchemaNamespace.SpreadsheetRevision2 || ns == SchemaNamespace.SpreadsheetRevision3 || ns == SchemaNamespace.SpreadsheetRevision5 || ns == SchemaNamespace.SpreadsheetRevision6 || ns == SchemaNamespace.SpreadsheetRevision9 || ns == SchemaNamespace.SpreadsheetRevision10 || ns == SchemaNamespace.PivotDefaultLayout || ns == SchemaNamespace.DynamicArray || ns == SchemaNamespace.RichData || ns == SchemaNamespace.RichData2 || ns == SchemaNamespace.Spreadsheet201808 || ns == SchemaNamespace.CalcFeatures || ns == SchemaNamespace.ThreadedComments || ns == SchemaNamespace.ExternalLinkProperties || ns == SchemaNamespace.NamedSheetViews || ns == SchemaNamespace.Pivot2020 || ns == SchemaNamespace.RichDataWebImage || ns == SchemaNamespace.RichValueRefresh || ns == SchemaNamespace.ThreadedComments2 || ns == SchemaNamespace.ExternalLinks2021 || ns == SchemaNamespace.FeaturePropertyBag || ns == SchemaNamespace.PivotRichData || ns == SchemaNamespace.PivotVersionInfo || ns == SchemaNamespace.RichValueRel || ns == SchemaNamespace.ExternalCodeService || ns == SchemaNamespace.MsForms || ns == SchemaNamespace.Pivot2023Calculation || ns == SchemaNamespace.Python || ns == SchemaNamespace.ShowDataTypeIcons || ns == SchemaNamespace.PivotAutoRefresh || ns == SchemaNamespace.WorkbookCompatibilityVersion || ns == SchemaNamespace.ExternalCodeService2 || ns == SchemaNamespace.PivotDataSource;
 
+    // Elements a content model names that no pinned schema declares; -1 for any other. Rank 0 never matters: nothing is put before it.
+    internal static int ForeignRank(ViewKind parent, string uri, ReadOnlySpan<byte> local)
+    {
+        switch (parent)
+        {
+            case ViewKind.WordprocessingShapeTextboxInfo:
+                if (uri == "http://schemas.microsoft.com/office/word/2006/wordml" && local.SequenceEqual("txbxContent"u8)) return 1;
+                return -1;
+            case ViewKind.InkActionActionData:
+                if (uri == "http://www.w3.org/2003/InkML" && local.SequenceEqual("trace"u8)) return 1;
+                if (uri == "http://www.w3.org/2003/InkML" && local.SequenceEqual("traceView"u8)) return 1;
+                return -1;
+            default:
+                return -1;
+        }
+    }
+
+    // Elements a content model names again further on, with the rank of that place; -1 for any other.
+    internal static int LaterRank(ViewKind parent, string uri, ReadOnlySpan<byte> local)
+    {
+        switch (parent)
+        {
+            case ViewKind.WordprocessingTable:
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("bookmarkEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("bookmarkStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("commentRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("commentRangeStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlDelRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlDelRangeStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlInsRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlInsRangeStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlMoveFromRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlMoveFromRangeStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlMoveToRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("customXmlMoveToRangeStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("moveFromRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("moveFromRangeStart"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("moveToRangeEnd"u8)) return 3;
+                if (uri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" && local.SequenceEqual("moveToRangeStart"u8)) return 3;
+                return -1;
+            default:
+                return -1;
+        }
+    }
+
     /// <summary>The view for a global element declared by a root schema (the element a part starts with, or one that can appear anywhere).</summary>
     /// <param name="ns">The element's namespace.</param>
     /// <param name="local">The element's local name, UTF-8.</param>

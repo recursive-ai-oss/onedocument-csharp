@@ -304,7 +304,7 @@ public readonly struct ActionData : global::RecursiveAI.OneDocument.Schema.IElem
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 1;
+            rank = 2;
             return any;
         }
 

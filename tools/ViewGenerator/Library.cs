@@ -151,7 +151,7 @@ internal sealed class Library
         return q.Ns == "http://schemas.microsoft.com/office/word/2006/wordml" ? q with { Ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main" } : q;
     }
 
-    private static QName ResolveRaw(XElement ctx, string qname)
+    public static QName ResolveRaw(XElement ctx, string qname)
     {
         var i = qname.IndexOf(':');
         if (i < 0)

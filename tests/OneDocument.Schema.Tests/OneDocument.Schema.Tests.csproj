@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/OneDocument.Schema/OneDocument.Schema.csproj" />
+    <ProjectReference Include="../../tools/ViewGenerator/ViewGenerator.csproj" />
   </ItemGroup>
 
 </Project>

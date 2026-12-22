@@ -5809,7 +5809,7 @@ public readonly struct Background : global::RecursiveAI.OneDocument.Schema.IElem
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local);
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 2;
+            rank = 0;
             return any;
         }
 
@@ -13987,7 +13987,7 @@ public readonly struct EmbeddedObject : global::RecursiveAI.OneDocument.Schema.I
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local);
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 3;
+            rank = 0;
             return any;
         }
 
@@ -19301,7 +19301,7 @@ public readonly struct LegacyPicture : global::RecursiveAI.OneDocument.Schema.IE
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local);
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 3;
+            rank = 0;
             return any;
         }
 
