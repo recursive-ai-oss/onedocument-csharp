@@ -32,7 +32,9 @@ public sealed partial class Workbook
             throw new OfficeUnsupportedException("Sanitising a binary workbook in memory (use Office.Sanitize to write a new file)");
         }
 
-        CommitChanges();
+        // The sheets are read again below, so a formula Excel cannot store is refused now; the parts are converted when saved.
+        SettleFormulas(ExcelTarget.Xlsx);
+        CommitParts();
         SanitizeReport report = PackageSync.SanitizeInPlace(Package, options, Context, cancellationToken);
         Reload();
         return report;

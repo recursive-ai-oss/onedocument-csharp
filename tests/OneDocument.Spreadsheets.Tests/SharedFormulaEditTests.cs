@@ -458,55 +458,30 @@ public class SharedFormulaEditTests
         Assert.Throws<OfficeUnsupportedException>(() => TestBook.Save(destination));
     }
 
-    // How Excel reads the next three states is unconfirmed, so they are saved as given.
-    [Theory]
-    [InlineData("B8", false, "<f>1</f>")]
-    [InlineData("E12", false, "<f>1</f>")]
-    [InlineData("B8", true, "<f t=\"array\" ref=\"B8\">1</f>")]
-    [InlineData("E12", true, "<f t=\"array\" ref=\"E12\">1</f>")]
-    public void AFormulaInsideAnArrayOrDataTableIsSavedAsGiven(string address, bool dynamic, string stored)
-    {
-        using Workbook wb = TestBook.Open(Book());
-        Worksheet ws = wb.Sheets["Data"];
-        if (dynamic)
-        {
-            ws[address].SetDynamicArrayFormula("1");
-        }
-        else
-        {
-            ws[address].Formula = "1";
-        }
-
-        byte[] saved = Check(wb, address + "=1", "B7=A3:A5*10", "D4=A4*2");
-        Assert.Equal(stored, Stored(saved, address));
-        Assert.Contains("ref=\"B7:B9\"", Stored(saved, "B7"), StringComparison.Ordinal);
-        Assert.Contains("ref=\"E11:E12\"", Stored(saved, "E11"), StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData("A3:A5")]
     [InlineData("D4:D5")]
-    public void AnArrayCreatedOverFormulasKeepsThemAll(string over)
+    public void AnArrayCreatedOverFormulasReplacesThem(string over)
     {
         using Workbook wb = TestBook.Open(Book(Rows.Replace("<c r=\"A4\"><v>2</v></c>", "<c r=\"A4\"><f>1+1</f><v>2</v></c>", StringComparison.Ordinal)));
         Worksheet ws = wb.Sheets["Data"];
         CellRange range = CellRange.Parse(over);
         string anchor = range.TopLeft.ToString();
+        string last = range.BottomRight.ToString();
         ws[anchor].FormulaDetail = new CellFormula("C1*2", CellFormulaKind.Array, over);
-        byte[] saved = Check(wb, anchor + "=C1*2", "A4=1+1", "D5=A5*2");
+        byte[] saved = Check(wb, anchor + "=C1*2", last + "=");
         Assert.Equal("<f t=\"array\" ref=\"" + over + "\">C1*2</f>", Stored(saved, anchor));
+        Assert.Equal(over == "A3:A5", ws["A4"].Value.IsEmpty);
     }
 
-    [Theory]
-    [InlineData("B7")]
-    [InlineData("E11")]
-    public void AnArrayRecordCopiedAwayFromItsRangeIsSavedAsGiven(string anchor)
+    [Fact]
+    public void ADataTableRecordCopiedAwayFromItsRangeIsSavedAsGiven()
     {
         using Workbook wb = TestBook.Open(Book());
         Worksheet ws = wb.Sheets["Data"];
-        ws["J9"].FormulaDetail = ws[anchor].FormulaDetail;
+        ws["J9"].FormulaDetail = ws["E11"].FormulaDetail;
         byte[] saved = TestBook.Save(wb);
-        Assert.Equal(Stored(saved, anchor), Stored(saved, "J9"));
+        Assert.Equal(Stored(saved, "E11"), Stored(saved, "J9"));
     }
 
     [Fact]
@@ -515,7 +490,7 @@ public class SharedFormulaEditTests
         using Workbook wb = TestBook.Open(Book(Rows));
         Worksheet ws = wb.Sheets["Data"];
         ws["D3"].FormulaDetail = new CellFormula("A1:A3*2", CellFormulaKind.Array, "D3:D5");
-        Check(wb, "D3=A1:A3*2", "D4=A4*2", "D5=A5*2", "G3=B3+$A$1");
+        Check(wb, "D3=A1:A3*2", "D4=", "D5=", "G3=B3+$A$1");
     }
 
     [Fact]

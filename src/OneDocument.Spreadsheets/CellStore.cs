@@ -670,6 +670,7 @@ public sealed partial class CellStore
 
         _rows.Clear();
         _unsettled = null;
+        _inBlock = null;
         _detached = null;
         _copies = null;
         _cellCount = 0;

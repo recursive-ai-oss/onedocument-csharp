@@ -128,10 +128,14 @@ internal sealed class CalcBook
 
             int scope = d.LocalSheetId is { } s && s >= 0 && s < Sheets.Length ? s : -1;
             _names[(scope, d.Name.ToUpperInvariant())] = new NameInfo { Name = d.Name, Scope = scope, Formula = d.Formula };
+            HasTrimNames |= d.Formula.Contains("_TRO_", StringComparison.OrdinalIgnoreCase);
         }
     }
 
     public Workbook Workbook { get; }
+
+    /// <summary>True when a defined name holds the function form of a trim reference.</summary>
+    public bool HasTrimNames { get; }
 
     public Worksheet[] Sheets { get; }
 

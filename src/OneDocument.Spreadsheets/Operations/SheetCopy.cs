@@ -323,6 +323,7 @@ internal sealed class SheetCopier
         }
 
         to.AdoptUnsettled(from);
+        to.MarkFormulasInBlocks();
         _r.Count("cells", cells);
         _r.Count("formulas", formulas);
         if (dates > 0)

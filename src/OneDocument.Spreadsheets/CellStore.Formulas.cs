@@ -4,6 +4,14 @@ using RecursiveAI.OneDocument.Diagnostics;
 
 namespace RecursiveAI.OneDocument.Spreadsheets;
 
+// The Excel file about to be written; each can hold different things.
+internal enum ExcelTarget
+{
+    Xlsx,
+    Xlsb,
+    Xls,
+}
+
 // Formulas that reach over several cells. A shared formula keeps its text on one cell (the master) and the others only name the
 // group; an array formula or data table sits on its first cell and names a range (ECMA-376 Part 1 §18.3.1.40). An edit of one cell
 // must not leave the others without their formula, or the sheet with a structure Excel rejects.
@@ -17,6 +25,10 @@ public sealed partial class CellStore
     // Cells whose formula was given in a state that Excel cannot store. A later edit may still put it right, so nothing is refused
     // until an Excel file is about to be written (see Settle).
     private HashSet<long>? _unsettled;
+
+    // Cells given a formula while they lie inside an array formula or data table that starts elsewhere. Excel refuses that edit
+    // and cannot open a file that holds it; a later edit may still take the formula or the array away.
+    private HashSet<long>? _inBlock;
 
     // Shared formulas given while another group already used their index: written as ordinary formulas, kept here so that their
     // members, which arrive one by one, take their text from them and not from the other group.
@@ -228,9 +240,10 @@ public sealed partial class CellStore
 
     /// <summary>
     /// Returns the record to store for a formula a caller is about to put into a cell. A record copied from another cell becomes an
-    /// ordinary formula where keeping its kind would give the group a second master or a member outside it, and a one-cell array
-    /// or data table moves its range with it. A cell inside a dynamic array's spill range stops the spill. A shared cell whose
-    /// master is not there is remembered and checked when the file is written, because a later edit may supply it.
+    /// ordinary formula where keeping its kind would give the group a second master or a member outside it. An array or data
+    /// table record is handled by PrepareBlock. A cell inside a dynamic array's spill range stops the spill. A shared cell whose
+    /// master is not there, or a formula inside another array or table, is remembered and checked when the file is written,
+    /// because a later edit may put it right.
     /// </summary>
     internal CellFormula PrepareFormula(int row, int column, CellFormula formula)
     {
@@ -239,14 +252,10 @@ public sealed partial class CellStore
         {
             formula = PrepareShared(row, column, current, formula);
         }
-        // A larger array or data table away from the first cell of its range is stored as given, as is a formula inside
-        // another array or table: how Excel reads either is unconfirmed, so neither is refused or changed.
         else if (formula.Kind is CellFormulaKind.Array or CellFormulaKind.DataTable
-            && formula.Reference is { } reference && !string.Equals(current?.Reference, reference, StringComparison.Ordinal)
-            && CellRange.TryParse(reference, out CellRange range) && range.RowCount == 1 && range.ColumnCount == 1
-            && !range.Contains(new CellAddress(row, column)))
+            && formula.Reference is { } reference && CellRange.TryParse(reference, out CellRange range))
         {
-            formula = formula with { Reference = new CellAddress(row, column).ToString() };
+            formula = PrepareBlock(row, column, current, formula, range);
         }
 
         if (current is null)
@@ -254,7 +263,167 @@ public sealed partial class CellStore
             LeaveBlocks(row, column);
         }
 
+        if (TryFindBlock(row, column, tables: true, out _, out _))
+        {
+            (_inBlock ??= []).Add(ExtraKey(row, column));
+        }
+
         return formula;
+    }
+
+    // An array formula or data table given to a cell. An array copied from elsewhere (its range does not start at this cell)
+    // shrinks to the cell it lands in: Excel cannot open it otherwise. A data table copied that way opens and is kept, as is a
+    // one-cell table's existing move. A new range replaces the formulas of the other cells in it, as entering it in Excel does.
+    private CellFormula PrepareBlock(int row, int column, CellFormula? current, CellFormula formula, CellRange range)
+    {
+        bool single = range.RowCount == 1 && range.ColumnCount == 1;
+        bool changed = current?.Kind != formula.Kind || !string.Equals(current.Reference, formula.Reference, StringComparison.Ordinal);
+        bool inside = TryFindBlock(row, column, tables: true, out _, out _);
+        if (range.TopLeft.Row != row || range.TopLeft.Column != column)
+        {
+            bool move = formula.Kind == CellFormulaKind.Array ? !inside : single && !range.Contains(new CellAddress(row, column));
+            return changed && move ? formula with { Reference = new CellAddress(row, column).ToString() } : formula;
+        }
+
+        if (!single && !inside)
+        {
+            ReplaceFormulas(row, column, range, all: changed);
+        }
+
+        return formula;
+    }
+
+    // Removes the formula and stale result of the other cells in a range; with all false only of those a caller put there.
+    private void ReplaceFormulas(int row, int column, CellRange range, bool all)
+    {
+        var cells = new List<(int Row, int Column)>();
+        foreach (RowData r in _rows)
+        {
+            if (r.Row < range.TopLeft.Row || r.Row > range.BottomRight.Row)
+            {
+                continue;
+            }
+
+            for (int i = 0; i < r.Count; i++)
+            {
+                int c = r.Cols[i] + 1;
+                if (c >= range.TopLeft.Column && c <= range.BottomRight.Column && (r.Row != row || c != column)
+                    && (r.Kinds[i] & RowData.HasFormulaBit) != 0 && (all || (_inBlock?.Contains(ExtraKey(r.Row, c)) ?? false)))
+                {
+                    cells.Add((r.Row, c));
+                }
+            }
+        }
+
+        foreach ((int r, int c) in cells)
+        {
+            if (GetFormula(r, c) is { Kind: CellFormulaKind.Array, Reference: { } spill } spilling && Calc.CalcGraph.IsDynamicArray(this, r, c)
+                && CellRange.TryParse(spill, out CellRange filled))
+            {
+                CollapseSpill(r, c, spilling, filled);
+            }
+
+            SetFormula(r, c, null);
+            SetValue(r, c, default);
+            RemoveDynamicMark(r, c);
+        }
+    }
+
+    // Without its formula a cell must not keep the pointer to the dynamic-array metadata.
+    private void RemoveDynamicMark(int row, int column)
+    {
+        CellExtras? extras = GetExtras(row, column);
+        int at = extras?.Attributes?.IndexOf(" cm=\"", StringComparison.Ordinal) ?? -1;
+        if (at >= 0)
+        {
+            int end = extras!.Attributes!.IndexOf('"', at + 5);
+            string rest = extras.Attributes.Remove(at, end - at + 1);
+            SetExtras(row, column, new CellExtras { Attributes = rest.Length == 0 ? null : rest, Children = extras.Children });
+        }
+    }
+
+    // The legacy array formula or data table that holds a cell and starts at another one. A dynamic array is not one: a formula
+    // in its spill range blocks the spill.
+    private bool TryFindBlock(int row, int column, bool tables, out CellAddress anchor, out CellRange range)
+    {
+        EnsureReachIndex();
+        var cell = new CellAddress(row, column);
+        foreach ((long key, CellRange indexed) in _blockAnchors!)
+        {
+            (int r, int c) = Position(key);
+            // The index may be stale, so a hit is checked against the cell's formula as it is now.
+            if ((r != row || c != column) && indexed.Contains(cell)
+                && GetFormula(r, c) is { Kind: CellFormulaKind.Array or CellFormulaKind.DataTable } f
+                && (tables || f.Kind == CellFormulaKind.Array)
+                && f.Reference is not null && CellRange.TryParse(f.Reference, out range) && range.Contains(cell)
+                && range.TopLeft.Row == r && range.TopLeft.Column == c
+                && !(f.Kind == CellFormulaKind.Array && Calc.CalcGraph.IsDynamicArray(this, r, c)))
+            {
+                anchor = new CellAddress(r, c);
+                return true;
+            }
+        }
+
+        anchor = default;
+        range = default;
+        return false;
+    }
+
+    /// <summary>Marks every formula that lies inside an array formula or data table, for a sheet just filled by copying another.</summary>
+    internal void MarkFormulasInBlocks()
+    {
+        EnsureReachIndex();
+        foreach ((long key, CellRange range) in _blockAnchors!)
+        {
+            (int anchorRow, int anchorColumn) = Position(key);
+            if (GetFormula(anchorRow, anchorColumn) is not { Kind: CellFormulaKind.Array or CellFormulaKind.DataTable })
+            {
+                continue;
+            }
+
+            // Only the rows the range covers, so a sheet with many arrays is not searched once per formula.
+            for (int row = range.TopLeft.Row; row <= range.BottomRight.Row; row++)
+            {
+                if (FindRow(row) is not { } r)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < r.Count; i++)
+                {
+                    int column = r.Cols[i] + 1;
+                    if (column >= range.TopLeft.Column && column <= range.BottomRight.Column && (r.Kinds[i] & RowData.HasFormulaBit) != 0
+                        && TryFindBlock(row, column, tables: true, out _, out _))
+                    {
+                        (_inBlock ??= []).Add(ExtraKey(row, column));
+                    }
+                }
+            }
+        }
+    }
+
+    // The binary (BIFF8) writer turns every cell of an array or table into a reference to it, and the XLSB writer stores a data
+    // table as its values, so those files can be opened; only what would not is refused.
+    private void RefuseFormulasInBlocks(ExcelTarget target)
+    {
+        if (_inBlock is null || target == ExcelTarget.Xls)
+        {
+            return;
+        }
+
+        long[] keys = [.. _inBlock];
+        Array.Sort(keys);
+        foreach (long key in keys)
+        {
+            (int row, int column) = Position(key);
+            if (GetFormula(row, column) is not null
+                && TryFindBlock(row, column, tables: target == ExcelTarget.Xlsx, out CellAddress anchor, out CellRange range))
+            {
+                string kind = GetFormula(anchor.Row, anchor.Column)!.Kind == CellFormulaKind.Array ? "array formula" : "data table";
+                throw new OfficeUnsupportedException(
+                    "saving a formula in " + new CellAddress(row, column) + ", inside the " + kind + " at " + anchor + " (" + range + "),", At(row, column));
+            }
+        }
     }
 
     private CellFormula PrepareShared(int row, int column, CellFormula? current, CellFormula formula)
@@ -356,8 +525,8 @@ public sealed partial class CellStore
         return text is not null;
     }
 
-    // A cell that is about to get its first formula stops the spill of a dynamic array around it. A formula inside another
-    // array formula or a data table is left as it is: how Excel reads that is unconfirmed.
+    // A cell that is about to get its first formula stops the spill of a dynamic array around it. A legacy array formula
+    // or data table around it is left alone; saving refuses the formula while it is inside (see RefuseFormulasInBlocks).
     private void LeaveBlocks(int row, int column)
     {
         EnsureReachIndex();
@@ -406,9 +575,10 @@ public sealed partial class CellStore
     /// Run before the sheet goes into an Excel file: gives the shared cells whose master arrived late or went away a formula they
     /// can keep, and refuses those that are left without one.
     /// </summary>
-    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master.</exception>
-    internal void Settle()
+    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master, or a formula was put inside an array formula or data table.</exception>
+    internal void Settle(ExcelTarget target)
     {
+        RefuseFormulasInBlocks(target);
         if (_unsettled is null)
         {
             return;

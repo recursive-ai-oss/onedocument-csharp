@@ -237,7 +237,7 @@ internal sealed class CalcGraph : IPrecedentSink
         {
             if (FormulaParser.TryParse(text, out tree, out FormulaSyntaxError error, options))
             {
-                if (!tree!.HasTrimReference())
+                if (!tree!.HasTrimReference() && !UsesTrimFunction(tree!, sheet, []))
                 {
                     return true;
                 }
@@ -259,6 +259,37 @@ internal sealed class CalcGraph : IPrecedentSink
         }
 
         tree = null;
+        return false;
+    }
+
+    // The function form of a trim reference, in the formula itself or in a name it uses, is not calculated either.
+    private bool UsesTrimFunction(FormulaNode node, Worksheet sheet, HashSet<NameInfo> seen)
+    {
+        if (TrimFunctions.IsCall(node))
+        {
+            return true;
+        }
+
+        (string? name, SheetPrefix? prefix) = !Book.HasTrimNames ? default : node switch
+        {
+            NameNode n => (n.Name, n.Prefix),
+            FunctionCallNode f => (f.Name, null),
+            _ => ((string?)null, (SheetPrefix?)null),
+        };
+        if (name is not null && Book.FindName(name, Book.FindSheet(prefix?.Sheet, Book.FindSheet(sheet.Name, -1))) is { } info
+            && seen.Add(info) && info.GetTree(Book) is { } tree && UsesTrimFunction(tree, sheet, seen))
+        {
+            return true;
+        }
+
+        foreach (FormulaNode child in node.Children)
+        {
+            if (UsesTrimFunction(child, sheet, seen))
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 

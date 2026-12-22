@@ -1,6 +1,8 @@
 using System.Globalization;
 using RecursiveAI.OneDocument.NumberFormats;
 
+using RecursiveAI.OneDocument.Calc;
+
 namespace RecursiveAI.OneDocument.Spreadsheets.Streaming;
 
 /// <summary>
@@ -457,7 +459,12 @@ public sealed class SheetStreamWriter
             throw new ArgumentException("The formula has a character that XML cannot carry.", nameof(formula));
         }
 
-        return formula.Length > 0 && formula[0] == '=' ? formula[1..] : formula;
+        if (formula.Length > 0 && formula[0] == '=')
+        {
+            formula = formula[1..];
+        }
+
+        return TrimFunctions.MayHaveOperator(formula) ? TrimFunctions.ToFileForm(formula.ToString(), OfficeLimits.Default) : formula;
     }
 
     private void FormulaBody(ReadOnlySpan<char> formula) => _w.Plain(formula);

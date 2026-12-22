@@ -521,23 +521,33 @@ public sealed partial class Workbook : OfficeFile
     /// The parts nobody edited are not touched, so the package copies them as stored. A stale calculation chain (one that lists a cell
     /// that no longer holds a formula, or a sheet that is gone) is removed, because Excel reports a damaged file for it.
     /// </summary>
-    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master (never given, or removed while its text could
-    /// not be read), which Excel cannot store. Nothing is written.
-    /// <see cref="Save"/> and saving as XLSX, XLSB or XLS throw the same; other formats are written.</exception>
-    public void CommitChanges()
+    /// <remarks>In SpreadsheetML output a trim reference is written the way Excel stores it, as a call of <c>_xlfn._TRO_LEADING</c>,
+    /// <c>_xlfn._TRO_TRAILING</c> or <c>_xlfn._TRO_ALL</c>; the workbook in memory keeps the text as it was given.</remarks>
+    /// <exception cref="OfficeUnsupportedException">The workbook holds something Excel cannot open: a shared formula cell without a
+    /// master (never given, or removed while its text could not be read), or a formula put inside an array formula or data table.
+    /// Nothing is written. <see cref="Save"/> and saving in an Excel format throw the same where the format would hold it (XLS
+    /// replaces a formula inside an array or table by a reference to it, XLSB stores a data table as its values); other formats
+    /// are written.</exception>
+    public void CommitChanges() => Commit(IsBinary ? ExcelTarget.Xlsb : ExcelTarget.Xlsx);
+
+    // Commits for an Excel file: checks what that format cannot hold first. The other export formats use CommitParts.
+    private void Commit(ExcelTarget target)
     {
-        SettleFormulas();
+        SettleFormulas(target);
         CommitParts();
+        if (target == ExcelTarget.Xlsx)
+        {
+            WriteTrimReferencesAsFunctions();
+        }
     }
 
-    // Checks what only an Excel file cannot hold; the other export formats go straight to CommitParts.
-    private void SettleFormulas()
+    private void SettleFormulas(ExcelTarget target)
     {
         foreach (Worksheet s in _sheets)
         {
             if (s.IsLoaded)
             {
-                s.Store.Settle();
+                s.Store.Settle(target);
             }
         }
     }
@@ -545,6 +555,7 @@ public sealed partial class Workbook : OfficeFile
     internal void CommitParts()
     {
         NoteEditsForOdf();
+        RestoreTypedTrimReferences();
         bool staleChain = _structureChanged;
         foreach (Worksheet s in _sheets)
         {
@@ -649,7 +660,7 @@ public sealed partial class Workbook : OfficeFile
     /// <summary>Saves to <see cref="OfficeFile.FilePath"/>, atomically. The edited parts are committed first.</summary>
     /// <param name="cancellationToken">Cancels the save; the original stays as it was.</param>
     /// <exception cref="InvalidOperationException">The workbook was not opened from a path.</exception>
-    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master (see <see cref="CommitChanges"/>); the file stays as it was.</exception>
+    /// <exception cref="OfficeUnsupportedException">The workbook holds something Excel cannot open (see <see cref="CommitChanges"/>); the file stays as it was.</exception>
     public override void Save(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -662,10 +673,13 @@ public sealed partial class Workbook : OfficeFile
         // A workbook read from another format is checked by the writer for that format instead.
         if (Package is OpcPackage { FilePath: not null })
         {
-            SettleFormulas();
+            Commit(ExcelTarget.Xlsx);
+        }
+        else
+        {
+            CommitParts();
         }
 
-        CommitParts();
         if (Package is OpcPackage { FilePath: not null } opc)
         {
             opc.Save(cancellationToken);
@@ -718,7 +732,7 @@ public sealed partial class Workbook : OfficeFile
 
     internal void Write(OfficeFormat format, Stream destination, CancellationToken cancellationToken, ILossSink? loss = null)
     {
-        CommitChanges();
+        Commit(format == OfficeFormat.Xlsb ? ExcelTarget.Xlsb : ExcelTarget.Xlsx);
         if (WriteBinary(format, destination, loss, cancellationToken))
         {
             return;
@@ -780,7 +794,8 @@ public sealed partial class Workbook : OfficeFile
     /// <inheritdoc />
     protected override void ExtractTextCore(TextWriter output, CancellationToken cancellationToken)
     {
-        CommitChanges();
+        // Nothing is written, so only what 1.0 already refused is checked.
+        Commit(ExcelTarget.Xls);
         if (FormatRegistry.Default.TryGetTextExtractor(Format, out TextExtractionHandler? extractor))
         {
             using var buffer = new MemoryStream();

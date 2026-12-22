@@ -128,7 +128,10 @@ public sealed partial class Cell : IEquatable<Cell>
     /// <remarks>
     /// Replacing or removing the master of a shared formula first gives the other cells of the group their own ordinary formulas. A
     /// shared record taken from another cell is stored as an ordinary formula unless the cell belongs to that group. Giving a formula
-    /// to a cell inside a dynamic array's spill range empties the spilled cells. A
+    /// to a cell inside a dynamic array's spill range empties the spilled cells. A new
+    /// array formula or data table range replaces the formulas of its other cells; an array record taken from another cell gets its
+    /// own cell as range. A formula put inside another cell's array formula or data table is accepted here, but saving it throws
+    /// <see cref="OfficeUnsupportedException"/> (see <see cref="Workbook.CommitChanges"/>). A
     /// shared formula cell without its master is accepted here, because a later edit may supply it; saving as an Excel file throws
     /// <see cref="OfficeUnsupportedException"/> while it remains.
     /// </remarks>

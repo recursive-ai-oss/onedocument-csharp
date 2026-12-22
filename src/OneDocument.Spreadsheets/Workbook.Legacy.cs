@@ -66,7 +66,8 @@ public sealed partial class Workbook
     private void WriteXls(Stream destination, string? password, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
-        CommitChanges();
+        // The binary writer replaces what stands inside an array or a data table with a reference to it.
+        Commit(ExcelTarget.Xls);
         var loss = new LossReport();
         byte[] stream = Biff.XlsWriter.Write(this, loss, cancellationToken);
         if (password is not null)
