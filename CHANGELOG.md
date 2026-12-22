@@ -21,7 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Saving an Excel file (XLSX, XLSB, XLS; `Save`, `SaveAs`, `CommitChanges`) now throws `OfficeUnsupportedException`, and writes nothing, where earlier versions wrote a damaged file: a formula inside an array formula or data table, a shared formula cell without its first cell, or a multi-cell array formula or data table that does not start on its cell.
+- Saving an Excel file (XLSX, XLSB, XLS; `Save`, `SaveAs`, `CommitChanges`) now throws `OfficeUnsupportedException`, and writes nothing, for a shared formula cell without its first cell (never given, or removed while its text could not be read), where earlier versions wrote a damaged file.
 - Expanding a template throws `OfficeUnsupportedException` for a shared formula whose text cannot be read, where earlier versions copied it unmoved.
 
 ## [1.0.1] - 2026-12-21

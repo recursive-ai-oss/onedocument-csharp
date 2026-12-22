@@ -229,8 +229,8 @@ public sealed partial class CellStore
     /// <summary>
     /// Returns the record to store for a formula a caller is about to put into a cell. A record copied from another cell becomes an
     /// ordinary formula where keeping its kind would give the group a second master or a member outside it, and a one-cell array
-    /// or data table moves its range with it. A cell inside a dynamic array's spill range stops the spill. A state Excel cannot
-    /// store is remembered and checked when the file is written, because a later edit may resolve it.
+    /// or data table moves its range with it. A cell inside a dynamic array's spill range stops the spill. A shared cell whose
+    /// master is not there is remembered and checked when the file is written, because a later edit may supply it.
     /// </summary>
     internal CellFormula PrepareFormula(int row, int column, CellFormula formula)
     {
@@ -239,22 +239,14 @@ public sealed partial class CellStore
         {
             formula = PrepareShared(row, column, current, formula);
         }
+        // A larger array or data table away from the first cell of its range is stored as given, as is a formula inside
+        // another array or table: how Excel reads either is unconfirmed, so neither is refused or changed.
         else if (formula.Kind is CellFormulaKind.Array or CellFormulaKind.DataTable
             && formula.Reference is { } reference && !string.Equals(current?.Reference, reference, StringComparison.Ordinal)
-            && CellRange.TryParse(reference, out CellRange range))
+            && CellRange.TryParse(reference, out CellRange range) && range.RowCount == 1 && range.ColumnCount == 1
+            && !range.Contains(new CellAddress(row, column)))
         {
-            var here = new CellAddress(row, column);
-            if (range.RowCount == 1 && range.ColumnCount == 1)
-            {
-                if (!range.Contains(here))
-                {
-                    formula = formula with { Reference = here.ToString() };
-                }
-            }
-            else
-            {
-                MarkUnsettled(row, column);
-            }
+            formula = formula with { Reference = new CellAddress(row, column).ToString() };
         }
 
         if (current is null)
@@ -364,9 +356,9 @@ public sealed partial class CellStore
         return text is not null;
     }
 
-    // A cell that is about to get its first formula stops the spill of a dynamic array around it. Inside another array formula or
-    // a data table it has no place in the file: that is remembered, or refused when the file is being written.
-    private void LeaveBlocks(int row, int column, bool writing = false)
+    // A cell that is about to get its first formula stops the spill of a dynamic array around it. A formula inside another
+    // array formula or a data table is left as it is: how Excel reads that is unconfirmed.
+    private void LeaveBlocks(int row, int column)
     {
         EnsureReachIndex();
         if (_blockAnchors!.Count == 0)
@@ -382,24 +374,15 @@ public sealed partial class CellStore
             if ((r == row && c == column) || !indexed.Contains(new CellAddress(row, column))
                 || GetFormula(r, c) is not { Kind: CellFormulaKind.Array or CellFormulaKind.DataTable } f
                 || f.Reference is null || !CellRange.TryParse(f.Reference, out CellRange range) || !range.Contains(new CellAddress(row, column))
-                // A record away from the first cell of its range is reported as that.
-                || (writing && (range.TopLeft.Row != r || range.TopLeft.Column != c)))
+                || range.TopLeft.Row != r || range.TopLeft.Column != c)
             {
                 continue;
             }
 
-            if (f.Kind == CellFormulaKind.DataTable || !Calc.CalcGraph.IsDynamicArray(this, r, c))
+            if (f.Kind == CellFormulaKind.Array && Calc.CalcGraph.IsDynamicArray(this, r, c))
             {
-                if (writing)
-                {
-                    throw InsideBlock(row, column, f);
-                }
-
-                MarkUnsettled(row, column);
-                continue;
+                spills.Add((r, c, f, range));
             }
-
-            spills.Add((r, c, f, range));
         }
 
         foreach ((int r, int c, CellFormula f, CellRange range) in spills)
@@ -407,9 +390,6 @@ public sealed partial class CellStore
             CollapseSpill(r, c, f, range);
         }
     }
-
-    private OfficeUnsupportedException InsideBlock(int row, int column, CellFormula block) => new(
-        "saving a formula inside the " + (block.Kind == CellFormulaKind.DataTable ? "data table" : "array formula") + " in " + block.Reference, At(row, column));
 
     private void MarkUnsettled(int row, int column) => (_unsettled ??= []).Add(ExtraKey(row, column));
 
@@ -423,10 +403,10 @@ public sealed partial class CellStore
     }
 
     /// <summary>
-    /// Run before the sheet goes into an Excel file: resolves the formulas that were given in an order or place that needed a later
-    /// edit, and refuses those that are still in a state Excel cannot store.
+    /// Run before the sheet goes into an Excel file: gives the shared cells whose master arrived late or went away a formula they
+    /// can keep, and refuses those that are left without one.
     /// </summary>
-    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master, a formula sits inside an array formula or data table, or one of those is not on the first cell of its range.</exception>
+    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master.</exception>
     internal void Settle()
     {
         if (_unsettled is null)
@@ -439,22 +419,10 @@ public sealed partial class CellStore
         foreach (long key in keys)
         {
             (int row, int column) = Position(key);
-            if (GetFormula(row, column) is not { } formula)
-            {
-                continue;
-            }
-
-            if (formula.Kind == CellFormulaKind.Shared && formula.Text.Length == 0)
+            if (GetFormula(row, column) is { Kind: CellFormulaKind.Shared, Text.Length: 0 } formula)
             {
                 SettleMember(row, column, formula);
             }
-            else if (formula.Kind is CellFormulaKind.Array or CellFormulaKind.DataTable && CellRange.TryParse(formula.Reference, out CellRange range)
-                && (range.RowCount > 1 || range.ColumnCount > 1))
-            {
-                SettleBlock(row, column, formula, range);
-            }
-
-            LeaveBlocks(row, column, writing: true);
         }
     }
 
@@ -481,40 +449,6 @@ public sealed partial class CellStore
         if (TranslateFormula(master.Text, row - r, column - c, Limits) is { } translated)
         {
             SetFormulaCore(row, column, Ordinary(translated, formula));
-        }
-    }
-
-    private void SettleBlock(int row, int column, CellFormula block, CellRange range)
-    {
-        if (range.TopLeft.Row != row || range.TopLeft.Column != column)
-        {
-            throw new OfficeUnsupportedException("saving an array formula or data table on a cell that is not the first cell of its range", At(row, column));
-        }
-
-        foreach (RowData r in _rows)
-        {
-            if (r.Row < range.TopLeft.Row || r.Row > range.BottomRight.Row)
-            {
-                continue;
-            }
-
-            for (int i = 0; i < r.Count; i++)
-            {
-                int c = r.Cols[i] + 1;
-                if (c < range.TopLeft.Column || c > range.BottomRight.Column || (r.Row == row && c == column) || (r.Kinds[i] & RowData.HasFormulaBit) == 0)
-                {
-                    continue;
-                }
-
-                if (block.Kind == CellFormulaKind.DataTable || !Calc.CalcGraph.IsDynamicArray(this, row, column))
-                {
-                    throw InsideBlock(r.Row, c, block);
-                }
-
-                // A dynamic array with something in its way: it keeps its own cell and reports #SPILL! when calculated.
-                CollapseSpill(row, column, block, range);
-                return;
-            }
         }
     }
 

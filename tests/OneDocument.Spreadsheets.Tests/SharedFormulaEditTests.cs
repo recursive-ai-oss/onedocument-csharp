@@ -35,6 +35,13 @@ public class SharedFormulaEditTests
 
     private static readonly XNamespace S = TestBook.Main;
 
+    // A shared cell whose master is never given: the one state saving an Excel file refuses.
+    private static readonly CellFormula Orphan = new(string.Empty, CellFormulaKind.Shared, null, 7);
+
+    private static string Stored(byte[] file, string address) => Part(file, "/xl/worksheets/sheet1.xml").Descendants(S + "c")
+        .Single(c => (string?)c.Attribute("r") == address).Element(S + "f")!.ToString(SaveOptions.DisableFormatting)
+        .Replace(" xmlns=\"" + TestBook.Main + "\"", string.Empty, StringComparison.Ordinal);
+
     private static byte[] Book(string rows = Rows + Blocks, params string[] chain)
     {
         string[] cells = chain.Length > 0 ? chain : ["C1", "D3", "D4", "D5", "F3", "G3", "H3"];
@@ -403,31 +410,6 @@ public class SharedFormulaEditTests
     }
 
     [Theory]
-    [InlineData("B8", "B7", false)]
-    [InlineData("E12", "E11", false)]
-    [InlineData("B8", "B7", true)]
-    [InlineData("E12", "E11", true)]
-    public void AFormulaInsideAnArrayOrDataTableIsRefusedAtSave(string address, string anchor, bool dynamic)
-    {
-        byte[] input = Book();
-        using Workbook wb = TestBook.Open(input);
-        Worksheet ws = wb.Sheets["Data"];
-        if (dynamic)
-        {
-            ws[address].SetDynamicArrayFormula("1");
-        }
-        else
-        {
-            ws[address].Formula = "1";
-        }
-
-        OfficeUnsupportedException ex = Assert.Throws<OfficeUnsupportedException>(() => TestBook.Save(wb));
-        Assert.Contains(address, ex.Message, StringComparison.Ordinal);
-        ws[anchor].Clear(); // without the block around it the formula is an ordinary one
-        Check(wb, address + "=1", anchor + "=");
-    }
-
-    [Theory]
     [InlineData(OfficeFormat.Xlsx, true)]
     [InlineData(OfficeFormat.Xlsb, true)]
     [InlineData(OfficeFormat.Xls, true)]
@@ -437,7 +419,7 @@ public class SharedFormulaEditTests
     public void OnlyExcelFormatsRefuseWhatExcelCannotStore(OfficeFormat format, bool refused)
     {
         using Workbook wb = TestBook.Open(Book());
-        wb.Sheets["Data"]["B8"].Formula = "1";
+        wb.Sheets["Data"]["J9"].FormulaDetail = Orphan;
         using var ms = new MemoryStream();
         Exception? ex = Record.Exception(() => wb.SaveAs(ms, format));
         Assert.Equal(refused, ex is OfficeUnsupportedException);
@@ -454,7 +436,7 @@ public class SharedFormulaEditTests
         {
             using (Workbook wb = Workbook.Open(path))
             {
-                wb.Sheets["Data"]["B8"].Formula = "1";
+                wb.Sheets["Data"]["J9"].FormulaDetail = Orphan;
                 Assert.Throws<OfficeUnsupportedException>(() => wb.Save());
             }
 
@@ -470,36 +452,70 @@ public class SharedFormulaEditTests
     public void ASheetCopyKeepsWhatIsStillToBeRefused()
     {
         using Workbook wb = TestBook.Open(Book());
-        wb.Sheets["Data"]["B8"].Formula = "1";
+        wb.Sheets["Data"]["J9"].FormulaDetail = Orphan;
         using Workbook destination = Workbook.Create();
         wb.Sheets["Data"].CopyTo(destination);
         Assert.Throws<OfficeUnsupportedException>(() => TestBook.Save(destination));
     }
 
+    // How Excel reads the next three states is unconfirmed, so they are saved as given.
+    [Theory]
+    [InlineData("B8", false, "<f>1</f>")]
+    [InlineData("E12", false, "<f>1</f>")]
+    [InlineData("B8", true, "<f t=\"array\" ref=\"B8\">1</f>")]
+    [InlineData("E12", true, "<f t=\"array\" ref=\"E12\">1</f>")]
+    public void AFormulaInsideAnArrayOrDataTableIsSavedAsGiven(string address, bool dynamic, string stored)
+    {
+        using Workbook wb = TestBook.Open(Book());
+        Worksheet ws = wb.Sheets["Data"];
+        if (dynamic)
+        {
+            ws[address].SetDynamicArrayFormula("1");
+        }
+        else
+        {
+            ws[address].Formula = "1";
+        }
+
+        byte[] saved = Check(wb, address + "=1", "B7=A3:A5*10", "D4=A4*2");
+        Assert.Equal(stored, Stored(saved, address));
+        Assert.Contains("ref=\"B7:B9\"", Stored(saved, "B7"), StringComparison.Ordinal);
+        Assert.Contains("ref=\"E11:E12\"", Stored(saved, "E11"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("A3:A5")]
     [InlineData("D4:D5")]
-    public void AnArrayCreatedOverFormulasIsRefusedAtSaveAndChangesNothingElse(string over)
+    public void AnArrayCreatedOverFormulasKeepsThemAll(string over)
     {
         using Workbook wb = TestBook.Open(Book(Rows.Replace("<c r=\"A4\"><v>2</v></c>", "<c r=\"A4\"><f>1+1</f><v>2</v></c>", StringComparison.Ordinal)));
         Worksheet ws = wb.Sheets["Data"];
         CellRange range = CellRange.Parse(over);
-        ws[range.TopLeft.ToString()].FormulaDetail = new CellFormula("C1*2", CellFormulaKind.Array, over);
-        Assert.Throws<OfficeUnsupportedException>(() => TestBook.Save(wb));
-        Assert.Equal("1+1", ws["A4"].Formula);
-        Assert.Equal("A5*2", Effective(wb, "Data", "D5"));
-        ws[range.TopLeft.ToString()].Clear();
-        Check(wb, "D5=A5*2", "A4=1+1");
+        string anchor = range.TopLeft.ToString();
+        ws[anchor].FormulaDetail = new CellFormula("C1*2", CellFormulaKind.Array, over);
+        byte[] saved = Check(wb, anchor + "=C1*2", "A4=1+1", "D5=A5*2");
+        Assert.Equal("<f t=\"array\" ref=\"" + over + "\">C1*2</f>", Stored(saved, anchor));
+    }
+
+    [Theory]
+    [InlineData("B7")]
+    [InlineData("E11")]
+    public void AnArrayRecordCopiedAwayFromItsRangeIsSavedAsGiven(string anchor)
+    {
+        using Workbook wb = TestBook.Open(Book());
+        Worksheet ws = wb.Sheets["Data"];
+        ws["J9"].FormulaDetail = ws[anchor].FormulaDetail;
+        byte[] saved = TestBook.Save(wb);
+        Assert.Equal(Stored(saved, anchor), Stored(saved, "J9"));
     }
 
     [Fact]
-    public void AnArrayCreatedOverASharedMasterDetachesNothingItDoesNotReplace()
+    public void AnArrayCreatedOverASharedMasterLeavesTheOtherGroupsAlone()
     {
         using Workbook wb = TestBook.Open(Book(Rows));
         Worksheet ws = wb.Sheets["Data"];
-        // J1:J2 holds no other formula, so the array is accepted; the group beside it is untouched.
-        ws["J1"].FormulaDetail = new CellFormula("A1:A2*2", CellFormulaKind.Array, "J1:J2");
-        Check(wb, Untouched);
+        ws["D3"].FormulaDetail = new CellFormula("A1:A3*2", CellFormulaKind.Array, "D3:D5");
+        Check(wb, "D3=A1:A3*2", "D4=A4*2", "D5=A5*2", "G3=B3+$A$1");
     }
 
     [Fact]
@@ -511,17 +527,6 @@ public class SharedFormulaEditTests
         ws["K9"].FormulaDetail = ws["J9"].FormulaDetail;
         Assert.Equal("K9", ws["K9"].FormulaDetail!.Reference);
         Check(wb, "K9=SUM(A3:A5*2)");
-    }
-
-    [Theory]
-    [InlineData("B7")]
-    [InlineData("E11")]
-    public void AnArrayRecordCopiedAwayFromItsRangeIsRefusedAtSave(string anchor)
-    {
-        using Workbook wb = TestBook.Open(Book());
-        Worksheet ws = wb.Sheets["Data"];
-        ws["J9"].FormulaDetail = ws[anchor].FormulaDetail;
-        Assert.Throws<OfficeUnsupportedException>(() => TestBook.Save(wb));
     }
 
     [Theory]

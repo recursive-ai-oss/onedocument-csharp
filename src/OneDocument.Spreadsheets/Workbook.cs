@@ -521,8 +521,8 @@ public sealed partial class Workbook : OfficeFile
     /// The parts nobody edited are not touched, so the package copies them as stored. A stale calculation chain (one that lists a cell
     /// that no longer holds a formula, or a sheet that is gone) is removed, because Excel reports a damaged file for it.
     /// </summary>
-    /// <exception cref="OfficeUnsupportedException">A formula is in a state Excel cannot store: inside an array formula or data table,
-    /// a shared formula cell without a master, or an array or data table away from the first cell of its range. Nothing is written.
+    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master (never given, or removed while its text could
+    /// not be read), which Excel cannot store. Nothing is written.
     /// <see cref="Save"/> and saving as XLSX, XLSB or XLS throw the same; other formats are written.</exception>
     public void CommitChanges()
     {
@@ -649,7 +649,7 @@ public sealed partial class Workbook : OfficeFile
     /// <summary>Saves to <see cref="OfficeFile.FilePath"/>, atomically. The edited parts are committed first.</summary>
     /// <param name="cancellationToken">Cancels the save; the original stays as it was.</param>
     /// <exception cref="InvalidOperationException">The workbook was not opened from a path.</exception>
-    /// <exception cref="OfficeUnsupportedException">A formula is in a state Excel cannot store (see <see cref="CommitChanges"/>); the file stays as it was.</exception>
+    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master (see <see cref="CommitChanges"/>); the file stays as it was.</exception>
     public override void Save(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
