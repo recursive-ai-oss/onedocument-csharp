@@ -236,7 +236,7 @@ A defect's `Code` is a stable, lower-case, dot-separated identifier: `<layer>.<p
 | `formula.unbalanced-brace` | fatal (parsing) | An array constant is not closed. The error carries the offset and length in the formula text; the caller that read the formula from a cell reports its address. |
 | `formula.unbalanced-bracket` | fatal (parsing) | A table specifier is not closed. The error carries the offset and length in the formula text; the caller that read the formula from a cell reports its address. |
 | `formula.too-long` | fatal (parsing) | `TryParse` only: the text is longer than `OfficeLimits.MaxFormulaLength` (`Parse` throws `OfficeLimitException`). The error carries the offset and length in the formula text; the caller that read the formula from a cell reports its address. |
-| `formula.too-deep` | fatal (parsing) | `TryParse` only: the formula nests deeper than `OfficeLimits.MaxFormulaDepth` (`Parse` throws `OfficeLimitException`). The error carries the offset and length in the formula text; the caller that read the formula from a cell reports its address. |
+| `formula.too-deep` | fatal (parsing) | `TryParse` only: function calls, or parentheses and prefix operators, nest deeper than `OfficeLimits.MaxFormulaDepth` (`Parse` throws `OfficeLimitException`). The error carries the offset and length in the formula text; the caller that read the formula from a cell reports its address. |
 | `xlsx.column-range-invalid` | dropped | A `col` has no valid `min`/`max`; it is dropped. |
 | `xlsx.merge-range-invalid` | dropped | A `mergeCell` has a `ref` that is not a range of the sheet; it is dropped. |
 | `xlsx.shared-string-missing` | repaired | A cell refers to a shared string index the table does not have; its text reads as empty. |
@@ -614,7 +614,7 @@ See `ods.md`. Locations are `content.xml` (or the flat file) with a byte offset,
 | `openformula.external-reference` | fatal for the formula | A reference into another document (`['file:///x.ods'#$S.A1]`); never followed. |
 | `openformula.too-long`, `openformula.too-deep` | fatal for the formula | The formula is longer or nests deeper than `OfficeLimits.MaxFormulaLength` or `MaxFormulaDepth`. |
 
-The printer reports through `OpenFormulaProblem` (not defects): `openformula.function` (a function other readers do not know; still written), and `openformula.spill`, `openformula.structured-reference`, `openformula.member-path`, `openformula.invoke`, `openformula.unknown-node`, `openformula.error` (the AST has no OpenFormula form; the formula is not written and its cached value stays).
+The printer reports through `OpenFormulaProblem` (not defects): `openformula.function` (a function other readers do not know; still written), and `openformula.spill`, `openformula.structured-reference`, `openformula.member-path`, `openformula.invoke`, `openformula.trim-reference`, `openformula.unknown-node`, `openformula.error` (the AST has no OpenFormula form; the formula is not written and its cached value stays).
 
 ## Redaction report codes
 

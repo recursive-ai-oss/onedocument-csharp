@@ -40,6 +40,14 @@ internal sealed class PtgEncoder
         _rgce.Clear();
         _rgcb.Clear();
         _why = null;
+        if (node.HasTrimReference())
+        {
+            _why = "trim references";
+            rgce = [];
+            rgcb = [];
+            return false;
+        }
+
         try
         {
             Emit(node);

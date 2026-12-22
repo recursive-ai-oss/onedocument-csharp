@@ -50,8 +50,8 @@ public partial class XlsbFormulaCorpusTests
             && (problem is null || !problem.Contains("is not defined", StringComparison.Ordinal)))
         {
             // Excel rejects a call with too few or too many arguments at entry, so there is nothing to carry.
-            // Error values Excel computes but never stores (#BLOCKED! and the like) have no code to write.
-            return problem is not null && (problem.Contains("arguments", StringComparison.Ordinal) || problem.Contains("has no stored code", StringComparison.Ordinal) || problem.Contains("unknown table", StringComparison.Ordinal)) ? null : "encode: " + problem;
+            // Error values Excel computes but never stores (#BLOCKED! and the like) have no code to write, and trim references no token.
+            return problem is not null && (problem == "a trim reference" || problem.Contains("arguments", StringComparison.Ordinal) || problem.Contains("has no stored code", StringComparison.Ordinal) || problem.Contains("unknown table", StringComparison.Ordinal)) ? null : "encode: " + problem;
         }
 
         if (!XlsbFormula.TryDecode(rgce, rgcb, cx, XlsbFormulaKind.Cell, 4, 2, out FormulaNode back, out string? why))

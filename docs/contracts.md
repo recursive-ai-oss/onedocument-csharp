@@ -29,7 +29,7 @@ One immutable object, passed down through every layer inside `OpenContext`. All 
 | `MaxXmlAttributeCount` | 256 | per element, namespace declarations included |
 | `MaxXmlNameLength` | 1,024 | element, attribute and prefix names |
 | `MaxFormulaLength` | 8,192 | Excel's own limit |
-| `MaxFormulaDepth` | 64 | Excel's own limit |
+| `MaxFormulaDepth` | 64 | Excel's limit on nested function calls; parentheses and prefix operators have the same bound of their own |
 | `MaxRecursionDepth` | 256 | any other tree walk, group tree or evaluator |
 | `MaxRecordCount` | 100,000,000 | records in one binary stream |
 | `MaxRecordSize` | 256 MiB | one binary record |

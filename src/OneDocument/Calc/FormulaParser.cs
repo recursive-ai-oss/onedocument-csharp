@@ -205,6 +205,7 @@ internal sealed class FormulaReader
     private readonly bool _r1c1;
     private int _p;
     private int _depth;
+    private int _calls;
     private int _arrayDepth;
 
     public FormulaReader(string s, FormulaParserOptions o)
@@ -264,7 +265,9 @@ internal sealed class FormulaReader
 
     private void Enter()
     {
-        if (++_depth > _o.Limits.MaxFormulaDepth)
+        // Function calls are counted by themselves, as Excel's limit does (see ParseArgs), so that a deepest call may still hold
+        // an operand in parentheses. Parentheses and prefix operators have the same bound of their own.
+        if (++_depth - _calls > _o.Limits.MaxFormulaDepth + 1L)
         {
             throw Error("formula.too-deep", "The formula nests deeper than the limit.", _p);
         }
@@ -511,7 +514,7 @@ internal sealed class FormulaReader
             // Spaces may precede the colon ("A1 : B2", "Name1 : Name2"); they stay on the left operand so printing reproduces them.
             int before = _p;
             string? gap = EatWs();
-            if (Cur != ':')
+            if (RefSyntax.ColonAt(_s, _p) is not { } token)
             {
                 _p = before;
                 return left;
@@ -523,30 +526,30 @@ internal sealed class FormulaReader
             }
 
             int colon = _p;
-            _p++;
+            _p += token.Length;
             FormulaNode right = ParseAtom();
-            FormulaNode? merged = TryMergeArea(left, right, colon);
+            FormulaNode? merged = TryMergeArea(left, right, token);
             if (merged is not null)
             {
                 left = merged;
                 continue;
             }
 
-            var n = new BinaryNode(BinaryOperator.Range, left, right, ":");
+            var n = new BinaryNode(BinaryOperator.Range, left, right, token);
             Span(n, left.Offset, right.Offset + right.Length);
             left = n;
         }
     }
 
-    private AreaReferenceNode? TryMergeArea(FormulaNode left, FormulaNode right, int colon)
+    private AreaReferenceNode? TryMergeArea(FormulaNode left, FormulaNode right, string token)
     {
         if (left is not CellReferenceNode a || right is not CellReferenceNode b || b.Prefix is not null || a.TrailingSpace is not null || b.LeadingSpace is not null)
         {
             return null;
         }
 
-        string? raw = !_r1c1 && a.Raw is not null && b.Raw is not null ? a.Raw + ":" + b.Raw : null;
-        var area = new AreaReferenceNode(a.Prefix, AreaKind.Cells, a.Row, a.Column, b.Row, b.Column, raw);
+        string? raw = !_r1c1 && a.Raw is not null && b.Raw is not null ? a.Raw + token + b.Raw : null;
+        var area = new AreaReferenceNode(a.Prefix, AreaKind.Cells, a.Row, a.Column, b.Row, b.Column, raw) { Colon = token };
         Span(area, a.Offset, b.Offset + b.Length);
         area.LeadingSpace = a.LeadingSpace;
         return area;
@@ -590,6 +593,18 @@ internal sealed class FormulaReader
 
     // Reads arguments after '(' up to and including ')'.
     private List<FormulaNode> ParseArgs(out string? innerSpace)
+    {
+        if (++_calls > _o.Limits.MaxFormulaDepth)
+        {
+            throw Error("formula.too-deep", "The formula nests more calls than the limit.", _p);
+        }
+
+        List<FormulaNode> args = ReadArgs(out innerSpace);
+        _calls--;
+        return args;
+    }
+
+    private List<FormulaNode> ReadArgs(out string? innerSpace)
     {
         var args = new List<FormulaNode>();
         innerSpace = null;
@@ -798,11 +813,11 @@ internal sealed class FormulaReader
     private FormulaNode ParseNumberOrRowRange()
     {
         int start = _p;
-        if (!_r1c1 && RefSyntax.TryScanRow(_s, _p, out int e1, out RefCoord r1) && e1 < _s.Length && _s[e1] == ':' &&
-            RefSyntax.TryScanRow(_s, e1 + 1, out int e2, out RefCoord r2))
+        if (!_r1c1 && RefSyntax.TryScanRow(_s, _p, out int e1, out RefCoord r1) && RefSyntax.ColonAt(_s, e1) is { } token &&
+            RefSyntax.TryScanRow(_s, e1 + token.Length, out int e2, out RefCoord r2))
         {
             _p = e2;
-            var a = new AreaReferenceNode(null, AreaKind.Rows, r1, new RefCoord(1, true), r2, new RefCoord(CellArea.MaxColumn, true), _s.Substring(start, e2 - start));
+            var a = new AreaReferenceNode(null, AreaKind.Rows, r1, new RefCoord(1, true), r2, new RefCoord(CellArea.MaxColumn, true), _s.Substring(start, e2 - start)) { Colon = token };
             Span(a, start, e2);
             return a;
         }
@@ -1113,6 +1128,13 @@ internal sealed class FormulaReader
             }
 
             string all = sb.ToString();
+            // A sheet name cannot hold brackets, so a leading one is the workbook: '[1]My Sheet'!A1.
+            if (workbook is null && all.Length > 2 && all[0] == '[' && all.IndexOf(']', StringComparison.Ordinal) is var close && close > 1)
+            {
+                workbook = all[1..close];
+                all = all[(close + 1)..];
+            }
+
             int colon = workbook is null ? all.IndexOf(':', StringComparison.Ordinal) : -1;
             if (colon > 0)
             {
@@ -1186,20 +1208,20 @@ internal sealed class FormulaReader
                 return n;
             }
 
-            if (RefSyntax.TryScanColumn(_s, _p, out int c1e, out RefCoord c1) && c1e < _s.Length && _s[c1e] == ':' &&
-                RefSyntax.TryScanColumn(_s, c1e + 1, out int c2e, out RefCoord c2))
+            if (RefSyntax.TryScanColumn(_s, _p, out int c1e, out RefCoord c1) && RefSyntax.ColonAt(_s, c1e) is { } columns &&
+                RefSyntax.TryScanColumn(_s, c1e + columns.Length, out int c2e, out RefCoord c2))
             {
                 _p = c2e;
-                var n = new AreaReferenceNode(prefix, AreaKind.Columns, new RefCoord(1, true), c1, new RefCoord(CellArea.MaxRow, true), c2, _s.Substring(start, c2e - start));
+                var n = new AreaReferenceNode(prefix, AreaKind.Columns, new RefCoord(1, true), c1, new RefCoord(CellArea.MaxRow, true), c2, _s.Substring(start, c2e - start)) { Colon = columns };
                 Span(n, nodeStart, c2e);
                 return n;
             }
 
-            if (RefSyntax.TryScanRow(_s, _p, out int r1e, out RefCoord r1) && r1e < _s.Length && _s[r1e] == ':' &&
-                RefSyntax.TryScanRow(_s, r1e + 1, out int r2e, out RefCoord r2))
+            if (RefSyntax.TryScanRow(_s, _p, out int r1e, out RefCoord r1) && RefSyntax.ColonAt(_s, r1e) is { } rows &&
+                RefSyntax.TryScanRow(_s, r1e + rows.Length, out int r2e, out RefCoord r2))
             {
                 _p = r2e;
-                var n = new AreaReferenceNode(prefix, AreaKind.Rows, r1, new RefCoord(1, true), r2, new RefCoord(CellArea.MaxColumn, true), _s.Substring(start, r2e - start));
+                var n = new AreaReferenceNode(prefix, AreaKind.Rows, r1, new RefCoord(1, true), r2, new RefCoord(CellArea.MaxColumn, true), _s.Substring(start, r2e - start)) { Colon = rows };
                 Span(n, nodeStart, r2e);
                 return n;
             }
@@ -1337,12 +1359,13 @@ internal sealed class FormulaReader
         }
 
         // R1:R3 and C2:C4 are whole rows and columns; a lone R or C is the whole row or column of the formula's cell.
-        if (end < _s.Length && _s[end] == ':' && RefSyntax.TryScanR1C1(_s, end + 1, out int len2, out RefSyntax.R1C1Kind kind2, out RefSyntax.Rc row2, out RefSyntax.Rc col2) && kind2 == kind)
+        if (RefSyntax.ColonAt(_s, end) is { } token && RefSyntax.TryScanR1C1(_s, end + token.Length, out int len2, out RefSyntax.R1C1Kind kind2, out RefSyntax.Rc row2, out RefSyntax.Rc col2) && kind2 == kind)
         {
-            _p = end + 1 + len2;
+            _p = end + token.Length + len2;
             AreaReferenceNode a = kind == RefSyntax.R1C1Kind.Row
                 ? new AreaReferenceNode(prefix, AreaKind.Rows, ToCoord(row, oR, CellArea.MaxRow), new RefCoord(1, true), ToCoord(row2, oR, CellArea.MaxRow), new RefCoord(CellArea.MaxColumn, true))
                 : new AreaReferenceNode(prefix, AreaKind.Columns, new RefCoord(1, true), ToCoord(col, oC, CellArea.MaxColumn), new RefCoord(CellArea.MaxRow, true), ToCoord(col2, oC, CellArea.MaxColumn));
+            a.Colon = token;
             Span(a, start, _p);
             return a;
         }

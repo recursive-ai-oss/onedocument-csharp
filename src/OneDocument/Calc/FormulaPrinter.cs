@@ -45,12 +45,17 @@ public static class FormulaPrinter
     {
         ArgumentNullException.ThrowIfNull(node);
         var sb = new StringBuilder();
-        new Writer(sb, options ?? new FormulaPrintOptions()).Write(node);
+        new Writer(sb, options ?? new FormulaPrintOptions(), []).Write(node);
         return sb.ToString();
     }
 
-    private readonly struct Writer(StringBuilder sb, FormulaPrintOptions o)
+    private readonly struct Writer(StringBuilder sb, FormulaPrintOptions o, List<string> parameters)
     {
+        // Excel stores the parameter names of LET and LAMBDA with this prefix and never shows it.
+        private const string ParameterPrefix = "_xlpm.";
+
+        private bool IsParameter(string name) => parameters.Exists(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
+
         private bool File => o.Form == FormulaForm.File;
 
         private FormulaLocale Loc => File ? FormulaLocale.Invariant : o.Locale;
@@ -110,7 +115,12 @@ public static class FormulaPrinter
                     break;
                 case NameNode x:
                     WritePrefix(x.Prefix);
-                    sb.Append(x.Name);
+                    if (File && x.Prefix is null && IsParameter(x.Name))
+                    {
+                        sb.Append(ParameterPrefix);
+                    }
+
+                    sb.Append(File ? x.Name : x.BareName);
                     break;
                 case StructuredReferenceNode x:
                     WritePrefix(x.Prefix);
@@ -249,11 +259,11 @@ public static class FormulaPrinter
             {
                 case AreaKind.Cells:
                     Cell(x.Row1, x.Column1);
-                    sb.Append(':');
+                    sb.Append(x.Colon);
                     Cell(x.Row2, x.Column2);
                     break;
                 case AreaKind.Rows:
-                    if (o.Syntax == FormulaSyntax.R1C1 && x.Row1 == x.Row2)
+                    if (o.Syntax == FormulaSyntax.R1C1 && x.Row1 == x.Row2 && !x.IsTrimmed)
                     {
                         Rc('R', x.Row1, o.OriginRow);
                         break;
@@ -261,19 +271,19 @@ public static class FormulaPrinter
 
                     if (o.Syntax == FormulaSyntax.A1)
                     {
-                        sb.Append(x.Row1.Absolute ? "$" : string.Empty).Append(x.Row1.Index.ToString(CultureInfo.InvariantCulture)).Append(':');
+                        sb.Append(x.Row1.Absolute ? "$" : string.Empty).Append(x.Row1.Index.ToString(CultureInfo.InvariantCulture)).Append(x.Colon);
                         sb.Append(x.Row2.Absolute ? "$" : string.Empty).Append(x.Row2.Index.ToString(CultureInfo.InvariantCulture));
                     }
                     else
                     {
                         Rc('R', x.Row1, o.OriginRow);
-                        sb.Append(':');
+                        sb.Append(x.Colon);
                         Rc('R', x.Row2, o.OriginRow);
                     }
 
                     break;
                 default:
-                    if (o.Syntax == FormulaSyntax.R1C1 && x.Column1 == x.Column2)
+                    if (o.Syntax == FormulaSyntax.R1C1 && x.Column1 == x.Column2 && !x.IsTrimmed)
                     {
                         Rc('C', x.Column1, o.OriginColumn);
                         break;
@@ -281,13 +291,13 @@ public static class FormulaPrinter
 
                     if (o.Syntax == FormulaSyntax.A1)
                     {
-                        sb.Append(x.Column1.Absolute ? "$" : string.Empty).Append(RefSyntax.ColumnName(x.Column1.Index)).Append(':');
+                        sb.Append(x.Column1.Absolute ? "$" : string.Empty).Append(RefSyntax.ColumnName(x.Column1.Index)).Append(x.Colon);
                         sb.Append(x.Column2.Absolute ? "$" : string.Empty).Append(RefSyntax.ColumnName(x.Column2.Index));
                     }
                     else
                     {
                         Rc('C', x.Column1, o.OriginColumn);
-                        sb.Append(':');
+                        sb.Append(x.Colon);
                         Rc('C', x.Column2, o.OriginColumn);
                     }
 
@@ -314,17 +324,30 @@ public static class FormulaPrinter
                 }
             }
 
-            if (File)
+            if (File && IsParameter(x.RawName))
+            {
+                sb.Append(ParameterPrefix).Append(x.RawName);
+            }
+            else if (File)
             {
                 sb.Append(x.NameIsFileForm ? x.RawName : FutureFunctions.PrefixFor(x.Name) + x.Name);
             }
             else
             {
-                sb.Append(Loc.ToLocalName(x.Name));
+                sb.Append(Loc.ToLocalName(x.Name.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase) ? x.Name[ParameterPrefix.Length..] : x.Name));
             }
 
             sb.Append('(');
-            Args(x.Arguments, x.InnerSpace);
+            bool let = x.Name.Equals("LET", StringComparison.OrdinalIgnoreCase);
+            if (File && !x.NameIsFileForm && (let || x.Name.Equals("LAMBDA", StringComparison.OrdinalIgnoreCase)))
+            {
+                Binding(x.Arguments, let);
+            }
+            else
+            {
+                Args(x.Arguments, x.InnerSpace);
+            }
+
             sb.Append(')');
         }
 
@@ -345,6 +368,45 @@ public static class FormulaPrinter
 
                 Write(args[i]);
             }
+        }
+
+        // The arguments of a typed LET (name, value, ..., result) or LAMBDA (name, ..., body). A name is known from the argument
+        // after its value in LET, and from the next one in LAMBDA.
+        private void Binding(IReadOnlyList<FormulaNode> args, bool let)
+        {
+            int outer = parameters.Count;
+            string? pending = null;
+            for (int i = 0; i < args.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(Loc.ListSeparator);
+                }
+
+                if (i < args.Count - 1 && (!let || i % 2 == 0) && args[i] is NameNode { Prefix: null } name)
+                {
+                    sb.Append(name.LeadingSpace).Append(ParameterPrefix).Append(name.BareName).Append(name.TrailingSpace);
+                    if (let)
+                    {
+                        pending = name.BareName;
+                    }
+                    else
+                    {
+                        parameters.Add(name.BareName);
+                    }
+
+                    continue;
+                }
+
+                Write(args[i]);
+                if (pending is not null)
+                {
+                    parameters.Add(pending);
+                    pending = null;
+                }
+            }
+
+            parameters.RemoveRange(outer, parameters.Count - outer);
         }
 
         private void ArrayConstant(ArrayConstantNode x)
@@ -465,7 +527,7 @@ public static class FormulaTranslator
                         ok &= Move(x.Column2, dc, CellArea.MaxColumn, out c2);
                     }
 
-                    return ok ? Trivia(new AreaReferenceNode(x.Prefix, x.AreaKind, r1, c1, r2, c2), x) : Trivia(new ErrorNode(CalcError.Ref, x.Prefix), x);
+                    return ok ? Trivia(new AreaReferenceNode(x.Prefix, x.AreaKind, r1, c1, r2, c2) { Colon = x.Colon }, x) : Trivia(new ErrorNode(CalcError.Ref, x.Prefix), x);
                 }
 
             case FunctionCallNode x:

@@ -58,7 +58,6 @@ public sealed partial class Workbook
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(loss);
         ThrowIfDisposed();
-        CommitChanges();
         Write(format, destination, cancellationToken, loss);
     }
 

@@ -9,12 +9,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Spreadsheets: removing or replacing the formula on the first cell of a shared formula (Excel's way of storing a filled-down formula) lost the formulas of the other cells and saved a damaged file. This happened with `Cell.Formula` and `Cell.FormulaDetail`, `Cell.Clear`, `SheetRange.Clear` and `SheetRange.Merge`, table header writes, pivot refresh and region redaction. The other cells now keep their formulas.
-- Copying a formula record (`FormulaDetail`) from one cell to another could give a sheet two owners of one shared formula, or a cell pointing to none. The copy is now stored as an ordinary formula, and a shared record with no first cell on the sheet is refused (set the first cell before the others).
-- Giving a formula to a cell inside an array formula or data table saved a file Excel rejects. It now throws `OfficeUnsupportedException`; remove the formula on the first cell of the range first. A formula put inside a dynamic array's spill range now stops the spill.
-- Copying a sheet dropped the input cells of its data tables.
-- Spreadsheet templates that add rows or columns could leave a data table's range behind, or give the wrong formulas to shared formulas on other sheets that point into the expanded sheet.
+- Copying formula records (`FormulaDetail`) between cells or sheets could give a sheet two owners of one shared formula, or cells pointing to none. The copies are now stored so that each cell keeps its own formula.
+- A formula put inside a dynamic array's spill range now stops the spill instead of being saved inside it.
+- Trim references (`A1.:B2`, `A1:.B2`, `A1.:.B2`) were misread. They are now read, moved and written as they are spelled; they are not calculated, and the cell keeps its stored value.
+- `Cell.SetDynamicArrayFormula` stored the parameter names of `LET` and `LAMBDA` without the prefix Excel requires, so Excel could not open the formula.
+- A quoted reference into another workbook, such as `'[1]My Sheet'!A1`, was taken for a sheet of this workbook.
+- A table column name with an escaped quote lost both quotes when looked up.
+- Formulas with 64 nested functions, which Excel allows, were refused.
+- Copying a sheet turned spill formulas into legacy array formulas and dropped the input cells of data tables.
+- Spreadsheet templates that add rows or columns left the input cells and range of a data table behind, and could give the wrong formulas to shared formulas on other sheets that point into the expanded sheet.
 - Typed schema views (`RecursiveAI.OneDocument.Schema`): some `Add…` and `GetOrAdd…` members put the new element where the schema does not allow it, so the file failed validation. This affected chart data labels, chartex dimensions and text data, math run properties, ink actions, shape text boxes, a few Word elements that hold VML, and tables with range markup.
 - Presentations: deleting a slide that another slide, a notes page, a layout or the outline view linked to left a relationship to the missing slide, so the saved file was damaged. The links are now removed with the slide and their text and shapes stay. This also applies to `ExtractSlides`, `SplitEvery` and slide templates, which delete slides.
+
+### Changed
+
+- Saving an Excel file (XLSX, XLSB, XLS; `Save`, `SaveAs`, `CommitChanges`) now throws `OfficeUnsupportedException`, and writes nothing, for a shared formula cell without its first cell (never given, or removed while its text could not be read), where earlier versions wrote a damaged file.
+- Expanding a template throws `OfficeUnsupportedException` for a shared formula whose text cannot be read, where earlier versions copied it unmoved.
 
 ## [1.0.1] - 2026-12-21
 

@@ -172,6 +172,26 @@ public abstract class FormulaNode
     /// <summary>The child nodes in source order.</summary>
     public virtual IReadOnlyList<FormulaNode> Children => [];
 
+    // True when a trim reference operator (".:", ":." or ".:.") occurs in the tree. Binary formulas, OpenFormula and calculation
+    // have no form for it.
+    internal bool HasTrimReference()
+    {
+        if (this is AreaReferenceNode { IsTrimmed: true } || this is BinaryNode { Operator: BinaryOperator.Range, OperatorText.Length: > 1 })
+        {
+            return true;
+        }
+
+        foreach (FormulaNode c in Children)
+        {
+            if (c.HasTrimReference())
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal void AddTrailing(string space) => TrailingSpace = TrailingSpace is null ? space : TrailingSpace + space;
 
     /// <summary>The number of nodes in the tree below and including this one.</summary>
@@ -372,6 +392,11 @@ public sealed class AreaReferenceNode : FormulaNode
 
     /// <summary>The text as written without the prefix, or null.</summary>
     public string? Raw { get; }
+
+    // ":", or a trim reference operator: ".:", ":." or ".:.".
+    internal string Colon { get; set; } = ":";
+
+    internal bool IsTrimmed => Colon.Length > 1;
 
     internal CalcValue Cached { get; set; }
 }

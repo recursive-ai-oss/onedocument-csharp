@@ -792,6 +792,16 @@ public static class XlsbFormula
     /// <returns>True when the formula was encoded without approximation.</returns>
     public static bool TryEncode(FormulaNode formula, XlsbFormulaContext context, XlsbFormulaKind kind, int originRow, int originColumn, out byte[] rgce, out byte[] rgcb, out string? problem)
     {
+        // No token stands for a trim reference, and the plain range would compute something else, so no formula is written.
+        if (formula.HasTrimReference())
+        {
+            context.ApproximatedCount++;
+            rgce = [];
+            rgcb = [];
+            problem = "a trim reference";
+            return false;
+        }
+
         var e = new Encoder(context, kind, originRow, originColumn);
         return e.Run(formula, out rgce, out rgcb, out problem);
     }

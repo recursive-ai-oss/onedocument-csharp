@@ -521,7 +521,28 @@ public sealed partial class Workbook : OfficeFile
     /// The parts nobody edited are not touched, so the package copies them as stored. A stale calculation chain (one that lists a cell
     /// that no longer holds a formula, or a sheet that is gone) is removed, because Excel reports a damaged file for it.
     /// </summary>
+    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master (never given, or removed while its text could
+    /// not be read), which Excel cannot store. Nothing is written.
+    /// <see cref="Save"/> and saving as XLSX, XLSB or XLS throw the same; other formats are written.</exception>
     public void CommitChanges()
+    {
+        SettleFormulas();
+        CommitParts();
+    }
+
+    // Checks what only an Excel file cannot hold; the other export formats go straight to CommitParts.
+    private void SettleFormulas()
+    {
+        foreach (Worksheet s in _sheets)
+        {
+            if (s.IsLoaded)
+            {
+                s.Store.Settle();
+            }
+        }
+    }
+
+    internal void CommitParts()
     {
         NoteEditsForOdf();
         bool staleChain = _structureChanged;
@@ -628,6 +649,7 @@ public sealed partial class Workbook : OfficeFile
     /// <summary>Saves to <see cref="OfficeFile.FilePath"/>, atomically. The edited parts are committed first.</summary>
     /// <param name="cancellationToken">Cancels the save; the original stays as it was.</param>
     /// <exception cref="InvalidOperationException">The workbook was not opened from a path.</exception>
+    /// <exception cref="OfficeUnsupportedException">A shared formula cell has no master (see <see cref="CommitChanges"/>); the file stays as it was.</exception>
     public override void Save(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -637,7 +659,13 @@ public sealed partial class Workbook : OfficeFile
             return;
         }
 
-        CommitChanges();
+        // A workbook read from another format is checked by the writer for that format instead.
+        if (Package is OpcPackage { FilePath: not null })
+        {
+            SettleFormulas();
+        }
+
+        CommitParts();
         if (Package is OpcPackage { FilePath: not null } opc)
         {
             opc.Save(cancellationToken);

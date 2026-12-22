@@ -24,6 +24,49 @@ internal sealed class Rewriter(Dictionary<string, SheetPlan> plans, Workbook wor
         return changed ? FormulaPrinter.Print(result) : text;
     }
 
+    // The input cells of a data table are references kept as attributes (r1, r2); they move with the cells like any other. An
+    // input cell the template removed is marked as deleted (del1, del2), as Excel does (ECMA-376 Part 1 §18.3.1.40).
+    public string? RewriteInputCells(string? attributes, string ownerSheetOld, OwnerContext ctx)
+    {
+        if (attributes is null)
+        {
+            return null;
+        }
+
+        foreach ((string name, string deleted) in new[] { ("r1", "del1"), ("r2", "del2") })
+        {
+            string open = " " + name + "=\"";
+            int at = attributes.IndexOf(open, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                continue;
+            }
+
+            int start = at + open.Length;
+            int end = attributes.IndexOf('"', start);
+            if (end < 0)
+            {
+                continue;
+            }
+
+            string moved = RewriteText(attributes[start..end], ownerSheetOld, ctx, null);
+            if (CellAddress.TryParse(moved, out _))
+            {
+                attributes = attributes[..start] + moved + attributes[end..];
+            }
+            else
+            {
+                attributes = attributes[..at] + attributes[(end + 1)..];
+                if (!attributes.Contains(" " + deleted + "=", StringComparison.Ordinal))
+                {
+                    attributes += " " + deleted + "=\"1\"";
+                }
+            }
+        }
+
+        return attributes;
+    }
+
     public void RewriteUntouched(List<SheetPlan> done)
     {
         var skip = new HashSet<Worksheet>(done.Select(static p => p.Sheet));
@@ -214,7 +257,7 @@ internal sealed class Rewriter(Dictionary<string, SheetPlan> plans, Workbook wor
                         return null;
                     }
 
-                    return new AreaReferenceNode(prefix, a.AreaKind, new RefCoord(r1, a.Row1.Absolute), new RefCoord(c1, a.Column1.Absolute), new RefCoord(r2, a.Row2.Absolute), new RefCoord(c2, a.Column2.Absolute));
+                    return new AreaReferenceNode(prefix, a.AreaKind, new RefCoord(r1, a.Row1.Absolute), new RefCoord(c1, a.Column1.Absolute), new RefCoord(r2, a.Row2.Absolute), new RefCoord(c2, a.Column2.Absolute)) { Colon = a.Colon };
                 }
 
             default:
