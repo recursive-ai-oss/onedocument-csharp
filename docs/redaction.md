@@ -1,7 +1,7 @@
 # Redaction
 
 > [!WARNING]
-> **Don't rely on redaction yet.** In versions 1.0.0 to 1.0.2, redaction can leave some of the text in Word, Excel and PowerPoint files, even when the report says `Verified`. Treat files you have already redacted as if the text were still in them. We're working on a fix.
+> **Don't rely on redaction yet.** In versions 1.0.0 to 1.0.3, redaction can leave some of the text in Word, Excel and PowerPoint files, even when the report says `Verified`. Treat files you have already redacted as if the text were still in them. We're working on a fix.
 
 Redaction removes content from the file, not only from the view. `OfficeFile.Redact(plan, path)` (and `Office.Redact(source, destination, plan)`) takes a `RedactionPlan` of **matches** (a literal or a regular expression) and **regions** (paragraphs, cell ranges, shapes, slides), writes a **new file**, re-opens it and searches every entry for what was removed. The source file is never changed, and `Redact` refuses an output path equal to the source path.
 

@@ -27,6 +27,10 @@ Compared with 1.0.2, you may notice:
 - A bare `http://`, `https://`, `ftp://` or `www.` address that runs straight into an escape or code is written as `http\://` or `www\.`, so GitHub Flavored Markdown shows it as text instead of linking it.
 - A footnote that is only an unsafe address, or starts with a code block, is written on the lines below its label. `!` or `^` before a link is escaped.
 
+### Known issues
+
+- Redaction still isn't reliable in this version; see the warning in the README.
+
 ## [1.0.2] - 2026-12-22
 
 ### Fixed
