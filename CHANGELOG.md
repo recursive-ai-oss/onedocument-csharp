@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - In Markdown output, a line break followed by a line such as `-|-` could make a table that broke a code span open, and a `$` before code could do the same in readers with dollar math. Text after a line break that starts with spaces and then `#`, `-`, a number or `=` is no longer read as a heading or a list.
 - A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text following a bare web address. Such text now stays text.
 - SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
+- Excel could not open, or showed `#NAME?` for, workbooks saved with trim references (`A1.:B2`, `A1:.B2`, `A1.:.B2`). XLSX output now stores them as Excel does, and recalculating a workbook Excel saved that way keeps its values.
+- Excel could not open workbooks with a formula inside another cell's array formula or data table. Entering an array or table over formulas now replaces them, a copied array formula gets its own range, and saving a formula placed inside one throws `OfficeUnsupportedException`.
 
 ### Changed
 
