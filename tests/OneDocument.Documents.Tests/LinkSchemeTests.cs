@@ -67,7 +67,7 @@ public class LinkSchemeTests
 
     private static void Check(Document d, string what)
     {
-        LinkChecks.Safe(d.ToHtml());
+        LinkChecks.Safe(d.ToHtml(), file: false);
         string md = d.ToMarkdown();
         try
         {
@@ -77,6 +77,27 @@ public class LinkSchemeTests
         {
             Assert.Fail(what + " -> " + md + "\n" + e.Message);
         }
+    }
+
+    // What 1.0.2 linked and what it did not, format by format: HTML of a document never linked a file address.
+    [Theory]
+    [InlineData("http://a.example/x", true, true)]
+    [InlineData("mailto:a@example.com", true, true)]
+    [InlineData("file:///C:/dir/a.docx", false, true)]
+    [InlineData(@"\\host\share\a.docx", true, true)]
+    [InlineData("//host/share/a.docx", true, true)]
+    [InlineData("javascript:alert(1)", false, false)]
+    [InlineData("vbscript:x", false, false)]
+    [InlineData("data:text/html,x", false, false)]
+    public void Each_format_links_what_it_linked_before(string url, bool html, bool markdown)
+    {
+        using Document d = Docx("<w:p><w:hyperlink r:id=\"rId7\">" + Run("label") + "</w:hyperlink></w:p>", [new Relationship("rId7", Rel + "hyperlink", url, RelationshipTargetMode.External)]);
+        Assert.Equal(html ? "<a href=\"" + url + "\">" : null, System.Text.RegularExpressions.Regex.Match(d.ToHtml(), "<a [^>]*>") is { Success: true } m ? m.Value : null);
+        Assert.Equal(markdown ? "[label](" + url.Replace("\\", "\\\\") + ")" : "label", d.ToMarkdown().Trim().Replace("\\(", "(", StringComparison.Ordinal).Replace("\\)", ")", StringComparison.Ordinal));
+
+        // RTF's own HTML converter linked file addresses, and still does.
+        string converted = RtfHtmlConverter.Convert(Encoding.ASCII.GetBytes(Rtf(url))).Html;
+        Assert.Equal(markdown, converted.Contains("<a href=\"", StringComparison.Ordinal));
     }
 
     [Fact]

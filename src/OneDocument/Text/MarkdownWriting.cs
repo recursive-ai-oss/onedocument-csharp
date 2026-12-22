@@ -88,8 +88,8 @@ internal static class MarkdownWriting
 
     /// <summary>
     /// GFM turns a bare <c>http://</c>, <c>https://</c>, <c>ftp://</c> or <c>www.</c> in text into a link that runs to the next space or <c>&lt;</c>,
-    /// taking with it the backslash of a following escape or the backtick that opens a code span, so that what they held back is read as Markdown.
-    /// Where the run that follows such a start holds either, the start is escaped, which a reader shows unchanged but does not link. Code spans,
+    /// taking with it the backslash of a following escape, the backtick that opens a code span or the bracket that opens a link, so that what they held back is read as Markdown.
+    /// Where the run that follows such a start holds one of them, the start is escaped, which a reader shows unchanged but does not link. Code spans,
     /// link destinations and <c>&lt;...&gt;</c> are left alone. The argument is finished inline Markdown.
     /// </summary>
     public static string GuardAutolinks(string markdown)
@@ -123,7 +123,9 @@ internal static class MarkdownWriting
                     j = Unescaped(markdown, j + 2, '>');
                 }
 
-                i = Unescaped(markdown, j, end);
+                // No escape works inside an autolink, so one that ends in a backslash still ends at its ">".
+                int closing = c == '<' ? markdown.IndexOf('>', i + 1) : Unescaped(markdown, j, end);
+                i = closing < 0 ? markdown.Length - 1 : closing;
             }
             else
             {
@@ -159,7 +161,7 @@ internal static class MarkdownWriting
         for (int i = from; i < text.Length && text[i] is not (' ' or '\t' or '\n' or '\r' or '\v' or '\f' or '<'); i++)
         {
             // A backslash that ends the line is a hard break, which holds nothing back.
-            if (text[i] == '`' || (text[i] == '\\' && i + 1 < text.Length && text[i + 1] is not ('\n' or '\r')))
+            if (text[i] is '`' or '[' || (text[i] == '\\' && i + 1 < text.Length && text[i + 1] is not ('\n' or '\r')))
             {
                 return true;
             }

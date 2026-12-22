@@ -8,7 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp`, `file`, relative addresses and network paths). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
+- HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp`, relative addresses and network paths; `file` too, except in the HTML of a document, which refused it before). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
+- In Markdown output, a line break followed by a line such as `-|-` could make a table that broke a code span open, and a `$` before code could do the same in readers with dollar math. Text after a line break that starts with spaces and then `#`, `-`, a number or `=` is no longer read as a heading or a list.
 - A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text following a bare web address. Such text now stays text.
 - SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
 

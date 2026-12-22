@@ -966,7 +966,7 @@ public static class LayoutPainter
             }
 
             // Links in the output follow the same address rule as HTML: a PDF or SVG page must not carry an address of another kind.
-            string? target = paint.LinkTarget is { } raw ? SafeUrl.Link(raw) : null;
+            string? target = paint.LinkTarget is { } raw ? SafeUrl.Link(raw, file: true) : null;
             bool link = Tagged && target is not null && run.RunKind == LayoutRunKind.Text;
             bool span = Tagged && !link && paint.Language is { Length: > 0 } lang && !string.Equals(lang, options.Language, StringComparison.OrdinalIgnoreCase);
             bool reference = Tagged && paint.IsReference && run.RunKind == LayoutRunKind.Text;

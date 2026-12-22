@@ -356,7 +356,7 @@ internal sealed class RtfHtmlWriter
                 }
 
                 href = st.Href;
-                string? safe = href is null ? null : SafeUrl.Link(href);
+                string? safe = href is null ? null : SafeUrl.Link(href, file: true);
                 linked = safe is not null;
                 if (safe is not null)
                 {

@@ -11,7 +11,7 @@ internal static partial class LinkChecks
     private static readonly string[] Fetched = ["src", "srcset", "poster", "background", "data"];
     private static readonly string[] Active = ["script", "iframe", "object", "embed", "svg", "base", "form", "link"];
 
-    public static void Safe(string html)
+    public static void Safe(string html, bool file = true)
     {
         var page = OneHtmlDocument.Parse(html);
         foreach (var e in page.DocumentElement!.QuerySelectorAll("*").Prepend(page.DocumentElement!))
@@ -21,7 +21,7 @@ internal static partial class LinkChecks
             {
                 if (e.GetAttribute(name) is { } v)
                 {
-                    Assert.True(Allowed(v, "http|https|mailto|tel|ftp|file", networkPaths: true), e.LocalName + " " + name + "=" + v);
+                    Assert.True(Allowed(v, file ? "http|https|mailto|tel|ftp|file" : "http|https|mailto|tel|ftp", networkPaths: true), e.LocalName + " " + name + "=" + v);
                 }
             }
 

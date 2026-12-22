@@ -194,7 +194,7 @@ internal sealed partial class MarkdownExporter
         int colon = read.IndexOf(':', StringComparison.Ordinal);
         bool scheme = colon > 0 && char.IsAsciiLetter(read[0]) && read.AsSpan(0, colon).ContainsAnyExcept(s_schemeCharacters) == false;
         bool host = read.Length > 1 && read[0] is '/' or '\\' && read[1] is '/' or '\\';
-        return !(scheme || host) || SafeUrl.Link(read) is not null;
+        return !(scheme || host) || SafeUrl.Link(read, file: true) is not null;
     }
 
     private static readonly System.Buffers.SearchValues<char> s_schemeCharacters = System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-");
@@ -522,7 +522,7 @@ internal sealed partial class MarkdownExporter
                     }
                 }
 
-                cells.Add(string.Join("<br>", parts));
+                cells.Add(MarkdownWriting.GuardAutolinks(GuardDollars(string.Join("<br>", parts))));
                 if (cell.GridSpan > 1)
                 {
                     Once("loss.markdown-merged-cells", "merged cells", "Merged table cells were written as one cell followed by empty cells.");

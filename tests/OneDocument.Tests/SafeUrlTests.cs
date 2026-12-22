@@ -9,16 +9,23 @@ public class SafeUrlTests
     {
         foreach (string url in LinkCases.Refused.Concat(["\u0001javascript:alert(1)\u001f", "javascript:\u0000", "a\uFFFE", "a\uFFFF", "a\u000Bb", "/\uD800/host", "\\\uDC00\\host", "java\uD800script:alert(1)", "a\uD800", "\uDC00", "", "  "]))
         {
-            Assert.True(SafeUrl.Link(url) is null, url);
+            Assert.True(SafeUrl.Link(url, file: false) is null, url);
         }
 
         foreach (string url in LinkCases.Kept)
         {
-            Assert.Equal(url, SafeUrl.Link(url));
+            Assert.Equal(url, SafeUrl.Link(url, file: true));
         }
 
-        Assert.Equal("https://a.example/\U0001F600", SafeUrl.Link("https://a.example/\U0001F600"));
-        Assert.Equal("https://a.example/x y", SafeUrl.Link(" \u0001ht\ttps://a.exa\r\nmple/x y "));
+        Assert.Equal("https://a.example/\U0001F600", SafeUrl.Link("https://a.example/\U0001F600", file: true));
+        Assert.Equal("https://a.example/x y", SafeUrl.Link(" \u0001ht\ttps://a.exa\r\nmple/x y ", file: true));
+    }
+
+    [Fact]
+    public void A_file_address_is_a_link_only_where_the_writer_takes_it()
+    {
+        Assert.Null(SafeUrl.Link("file:///C:/a", file: false));
+        Assert.Equal("file:///C:/a", SafeUrl.Link("file:///C:/a", file: true));
     }
 
     [Theory]

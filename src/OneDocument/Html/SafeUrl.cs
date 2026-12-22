@@ -11,11 +11,13 @@ namespace RecursiveAI.OneDocument;
 internal static class SafeUrl
 {
     /// <summary>
-    /// A navigation target (<c>a href</c> and the like): <c>http</c>, <c>https</c>, <c>mailto</c>, <c>tel</c>, <c>ftp</c>, <c>file</c>, or a reference
+    /// A navigation target (<c>a href</c> and the like): <c>http</c>, <c>https</c>, <c>mailto</c>, <c>tel</c>, <c>ftp</c>, a reference
     /// without a scheme (relative, <c>#fragment</c>, <c>?query</c>, and the network paths <c>//host/...</c> and <c>\\host\share\...</c>, which Office
-    /// documents use; not the mixed spellings <c>/\host</c> and <c>\/host</c>). Returns the string to write, or null when there must be no link.
+    /// documents use; not the mixed spellings <c>/\host</c> and <c>\/host</c>), and <c>file</c> when <paramref name="file"/> is true. It is false for the one
+    /// writer that has always refused that scheme (HTML from a document), so that no writer links what it once would not. Returns the string to write,
+    /// or null when there must be no link.
     /// </summary>
-    public static string? Link(string url)
+    public static string? Link(string url, bool file)
     {
         if (Clean(url) is not { } clean)
         {
@@ -30,7 +32,7 @@ internal static class SafeUrl
         // Ascii.EqualsIgnoreCase is false for any non-ASCII letter, so look-alike spellings do not match.
         ReadOnlySpan<char> scheme = clean.AsSpan(0, colon);
         return Ascii.EqualsIgnoreCase(scheme, "http") || Ascii.EqualsIgnoreCase(scheme, "https") || Ascii.EqualsIgnoreCase(scheme, "mailto")
-            || Ascii.EqualsIgnoreCase(scheme, "tel") || Ascii.EqualsIgnoreCase(scheme, "ftp") || Ascii.EqualsIgnoreCase(scheme, "file")
+            || Ascii.EqualsIgnoreCase(scheme, "tel") || Ascii.EqualsIgnoreCase(scheme, "ftp") || (file && Ascii.EqualsIgnoreCase(scheme, "file"))
             ? clean
             : null;
     }

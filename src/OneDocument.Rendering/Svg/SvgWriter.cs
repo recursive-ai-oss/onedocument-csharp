@@ -1452,14 +1452,14 @@ public static class SvgWriter
                 string? target = it.LinkTarget;
                 if (target is { Length: > 0 })
                 {
-                    if (SafeUrl.Link(target) is { } safe)
+                    if (SafeUrl.Link(target, file: true) is { } safe)
                     {
                         _w.WriteLine("<a xlink:href=\"" + Esc(safe) + "\"" + label + langAttr + ">" + title);
                         _stack.Add(new Frame(FrameKind.Plain, "</a>"));
                         return;
                     }
 
-                    Note("svg.unsafe-link", "A link that is not http, https, mailto, tel, ftp or a relative address is not written.");
+                    Note("svg.unsafe-link", "A link that is not http, https, mailto, tel, ftp, file or a relative address is not written.");
                 }
             }
 

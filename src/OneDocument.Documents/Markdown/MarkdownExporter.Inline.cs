@@ -76,7 +76,9 @@ internal sealed partial class MarkdownExporter
         var sb = new StringBuilder();
         bool lineStart = true;
         EmitItems(items, sb, ref lineStart, inTable, heading);
-        return MarkdownWriting.GuardAutolinks(sb.ToString().Trim(' '));
+        string markdown = sb.ToString().Trim(' ');
+        // Dollars first: a bare address must see the backslashes that adds. The paragraphs of a table cell are one stretch, guarded by the cell.
+        return GuardTableRows(MarkdownWriting.GuardAutolinks(inTable ? markdown : GuardDollars(markdown)));
     }
 
     private string RawText(Paragraph p)
@@ -223,7 +225,7 @@ internal sealed partial class MarkdownExporter
     // Only a known kind of address is written as a link; otherwise the text stays as text.
     private void AddLink(string url, List<It> inner)
     {
-        if (SafeUrl.Link(url) is { } safe)
+        if (SafeUrl.Link(url, file: true) is { } safe)
         {
             _cur.Add(new LinkIt(safe, inner));
             return;
@@ -232,7 +234,7 @@ internal sealed partial class MarkdownExporter
         _cur.AddRange(inner);
         if (url.Trim().Length > 0)
         {
-            _loss.Report("loss.markdown-unsafe-link", "unsafe links", 1, "A link that is not http, https, mailto, tel, ftp or a relative address was written as its text only.");
+            _loss.Report("loss.markdown-unsafe-link", "unsafe links", 1, "A link that is not http, https, mailto, tel, ftp, file or a relative address was written as its text only.");
         }
     }
 
@@ -847,7 +849,154 @@ internal sealed partial class MarkdownExporter
         return false;
     }
 
-    private static bool AtLineStart(StringBuilder sb) => sb.Length == 0 || sb[^1] == '\n';
+    // Spaces before a block marker do not stop it being one (CommonMark 0.31.2 §4), so they do not count.
+    private static bool AtLineStart(StringBuilder sb)
+    {
+        int i = sb.Length - 1;
+        while (i >= 0 && sb[i] is ' ' or '\t')
+        {
+            i--;
+        }
+
+        return i < 0 || sb[i] == '\n';
+    }
+
+    private static readonly System.Buffers.SearchValues<char> s_delimiterRow = System.Buffers.SearchValues.Create(" \t\v\f|:-");
+
+    // GFM reads a line of bars, colons, hyphens and spaces as the delimiter row of a table whose header is the line before, and splits that line at
+    // its bars even inside code. A hyphen with a backslash keeps a line of the paragraph from being one.
+    private static string GuardTableRows(string markdown)
+    {
+        if (!markdown.Contains('\n', StringComparison.Ordinal))
+        {
+            return markdown;
+        }
+
+        string[] lines = markdown.Split('\n');
+        for (int i = 1; i < lines.Length; i++)
+        {
+            int hyphen = lines[i].IndexOf('-', StringComparison.Ordinal);
+            if (hyphen >= 0 && !lines[i].AsSpan().ContainsAnyExcept(s_delimiterRow))
+            {
+                lines[i] = lines[i].Insert(hyphen, "\\");
+            }
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    // Where one stretch of inline content holds a code span, a reader with dollar math on would pair a "$" of the text with one inside the code and
+    // read what follows as Markdown. Each "$" outside code, autolinks and link destinations is then escaped, which reads the same without math.
+    private static string GuardDollars(string markdown)
+    {
+        if (!markdown.Contains('$', StringComparison.Ordinal) || !HoldsCodeSpan(markdown))
+        {
+            return markdown;
+        }
+
+        var sb = new StringBuilder(markdown.Length + 8);
+        for (int i = 0; i < markdown.Length; i++)
+        {
+            int end = i;
+            char c = markdown[i];
+            if (c == '\\')
+            {
+                end = Math.Min(i + 1, markdown.Length - 1);
+            }
+            else if (c == '`')
+            {
+                end = CodeSpanEnd(markdown, i);
+            }
+            else if (c == '<')
+            {
+                // No escape works inside an autolink, so one that ends in a backslash still ends at its ">".
+                int close = markdown.IndexOf('>', i + 1);
+                end = close < 0 ? markdown.Length - 1 : close;
+            }
+            else if (c == ']' && i + 1 < markdown.Length && markdown[i + 1] == '(')
+            {
+                int from = i + 2 < markdown.Length && markdown[i + 2] == '<' ? Closing(markdown, i + 3, '>') + 1 : i + 2;
+                end = Closing(markdown, from, ')');
+            }
+            else if (c == '$')
+            {
+                sb.Append('\\');
+            }
+
+            sb.Append(markdown, i, end - i + 1);
+            i = end;
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool HoldsCodeSpan(string markdown)
+    {
+        for (int i = 0; i < markdown.Length; i++)
+        {
+            if (markdown[i] == '\\')
+            {
+                i++;
+            }
+            else if (markdown[i] == '`')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The last character of the code span that opens at "at": the next run of as many backticks, or the opening run itself when there is none.
+    private static int CodeSpanEnd(string markdown, int at)
+    {
+        int i = at;
+        while (i < markdown.Length && markdown[i] == '`')
+        {
+            i++;
+        }
+
+        int length = i - at;
+        int open = i - 1;
+        while (i < markdown.Length)
+        {
+            int start = i;
+            while (i < markdown.Length && markdown[i] == '`')
+            {
+                i++;
+            }
+
+            if (i - start == length)
+            {
+                return i - 1;
+            }
+
+            if (i == start)
+            {
+                i++;
+            }
+        }
+
+        return open;
+    }
+
+    // The first "wanted" from "from" that no backslash escapes, or the last character.
+    private static int Closing(string markdown, int from, char wanted)
+    {
+        for (int i = from; i < markdown.Length; i++)
+        {
+            if (markdown[i] == '\\')
+            {
+                i++;
+            }
+            else if (markdown[i] == wanted)
+            {
+                return i;
+            }
+        }
+
+        return markdown.Length - 1;
+    }
 
     // Inside a table a bar is escaped even in code (GFM tables), or the rest of the code would be read as Markdown. A bar that already has a
     // backslash before it cannot be escaped there, because the two backslashes would pair up: it is written between two code spans.

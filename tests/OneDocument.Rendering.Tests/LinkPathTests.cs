@@ -20,7 +20,7 @@ public sealed class LinkPathTests
 
     private static readonly string[] Kept =
     [
-        "\\\\host.example\\share\\a.docx", "//host.example/share/a.docx", "file:///C:/dir/a.docx", "file:\\\\\\host.example\\share\\a.docx", "https://a.example/",
+        "\\\\host.example\\share\\a.docx", "//host.example/share/a.docx", "file:///C:/dir/a.docx", "file:\\\\\\host.example\\share\\a.docx", "https://a.example/", "http://a.example/x", "mailto:a@example.com",
     ];
 
     private static string Attr(string v) => v.Replace("&", "&amp;").Replace("<", "&lt;").Replace("\"", "&quot;");

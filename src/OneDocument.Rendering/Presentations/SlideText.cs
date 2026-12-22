@@ -437,7 +437,7 @@ internal static class TextEmitter
                 continue;
             }
 
-            string? target = r.LinkRelationship is { } rel && o.LinkTarget?.Invoke(rel) is { } address ? SafeUrl.Link(address) : null;
+            string? target = r.LinkRelationship is { } rel && o.LinkTarget?.Invoke(rel) is { } address ? SafeUrl.Link(address, file: true) : null;
             bool link = o.Tagged && target is not null;
             if (link)
             {
