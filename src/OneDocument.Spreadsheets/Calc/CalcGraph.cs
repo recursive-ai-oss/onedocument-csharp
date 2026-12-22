@@ -237,7 +237,7 @@ internal sealed class CalcGraph : IPrecedentSink
         {
             if (FormulaParser.TryParse(text, out tree, out FormulaSyntaxError error, options))
             {
-                if (!HasTrimReference(tree!))
+                if (!tree!.HasTrimReference())
                 {
                     return true;
                 }
@@ -259,24 +259,6 @@ internal sealed class CalcGraph : IPrecedentSink
         }
 
         tree = null;
-        return false;
-    }
-
-    private static bool HasTrimReference(FormulaNode node)
-    {
-        if (node is AreaReferenceNode { IsTrimmed: true })
-        {
-            return true;
-        }
-
-        foreach (FormulaNode child in node.Children)
-        {
-            if (HasTrimReference(child))
-            {
-                return true;
-            }
-        }
-
         return false;
     }
 

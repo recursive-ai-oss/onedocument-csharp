@@ -792,6 +792,16 @@ public static class XlsbFormula
     /// <returns>True when the formula was encoded without approximation.</returns>
     public static bool TryEncode(FormulaNode formula, XlsbFormulaContext context, XlsbFormulaKind kind, int originRow, int originColumn, out byte[] rgce, out byte[] rgcb, out string? problem)
     {
+        // No token stands for a trim reference, and the plain range would compute something else, so no formula is written.
+        if (formula.HasTrimReference())
+        {
+            context.ApproximatedCount++;
+            rgce = [];
+            rgcb = [];
+            problem = "a trim reference";
+            return false;
+        }
+
         var e = new Encoder(context, kind, originRow, originColumn);
         return e.Run(formula, out rgce, out rgcb, out problem);
     }
@@ -819,7 +829,6 @@ public static class XlsbFormula
         private readonly ByteBuf _rgcb = new();
         private string? _problem;
         private bool _volatile;
-        private bool _unwritable;
         private int _depth;
 
         public bool Run(FormulaNode root, out byte[] rgce, out byte[] rgcb, out string? problem)
@@ -843,8 +852,8 @@ public static class XlsbFormula
                 body = withSemi;
             }
 
-            rgce = _unwritable ? [] : body;
-            rgcb = _unwritable ? [] : _rgcb.ToArray();
+            rgce = body;
+            rgcb = _rgcb.ToArray();
             problem = _problem;
             return _problem is null;
         }
@@ -1069,13 +1078,6 @@ public static class XlsbFormula
 
         private void AreaToken(AreaReferenceNode x, Cls cls)
         {
-            if (x.IsTrimmed)
-            {
-                // No token stands for it, and the plain range would compute something else, so no formula is written at all.
-                Note("a trim reference");
-                _unwritable = true;
-            }
-
             bool rel = UseRelative;
             int r1, r2, f1, f2;
             if (x.AreaKind == AreaKind.Rows)

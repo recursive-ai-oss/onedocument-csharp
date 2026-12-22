@@ -535,13 +535,7 @@ internal sealed class FormulaReader
                 continue;
             }
 
-            // A trim operator joins two plain cells, rows or columns, nothing else.
-            if (token.Length > 1)
-            {
-                throw Error("formula.bad-reference", "A trim reference needs a plain range.", colon);
-            }
-
-            var n = new BinaryNode(BinaryOperator.Range, left, right, ":");
+            var n = new BinaryNode(BinaryOperator.Range, left, right, token);
             Span(n, left.Offset, right.Offset + right.Length);
             left = n;
         }

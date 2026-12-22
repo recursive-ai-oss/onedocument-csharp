@@ -33,6 +33,7 @@ public class FormulaTranslationTests
     [InlineData("SUM(A:.A)", "SUM(A:.A)")]
     [InlineData("SUM(1.:2)", "SUM(2.:3)")]
     [InlineData("SUM(Sheet1!A1.:.B2,1)", "SUM(Sheet1!A2.:.B3,1)")]
+    [InlineData("SUM(A1.:INDEX(B1:B9,3))", "SUM(A2.:INDEX(B2:B10,3))")]
     [InlineData("_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)", "_xlfn.LET(_xlpm.x,A2,_xlpm.x+1)")]
     [InlineData("_xlfn.LAMBDA(_xlpm.a,_xlpm.a+A1)(B1)", "_xlfn.LAMBDA(_xlpm.a,_xlpm.a+A2)(B2)")]
     [InlineData("'[1]My Sheet'!A1+[1]Sheet1!A1", "'[1]My Sheet'!A2+[1]Sheet1!A2")]

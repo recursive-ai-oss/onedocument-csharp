@@ -24,6 +24,11 @@ public static class OpenFormulaPrinter
     public static string Print(FormulaNode node, ICollection<OpenFormulaProblem>? problems = null)
     {
         ArgumentNullException.ThrowIfNull(node);
+        if (node.HasTrimReference())
+        {
+            problems?.Add(new OpenFormulaProblem("openformula.trim-reference", string.Empty, false));
+        }
+
         var sb = new StringBuilder();
         Write(sb, node, problems);
         return sb.ToString();
@@ -203,11 +208,6 @@ public static class OpenFormulaPrinter
         {
             sb.Append("#REF!");
             return;
-        }
-
-        if (a.IsTrimmed)
-        {
-            problems?.Add(new OpenFormulaProblem("openformula.trim-reference", a.Colon, false));
         }
 
         sb.Append('[');

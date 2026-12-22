@@ -40,6 +40,14 @@ internal sealed class PtgEncoder
         _rgce.Clear();
         _rgcb.Clear();
         _why = null;
+        if (node.HasTrimReference())
+        {
+            _why = "trim references";
+            rgce = [];
+            rgcb = [];
+            return false;
+        }
+
         try
         {
             Emit(node);
@@ -241,11 +249,6 @@ internal sealed class PtgEncoder
 
     private void EmitArea(AreaReferenceNode x)
     {
-        if (x.IsTrimmed)
-        {
-            throw new NotSupportedException("trim references");
-        }
-
         if (x.Prefix is null)
         {
             B(0x25);
