@@ -82,7 +82,7 @@ public sealed partial class Workbook
     {
         ThrowIfDisposed();
         NoteEditsForOdf();
-        CommitChanges();
+        CommitParts();
         var loss = new LossReport();
         if (_odfPristine && _odfSource is not null && format == Format)
         {

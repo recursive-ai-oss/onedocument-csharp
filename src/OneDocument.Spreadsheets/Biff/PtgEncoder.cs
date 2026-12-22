@@ -241,6 +241,11 @@ internal sealed class PtgEncoder
 
     private void EmitArea(AreaReferenceNode x)
     {
+        if (x.IsTrimmed)
+        {
+            throw new NotSupportedException("trim references");
+        }
+
         if (x.Prefix is null)
         {
             B(0x25);

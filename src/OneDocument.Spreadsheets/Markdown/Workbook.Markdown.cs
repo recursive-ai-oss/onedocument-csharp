@@ -26,7 +26,7 @@ public sealed partial class Workbook
     {
         ArgumentNullException.ThrowIfNull(destination);
         ThrowIfDisposed();
-        CommitChanges();
+        CommitParts();
         var loss = new LossReport();
         MarkdownWorkbook.Write(this, destination, loss, cancellationToken);
         ExportLoss = loss;

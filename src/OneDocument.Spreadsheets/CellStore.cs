@@ -669,6 +669,9 @@ public sealed partial class CellStore
         }
 
         _rows.Clear();
+        _unsettled = null;
+        _detached = null;
+        _copies = null;
         _cellCount = 0;
         _lastRowIndex = -1;
         _sharedCells = null;

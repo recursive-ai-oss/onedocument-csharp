@@ -81,6 +81,7 @@ hyperlinks.
 - **Styles** are carried by value: each cell format is resolved in the source and interned in the destination's style sheet. `dxf` formats of
   conditional formats are added to the destination. Date serials are shifted by 1462 days when the two workbooks use different date systems
   (`merge.date-system`).
+- A spill formula keeps its dynamic-array mark. When the destination has cell metadata without a dynamic-array entry, it is copied as a legacy array formula and reported (`merge.dynamic-array`).
 - **Name** of the copy: the source name, or `Name (2)`, `Name (3)` … when taken (`merge.sheet-renamed`).
 - **Formulas** are parsed with the formula parser, rewritten with `FormulaRewriter` and printed back; a formula that does not parse is copied as
   written (`merge.formula-unreadable`). References to the sheet itself follow its new name. Between workbooks, references to **other sheets of the

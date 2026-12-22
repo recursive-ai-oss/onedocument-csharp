@@ -36,7 +36,7 @@ public sealed partial class Workbook
     internal void WriteHtml(Stream destination, HtmlExportOptions? options, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
-        CommitChanges();
+        CommitParts();
         var loss = new LossReport();
         var sb = new StringBuilder();
         bool fragment = options?.Fragment ?? false;

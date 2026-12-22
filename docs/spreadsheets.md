@@ -68,11 +68,14 @@ Row properties are in the store (`Worksheet.GetRow(n)`: height, hidden, outline 
 
 ### Formulas that reach over several cells
 
-Shared formulas, array formulas and data tables tie cells together (ECMA-376 Part 1 §18.3.1.40). An edit of one cell leaves every other cell computing what it did, and never saves a structure Excel rejects:
+Shared formulas, array formulas and data tables tie cells together (ECMA-376 Part 1 §18.3.1.40). An edit of one cell leaves every other cell computing what it did:
 
-- **Shared formulas.** Replacing or removing the master's formula gives every other cell of the group its own ordinary formula first; cached values stay. Editing another member leaves the group as it is. A shared record copied to a cell outside its group is stored as an ordinary formula (a member's record is translated to where it lands; a master's text is copied as it is). Setting a value never removes a formula. A master whose text cannot be parsed cannot be removed while other cells depend on it (`OfficeUnsupportedException`).
-- **Array formulas and data tables.** Giving a formula to a cell inside the range, other than the first, throws `OfficeUnsupportedException`, as Excel refuses to change part of an array. Values written there are only cached results: the formula stays and calculation overwrites them. Clearing or replacing the formula on the first cell removes the array or table; the other cells keep their values.
-- **Dynamic arrays.** A formula put inside the spill range empties the spilled cells and leaves the dynamic formula on its own cell, which then reports `#SPILL!` when calculated.
+- **Shared formulas.** Replacing or removing the master's formula gives every other cell of the group its own ordinary formula first; cached values stay. A new master text on the same or a larger range redefines the group. Editing another member leaves the group as it is. A shared record copied to a cell outside its group is stored as an ordinary formula (a member's record is translated to where it lands; a master's text is copied as it is). Members may be given before their master. A second group given under an index already in use is stored as ordinary formulas. Setting a value never removes a formula.
+- **Array formulas and data tables.** Values written inside the range are only cached results: the formula stays and calculation overwrites them. Clearing or replacing the formula on the first cell removes the array or table; the other cells keep their values. A one-cell array or table record copied to another cell moves its range with it.
+- **Dynamic arrays.** A formula put inside the spill range empties the spilled cells and leaves the dynamic formula on its own cell, which then reports `#SPILL!` when calculated. A copied sheet keeps its dynamic arrays.
+- **Templates** that add rows or columns move the ranges and the input cells of data tables with the cells.
+
+Some states can be built cell by cell but cannot be stored in an Excel file: a formula inside an array formula or data table, a shared formula cell whose master is missing (never given, or removed while its text could not be read), and a multi-cell array or table away from the first cell of its range. The edits are accepted, since a later one may resolve them; saving as XLSX, XLSB or XLS throws `OfficeUnsupportedException` naming the cell while one remains, and writes nothing. Formulas as read from a file are not checked this way.
 
 A save after any formula was replaced or removed drops the calculation chain, which Excel rebuilds.
 

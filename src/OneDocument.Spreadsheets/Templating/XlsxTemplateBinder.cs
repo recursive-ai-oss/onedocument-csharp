@@ -735,7 +735,8 @@ public static class XlsxTemplateBinder
                         reference = new CellRange(new CellAddress(row, col), new CellAddress(row + rr.RowCount - 1, col + rr.ColumnCount - 1)).ToString();
                     }
 
-                    cell.FormulaDetail = new CellFormula(text, f.Kind, reference, f.SharedIndex, f.RawAttributes);
+                    string? attributes = f.Kind == CellFormulaKind.DataTable ? rewriter.RewriteInputCells(f.RawAttributes, plan.OldName, ctx) : f.RawAttributes;
+                    cell.FormulaDetail = new CellFormula(text, f.Kind, reference, f.SharedIndex, attributes);
                 }
                 else if (oc.Pieces is { } pieces && c.IsTemplate)
                 {

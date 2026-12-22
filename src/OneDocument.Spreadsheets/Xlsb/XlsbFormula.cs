@@ -819,6 +819,7 @@ public static class XlsbFormula
         private readonly ByteBuf _rgcb = new();
         private string? _problem;
         private bool _volatile;
+        private bool _unwritable;
         private int _depth;
 
         public bool Run(FormulaNode root, out byte[] rgce, out byte[] rgcb, out string? problem)
@@ -842,8 +843,8 @@ public static class XlsbFormula
                 body = withSemi;
             }
 
-            rgce = body;
-            rgcb = _rgcb.ToArray();
+            rgce = _unwritable ? [] : body;
+            rgcb = _unwritable ? [] : _rgcb.ToArray();
             problem = _problem;
             return _problem is null;
         }
@@ -1068,6 +1069,13 @@ public static class XlsbFormula
 
         private void AreaToken(AreaReferenceNode x, Cls cls)
         {
+            if (x.IsTrimmed)
+            {
+                // No token stands for it, and the plain range would compute something else, so no formula is written at all.
+                Note("a trim reference");
+                _unwritable = true;
+            }
+
             bool rel = UseRelative;
             int r1, r2, f1, f2;
             if (x.AreaKind == AreaKind.Rows)

@@ -237,7 +237,16 @@ internal sealed class CalcGraph : IPrecedentSink
         {
             if (FormulaParser.TryParse(text, out tree, out FormulaSyntaxError error, options))
             {
-                return true;
+                if (!HasTrimReference(tree!))
+                {
+                    return true;
+                }
+
+                // Calculating it as the plain range would give other results than Excel's.
+                Book.Workbook.OpenContext.Defects.Report(new Defect(DefectKind.Formula, "calc.formula-unparsable", DefectSeverity.Dropped,
+                    "Trim references are not calculated; the cell keeps its stored value.", DefectLocation.InCell(sheet.Name, new CellAddress(row, column).ToString())));
+                tree = null;
+                return false;
             }
 
             Book.Workbook.OpenContext.Defects.Report(new Defect(DefectKind.Formula, "calc.formula-unparsable", DefectSeverity.Dropped,
@@ -250,6 +259,24 @@ internal sealed class CalcGraph : IPrecedentSink
         }
 
         tree = null;
+        return false;
+    }
+
+    private static bool HasTrimReference(FormulaNode node)
+    {
+        if (node is AreaReferenceNode { IsTrimmed: true })
+        {
+            return true;
+        }
+
+        foreach (FormulaNode child in node.Children)
+        {
+            if (HasTrimReference(child))
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 

@@ -313,10 +313,16 @@ internal sealed class SheetCopier
                 }
 
                 to.SetStyle(r, c, mappedStyle);
+                if (f is { Kind: CellFormulaKind.Array } && Calc.CalcGraph.IsDynamicArray(from, r, c))
+                {
+                    CopyDynamicMark(to, r, c);
+                }
+
                 cells++;
             }
         }
 
+        to.AdoptUnsettled(from);
         _r.Count("cells", cells);
         _r.Count("formulas", formulas);
         if (dates > 0)
@@ -324,6 +330,27 @@ internal sealed class SheetCopier
             _r.Resolve(new MergeResolution("merge.date-system", _src.Name, "converted", dates.ToString(CultureInfo.InvariantCulture)
                 + " date value(s) were shifted because the workbooks use different date systems (1900 and 1904)."));
         }
+    }
+
+    // A spill formula is an array formula whose cell points at the workbook's dynamic-array metadata; without the mark it would
+    // become a legacy array formula. The index is the destination's own.
+    private void CopyDynamicMark(CellStore to, int row, int column)
+    {
+        int cm;
+        try
+        {
+            cm = _dstWb.EnsureDynamicArrayMetadata();
+        }
+        catch (NotSupportedException)
+        {
+            _r.Problem("merge.dynamic-array", "The destination's cell metadata has no dynamic-array entry, so the spill formula was copied as a legacy array formula.",
+                DefectLocation.InCell(_src.Name, new CellAddress(row, column).ToString()));
+            return;
+        }
+
+        CellExtras extras = to.GetExtras(row, column) ?? new CellExtras();
+        extras.Attributes += " cm=\"" + cm.ToString(CultureInfo.InvariantCulture) + "\"";
+        to.SetExtras(row, column, extras);
     }
 
     private void CopyRowsColumnsMerges()
@@ -372,7 +399,7 @@ internal sealed class SheetCopier
                 return null;
             case AreaReferenceNode a when a.Prefix is { } p:
                 return NewPrefix(p, a.Row1.Index, a.Column1.Index, a.Row2.Index, a.Column2.Index, a.AreaKind) is { } ap
-                    ? new AreaReferenceNode(ap, a.AreaKind, a.Row1, a.Column1, a.Row2, a.Column2) : null;
+                    ? new AreaReferenceNode(ap, a.AreaKind, a.Row1, a.Column1, a.Row2, a.Column2) { Colon = a.Colon } : null;
             case NameNode nm:
                 return RewriteName(nm);
             case StructuredReferenceNode s:

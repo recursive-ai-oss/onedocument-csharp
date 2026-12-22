@@ -106,7 +106,6 @@ public sealed partial class Cell : IEquatable<Cell>
     /// <c>fullCalcOnLoad</c> unless calculation is manual); nothing is calculated here.
     /// </summary>
     /// <exception cref="OfficeLimitException">The formula is longer than <see cref="OfficeLimits.MaxFormulaLength"/>.</exception>
-    /// <exception cref="OfficeUnsupportedException">The cell is inside an array formula or data table.</exception>
     public string? Formula
     {
         get => _sheet.Store.GetFormula(_row, _column)?.Text;
@@ -129,11 +128,12 @@ public sealed partial class Cell : IEquatable<Cell>
     /// <remarks>
     /// Replacing or removing the master of a shared formula first gives the other cells of the group their own ordinary formulas. A
     /// shared record taken from another cell is stored as an ordinary formula unless the cell belongs to that group. Giving a formula
-    /// to a cell inside a dynamic array's spill range empties the spilled cells.
+    /// to a cell inside a dynamic array's spill range empties the spilled cells. A formula inside an array formula or data table, a
+    /// shared formula cell without its master, and an array or data table away from the first cell of its range are accepted here,
+    /// because a later edit may resolve them; saving as an Excel file throws <see cref="OfficeUnsupportedException"/> while they
+    /// remain.
     /// </remarks>
     /// <exception cref="OfficeLimitException">The formula is longer than <see cref="OfficeLimits.MaxFormulaLength"/>.</exception>
-    /// <exception cref="OfficeUnsupportedException">The cell is inside an array formula or data table (remove the formula on the first
-    /// cell of its range first), or a shared or array record cannot be placed on this cell.</exception>
     public CellFormula? FormulaDetail
     {
         get => _sheet.Store.GetFormula(_row, _column);
