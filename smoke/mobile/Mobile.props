@@ -45,6 +45,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)../shared/OperationsSmoke.cs" Link="OperationsSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../shared/FindReplaceSmoke.cs" Link="FindReplaceSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../shared/RedactionSmoke.cs" Link="RedactionSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../shared/OdsSmoke.cs" Link="OdsSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../shared/AuthoringSmoke.cs" Link="AuthoringSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../../tests/OneDocument.Schema.Tests/TextTree.cs" Link="TextTree.cs" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../../src/OneDocument/OneDocument.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../../src/OneDocument.Schema/OneDocument.Schema.csproj" />
