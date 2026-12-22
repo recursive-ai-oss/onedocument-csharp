@@ -339,6 +339,7 @@ internal sealed class RtfHtmlWriter
     {
         _prevSpace = true;
         string? href = null;
+        bool linked = false;
         foreach (Seg s in p.Segs)
         {
             if (s.Kind == SegKind.HorizontalRule)
@@ -349,16 +350,18 @@ internal sealed class RtfHtmlWriter
             RunStyle st = _doc.Styles[s.Style];
             if (st.Href != href)
             {
-                if (href is not null)
+                if (linked)
                 {
                     _sb.Append("</a>");
                 }
 
                 href = st.Href;
-                if (href is not null)
+                string? safe = href is null ? null : SafeUrl.Link(href);
+                linked = safe is not null;
+                if (safe is not null)
                 {
                     _sb.Append("<a href=\"");
-                    AppendAttribute(href);
+                    AppendAttribute(safe);
                     _sb.Append("\">");
                 }
             }
@@ -366,7 +369,7 @@ internal sealed class RtfHtmlWriter
             WriteSeg(s, st);
         }
 
-        if (href is not null)
+        if (linked)
         {
             _sb.Append("</a>");
         }
@@ -465,14 +468,18 @@ internal sealed class RtfHtmlWriter
             return;
         }
 
-        _sb.Append("<img src=\"");
-        if (_options.ImageMode == RtfImageMode.ContentId)
+        // "cid:" is written only when the caller asks for it, with an identifier made here; a data address must be of an image type a page may load.
+        bool contentId = _options.ImageMode == RtfImageMode.ContentId;
+        string source = contentId ? "cid:" + image.ContentId : "data:" + image.ContentType + ";base64,";
+        if (!contentId && SafeUrl.Resource(source) is null)
         {
-            _sb.Append("cid:").Append(image.ContentId);
+            return;
         }
-        else
+
+        _sb.Append("<img src=\"").Append(source);
+        if (!contentId)
         {
-            _sb.Append("data:").Append(image.ContentType).Append(";base64,").Append(Convert.ToBase64String(image.Data));
+            _sb.Append(Convert.ToBase64String(image.Data));
         }
 
         _sb.Append("\" alt=\"");

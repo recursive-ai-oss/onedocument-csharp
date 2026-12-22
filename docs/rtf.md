@@ -12,6 +12,8 @@ RTF is read into and written from the word-processing hub (`Document`). The form
 | Mail layer | `RtfHtmlConverter`, `RtfTextWriter`, `RtfEncapsulator`, `RtfDeencapsulator`, `Compression.*` (core) | The mail-body subset: RTF to HTML and text, HTML and text encapsulation in RTF, compressed RTF. Kept as the mail library had it. |
 | Hub conversion | `.Documents` (internal `RtfImporter`, `RtfExporter`) | RTF to WordprocessingML and back, reached through `Document.Open`, `SaveAs("x.rtf")`, `Office.ExtractText` and `Office.Convert`. |
 
+`RtfHtmlConverter` makes a `HYPERLINK` field a link only for an `http`, `https`, `mailto`, `tel` or `ftp` address or a reference without a scheme (see [HTML output](html.md)); any other keeps its text and no link. `RtfDeencapsulator` returns the encapsulated HTML as it was stored, with whatever it holds: clean it before showing it.
+
 `Document.Open` finds RTF by its `{\rtf` signature, never by extension. `Document.ImportLoss` is the loss report of the read, `Document.ExportLoss` that of the last write to RTF.
 
 ## Round trip

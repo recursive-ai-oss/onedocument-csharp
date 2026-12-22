@@ -700,7 +700,7 @@ internal sealed partial class HtmlExporter
         string? href = null;
         if (A(h, "anchor") is { } anchor)
         {
-            href = "#" + AnchorId(anchor);
+            href = SafeHref("#" + AnchorId(anchor));
         }
         else if (RA(h, "id") is { } rid && RelationshipOf(rid) is { } rel && rel.TargetMode == RelationshipTargetMode.External)
         {
@@ -718,42 +718,16 @@ internal sealed partial class HtmlExporter
         _b.Append("</a>");
     }
 
-    // Links out of a document keep the same allow-list as links into one: a script-capable target is not written.
+    // The address to write, or null when there is to be no link: the text stays and the loss report says so.
     private string? SafeHref(string target)
     {
-        string t = target.Trim();
-        if (t.Length == 0)
+        string? safe = SafeUrl.Link(target);
+        if (safe is null && target.Trim().Length > 0)
         {
-            return null;
+            _loss.Report("loss.html-unsafe-link", "unsafe links", 1, "A link that is not http, https, mailto, tel, ftp or a relative address is written as plain text.");
         }
 
-        var scheme = new StringBuilder();
-        foreach (char c in t)
-        {
-            if (c <= ' ')
-            {
-                continue;
-            }
-
-            if (c is ':' or '/' or '?' or '#')
-            {
-                if (c == ':')
-                {
-                    string s = scheme.ToString().ToLowerInvariant();
-                    if (s is not ("http" or "https" or "mailto" or "tel" or "ftp" or "ftps"))
-                    {
-                        _loss.Report("loss.html-unsafe-link", "unsafe links", 1, "A link whose scheme is not http, https, mailto, tel or ftp is written as plain text.");
-                        return null;
-                    }
-                }
-
-                break;
-            }
-
-            scheme.Append(c);
-        }
-
-        return t;
+        return safe;
     }
 
     private static string? HyperlinkField(string instr)
@@ -1089,6 +1063,22 @@ internal sealed partial class HtmlExporter
     }
 
     // Run properties as CSS declarations (ECMA-376 Part 1 §17.3.2).
+    // A name from the document inside a quoted CSS string, in a style attribute or in the style element. Nothing that could end the string, the
+    // declaration or the element is kept: the style element is read as raw text, so escaping does not work there.
+    private static string CssName(string name)
+    {
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name)
+        {
+            if (!char.IsControl(c) && c is not ('"' or ';' or '<' or '>' or '\\'))
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.ToString();
+    }
+
     private static void RunDecls(MarkupNode rpr, List<string> d, bool includeToggles)
     {
         if (rpr.IsNull)
@@ -1141,7 +1131,7 @@ internal sealed partial class HtmlExporter
         MarkupNode fonts = Child(rpr, "rFonts");
         if (!fonts.IsNull && (A(fonts, "ascii") ?? A(fonts, "hAnsi")) is { Length: > 0 } fam)
         {
-            d.Add("font-family:\"" + fam.Replace("\"", string.Empty, StringComparison.Ordinal).Replace(";", string.Empty, StringComparison.Ordinal) + "\"");
+            d.Add("font-family:\"" + CssName(fam) + "\"");
         }
 
         if (A(Child(rpr, "sz"), "val") is { } sz && Int(sz) > 0)

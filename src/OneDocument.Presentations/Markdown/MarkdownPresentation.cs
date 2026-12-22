@@ -34,7 +34,7 @@ internal static class MarkdownPresentation
             string heading = "Slide " + number.ToString(CultureInfo.InvariantCulture);
             if (!string.IsNullOrWhiteSpace(title))
             {
-                heading += ": " + MarkdownWriting.EscapeText(OneLine(title), inTable: false, lineStart: false);
+                heading += ": " + MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(OneLine(title), inTable: false, lineStart: false));
             }
 
             sb.Append("## ").Append(heading).Append("\n\n");
@@ -94,7 +94,7 @@ internal static class MarkdownPresentation
                 {
                     if (para.Trim().Length > 0)
                     {
-                        sb.Append(MarkdownWriting.EscapeText(para.Trim(), inTable: false, lineStart: true)).Append("\n\n");
+                        sb.Append(MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(para.Trim(), inTable: false, lineStart: true))).Append("\n\n");
                     }
                 }
             }
@@ -178,7 +178,7 @@ internal static class MarkdownPresentation
                 line.Append(lead).Append(mark).Append(trimmed).Append(closing).Append(trail);
             }
 
-            string content = line.ToString().Trim();
+            string content = MarkdownWriting.GuardAutolinks(line.ToString().Trim());
             if (content.Length == 0)
             {
                 continue;
@@ -226,7 +226,7 @@ internal static class MarkdownPresentation
                     continue;
                 }
 
-                cells.Add(string.Join("<br>", cell.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(l => MarkdownWriting.EscapeText(l.Trim(), inTable: true, lineStart: false))));
+                cells.Add(string.Join("<br>", cell.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(l => MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(l.Trim(), inTable: true, lineStart: false)))));
             }
 
             columns = Math.Max(columns, cells.Count);

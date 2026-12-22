@@ -784,11 +784,24 @@ internal sealed partial class HtmlExporter
         }
 
         ReadOnlyMemory<byte> data = part.GetBytes();
-        string src;
         _imageCount++;
         string ext = ct switch { "image/png" => "png", "image/jpeg" => "jpg", "image/gif" => "gif", "image/bmp" => "bmp", "image/svg+xml" => "svg", _ => "webp" };
         string? stored = _options.ImageSink?.Invoke(new HtmlImage("image" + _imageCount.ToString(CultureInfo.InvariantCulture) + "." + ext, ct, data));
-        src = stored ?? "data:" + ct + ";base64," + Convert.ToBase64String(data.Span);
+        // The caller's sink chooses its own address. Without one the picture is embedded, if a page may load its type that way.
+        string? src = stored;
+        if (src is null)
+        {
+            string head = "data:" + ct + ";base64,";
+            if (SafeUrl.Resource(head) is null)
+            {
+                _loss.Report("loss.html-images", "pictures", 1, "An SVG picture is not embedded in the page; its alternate text is written. An image sink receives it.");
+                _b.Append(Esc(alt));
+                return;
+            }
+
+            src = head + Convert.ToBase64String(data.Span);
+        }
+
         _b.Append("<img src=\"").Append(EscAttr(src)).Append("\" alt=\"").Append(EscAttr(alt)).Append('"');
         if (cx > 0 && cy > 0)
         {

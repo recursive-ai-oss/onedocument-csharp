@@ -965,7 +965,9 @@ public static class LayoutPainter
                 return;
             }
 
-            bool link = Tagged && paint.LinkTarget is not null && run.RunKind == LayoutRunKind.Text;
+            // Links in the output follow the same address rule as HTML: a PDF or SVG page must not carry an address of another kind.
+            string? target = paint.LinkTarget is { } raw ? SafeUrl.Link(raw) : null;
+            bool link = Tagged && target is not null && run.RunKind == LayoutRunKind.Text;
             bool span = Tagged && !link && paint.Language is { Length: > 0 } lang && !string.Equals(lang, options.Language, StringComparison.OrdinalIgnoreCase);
             bool reference = Tagged && paint.IsReference && run.RunKind == LayoutRunKind.Text;
             if (reference)
@@ -975,7 +977,7 @@ public static class LayoutPainter
 
             if (link)
             {
-                List.BeginTag(Id(), TagRole.Link, linkTarget: paint.LinkTarget, language: null);
+                List.BeginTag(Id(), TagRole.Link, linkTarget: target, language: null);
             }
             else if (span)
             {

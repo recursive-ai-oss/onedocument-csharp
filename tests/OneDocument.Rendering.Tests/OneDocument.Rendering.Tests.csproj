@@ -36,4 +36,8 @@
     <ProjectReference Include="../../src/OneDocument.Rendering/OneDocument.Rendering.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/LinkCases.cs" Link="LinkCases.cs" />
+  </ItemGroup>
+
 </Project>

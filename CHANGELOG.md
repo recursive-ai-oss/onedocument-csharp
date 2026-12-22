@@ -4,6 +4,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-22
+
+### Fixed
+
+- HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp` and relative addresses). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
+- A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text following a bare web address. Such text now stays text.
+- SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
+
+### Changed
+
+Compared with 1.0.2, you may notice:
+
+- `ftps:` links, and links to a host named without a scheme (`//host`), are written as plain text.
+- Spaces and control characters around a link address are trimmed.
+- In Markdown addresses, a character reference such as `&copy;` is written with `&amp;`, and backticks are escaped. Bars in table links and table code are escaped, and code holding `\|` in a table is written as two code spans.
+- Front matter values that would read as a tag or a link, such as some author names, are quoted and escaped.
+- A bare `http://`, `https://`, `ftp://` or `www.` address that runs straight into an escape or code is written as `http\://` or `www\.`, so GitHub Flavored Markdown shows it as text instead of linking it.
+- A footnote that is only an unsafe address, or starts with a code block, is written on the lines below its label. `!` or `^` before a link is escaped.
+
 ## [1.0.2] - 2026-12-22
 
 ### Fixed

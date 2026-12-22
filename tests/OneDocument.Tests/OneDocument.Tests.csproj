@@ -36,4 +36,8 @@
     <ProjectReference Include="../../src/OneDocument.Generators/OneDocument.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/LinkCases.cs" Link="LinkCases.cs" />
+  </ItemGroup>
+
 </Project>

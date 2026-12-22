@@ -76,7 +76,7 @@ internal sealed partial class MarkdownExporter
         var sb = new StringBuilder();
         bool lineStart = true;
         EmitItems(items, sb, ref lineStart, inTable, heading);
-        return sb.ToString().Trim(' ');
+        return MarkdownWriting.GuardAutolinks(sb.ToString().Trim(' '));
     }
 
     private string RawText(Paragraph p)
@@ -132,7 +132,7 @@ internal sealed partial class MarkdownExporter
                             Gather(f.Inlines(), depth + 1);
                             List<It> inner = _cur;
                             _cur = saved;
-                            _cur.Add(new LinkIt(target, inner));
+                            AddLink(target, inner);
                         }
                         else
                         {
@@ -217,7 +217,23 @@ internal sealed partial class MarkdownExporter
         Gather(h.Inlines(), depth + 1);
         List<It> inner = _cur;
         _cur = saved;
-        _cur.Add(new LinkIt(url, inner));
+        AddLink(url, inner);
+    }
+
+    // Only a known kind of address is written as a link; otherwise the text stays as text.
+    private void AddLink(string url, List<It> inner)
+    {
+        if (SafeUrl.Link(url) is { } safe)
+        {
+            _cur.Add(new LinkIt(safe, inner));
+            return;
+        }
+
+        _cur.AddRange(inner);
+        if (url.Trim().Length > 0)
+        {
+            _loss.Report("loss.markdown-unsafe-link", "unsafe links", 1, "A link that is not http, https, mailto, tel, ftp or a relative address was written as its text only.");
+        }
     }
 
     // HYPERLINK "target" [\l "anchor"] (ECMA-376 Part 1 §17.16.5.25).
@@ -320,7 +336,7 @@ internal sealed partial class MarkdownExporter
 
         if (TryHyperlinkTarget(f.Instruction.ToString(), out string? target) && target is not null)
         {
-            _cur.Add(new LinkIt(target, result));
+            AddLink(target, result);
         }
         else
         {
@@ -609,12 +625,34 @@ internal sealed partial class MarkdownExporter
 
     private static string Marker(char kind) => kind switch { '~' => "~~", 'b' => "**", _ => "*" };
 
+    // "!" right before a link or a footnote reference would make it a picture, and "^" an inline footnote to readers that have them, which frees the
+    // link's destination to be read as text of its own.
+    private static void EscapeBeforeBracket(StringBuilder sb, string pendingSpace)
+    {
+        if (pendingSpace.Length == 0 && sb.Length > 0 && sb[^1] is '!' or '^' && !(sb.Length > 1 && sb[^2] == '\\'))
+        {
+            sb.Insert(sb.Length - 1, '\\');
+        }
+    }
+
+    private static bool IsBlank(List<It> items) =>
+        items.TrueForAll(static it => (it is TextIt { Code: false } t && t.Text.All(IsMarkdownSpace)) || it is TextIt { Text.Length: 0 } || (it is LinkIt l && IsBlank(l.Inner)));
+
+    // Spaces between stretches are written as spaces: a line end there would start a new block.
+    private static string Flat(string space) => space.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+
     private static void EmitItems(List<It> items, StringBuilder sb, ref bool lineStart, bool inTable, bool heading)
     {
         // Adjacent text with the same formatting is one stretch, so that emphasis markers are written once.
         var merged = new List<It>();
         foreach (It it in items)
         {
+            // What prints nothing must not stand between two stretches of code: their backtick fences would run together.
+            if (it is TextIt { Text.Length: 0 } || (it is LinkIt empty && IsBlank(empty.Inner)))
+            {
+                continue;
+            }
+
             if (it is TextIt t && merged.Count > 0 && merged[^1] is TextIt prev && prev.SameFormat(t))
             {
                 merged[^1] = new TextIt(prev.Text + t.Text, t.Bold, t.Italic, t.Strike, t.Code);
@@ -627,6 +665,9 @@ internal sealed partial class MarkdownExporter
 
         var active = new List<char>();
         string pendingSpace = string.Empty;
+
+        // Where the last footnote reference ends: "(" right after it would make it a link, ":" a link definition.
+        int noteEnd = -1;
 
         void CloseTo(int keep)
         {
@@ -669,7 +710,7 @@ internal sealed partial class MarkdownExporter
 
                         if (lead == text.Length)
                         {
-                            pendingSpace += text.Replace('\t', ' ');
+                            pendingSpace += Flat(text);
                             break;
                         }
 
@@ -680,8 +721,8 @@ internal sealed partial class MarkdownExporter
                         }
 
                         string core = text[lead..end];
-                        string trail = end < text.Length ? text[end..].Replace('\t', ' ') : string.Empty;
-                        string leadSpace = lead > 0 ? text[..lead].Replace('\t', ' ') : string.Empty;
+                        string trail = end < text.Length ? Flat(text[end..]) : string.Empty;
+                        string leadSpace = lead > 0 ? Flat(text[..lead]) : string.Empty;
 
                         int common = 0;
                         while (common < active.Count && common < wanted.Count && active[common] == wanted[common])
@@ -699,12 +740,18 @@ internal sealed partial class MarkdownExporter
 
                         if (t.Code)
                         {
-                            sb.Append(CodeSpan(text));
+                            sb.Append(inTable ? CellCodeSpan(text) : CodeSpan(text));
                             lineStart = false;
                         }
                         else
                         {
-                            sb.Append(MarkdownWriting.EscapeText(core, inTable, lineStart && AtLineStart(sb)));
+                            string escaped = MarkdownWriting.EscapeText(core, inTable, lineStart && AtLineStart(sb));
+                            if (sb.Length == noteEnd && escaped is ['(' or ':', ..])
+                            {
+                                sb.Append('\\');
+                            }
+
+                            sb.Append(escaped);
                             lineStart = false;
                         }
 
@@ -720,9 +767,16 @@ internal sealed partial class MarkdownExporter
                     break;
                 case RawIt raw:
                     CloseTo(0);
-                    sb.Append(pendingSpace).Append(raw.Markdown);
+                    // A bare bar would split the table cell and leave the rest of the picture's text to be read as Markdown of its own.
+                    if (raw.Markdown.StartsWith("[^", StringComparison.Ordinal))
+                    {
+                        EscapeBeforeBracket(sb, pendingSpace);
+                    }
+
+                    sb.Append(pendingSpace).Append(inTable ? raw.Markdown.Replace("|", "\\|", StringComparison.Ordinal) : raw.Markdown);
                     pendingSpace = string.Empty;
                     lineStart = false;
+                    noteEnd = raw.Markdown.StartsWith("[^", StringComparison.Ordinal) ? sb.Length : -1;
                     break;
                 case LinkIt link:
                     {
@@ -736,21 +790,18 @@ internal sealed partial class MarkdownExporter
                             break;
                         }
 
+                        EscapeBeforeBracket(sb, pendingSpace);
                         sb.Append(pendingSpace);
-                        if (sb.Length > 0 && sb[^1] == '!' && !(sb.Length > 1 && sb[^2] == '\\'))
-                        {
-                            // "!" before a link would make it a picture.
-                            sb.Insert(sb.Length - 1, '\\');
-                        }
 
-                        if (link.Inner.Count == 1 && link.Inner[0] is TextIt only && only.Text == link.Url && !only.Bold && !only.Italic && !only.Strike && !only.Code && IsAbsoluteUri(link.Url))
+                        if (link.Inner.Count == 1 && link.Inner[0] is TextIt only && only.Text == link.Url && !only.Bold && !only.Italic && !only.Strike && !only.Code && IsAbsoluteUri(link.Url) && !HoldsReference(link.Url) && !(inTable && link.Url.IndexOfAny(['|', '\\']) >= 0))
                         {
                             // The text is the address: an autolink says that in one piece.
                             sb.Append('<').Append(link.Url).Append('>');
                         }
                         else
                         {
-                            sb.Append('[').Append(label).Append("](").Append(FormatDestination(link.Url)).Append(')');
+                            string destination = FormatDestination(link.Url);
+                            sb.Append('[').Append(label).Append("](").Append(inTable ? destination.Replace("|", "\\|", StringComparison.Ordinal) : destination).Append(')');
                         }
                         pendingSpace = string.Empty;
                         lineStart = false;
@@ -783,11 +834,44 @@ internal sealed partial class MarkdownExporter
         return url.AsSpan(colon + 1).IndexOfAnyInRange('\0', ' ') < 0 && url.AsSpan().IndexOfAny('<', '>') < 0;
     }
 
+    internal static bool HoldsReference(string text)
+    {
+        for (int i = text.IndexOf('&', StringComparison.Ordinal); i >= 0; i = text.IndexOf('&', i + 1))
+        {
+            if (StartsReference(text, i))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool AtLineStart(StringBuilder sb) => sb.Length == 0 || sb[^1] == '\n';
+
+    // Inside a table a bar is escaped even in code (GFM tables), or the rest of the code would be read as Markdown. A bar that already has a
+    // backslash before it cannot be escaped there, because the two backslashes would pair up: it is written between two code spans.
+    private static string CellCodeSpan(string text)
+    {
+        var sb = new StringBuilder(text.Length + 8);
+        int start = 0;
+        for (int bar = text.IndexOf("\\|", StringComparison.Ordinal); bar >= 0; bar = text.IndexOf("\\|", start, StringComparison.Ordinal))
+        {
+            sb.Append(CodeSpan(text[start..(bar + 1)]).Replace("|", "\\|", StringComparison.Ordinal)).Append("\\|");
+            start = bar + 2;
+        }
+
+        if (start < text.Length)
+        {
+            sb.Append(CodeSpan(text[start..]).Replace("|", "\\|", StringComparison.Ordinal));
+        }
+
+        return sb.ToString();
+    }
 
     private static string CodeSpan(string text)
     {
-        text = text.Replace('\n', ' ');
+        text = text.Replace('\r', ' ').Replace('\n', ' ');
         int longest = 0;
         int run = 0;
         foreach (char ch in text)
@@ -801,30 +885,29 @@ internal sealed partial class MarkdownExporter
         return fence + (pad ? " " : string.Empty) + text + (pad ? " " : string.Empty) + fence;
     }
 
-    // A destination with a space is written in angle brackets; any other one plainly, with parentheses and backslashes escaped (CommonMark 0.31.2 §6.3).
+    // A destination with a space is written in angle brackets; any other one plainly, with parentheses escaped (CommonMark 0.31.2 §6.3). A backslash
+    // and a backtick are escaped in both forms. An ampersand that would read as a character reference (§2.5) is written as &amp;, not with a
+    // backslash, because some readers decode references before they remove backslashes.
     private static string FormatDestination(string url)
     {
         url = url.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal).Replace("\t", "%09", StringComparison.Ordinal);
+        bool angle = url.Contains(' ', StringComparison.Ordinal);
         var sb = new StringBuilder(url.Length + 2);
-        if (url.Contains(' ', StringComparison.Ordinal))
+        if (angle)
         {
             sb.Append('<');
-            foreach (char ch in url)
-            {
-                if (ch is '<' or '>' or '\\')
-                {
-                    sb.Append('\\');
-                }
-
-                sb.Append(ch);
-            }
-
-            return sb.Append('>').ToString();
         }
 
-        foreach (char ch in url)
+        for (int i = 0; i < url.Length; i++)
         {
-            if (ch is '(' or ')' or '\\' or '<')
+            char ch = url[i];
+            if (ch == '&' && StartsReference(url, i))
+            {
+                sb.Append("&amp;");
+                continue;
+            }
+
+            if (ch is '\\' or '<' or '`' || (angle ? ch is '>' : ch is '(' or ')'))
             {
                 sb.Append('\\');
             }
@@ -832,6 +915,28 @@ internal sealed partial class MarkdownExporter
             sb.Append(ch);
         }
 
+        if (angle)
+        {
+            sb.Append('>');
+        }
+
         return sb.ToString();
+    }
+
+    internal static bool StartsReference(string text, int at)
+    {
+        int i = at + 1;
+        if (i < text.Length && text[i] == '#')
+        {
+            i++;
+        }
+
+        int first = i;
+        while (i < text.Length && char.IsAsciiLetterOrDigit(text[i]))
+        {
+            i++;
+        }
+
+        return i > first && i < text.Length && text[i] == ';';
     }
 }

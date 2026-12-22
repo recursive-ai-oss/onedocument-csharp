@@ -181,6 +181,43 @@ internal static class MarkdownText
         }
     }
 
-    private static string Unquote(string v) =>
-        v.Length >= 2 && ((v[0] == '"' && v[^1] == '"') || (v[0] == '\'' && v[^1] == '\'')) ? v[1..^1] : v;
+    private static string Unquote(string v)
+    {
+        if (v.Length < 2 || !((v[0] == '"' && v[^1] == '"') || (v[0] == '\'' && v[^1] == '\'')))
+        {
+            return v;
+        }
+
+        bool escapes = v[0] == '"';
+        v = v[1..^1];
+        if (!escapes || !v.Contains('\\', StringComparison.Ordinal))
+        {
+            return v;
+        }
+
+        // The escapes of a YAML double-quoted string that the exporter writes.
+        var sb = new StringBuilder(v.Length);
+        for (int i = 0; i < v.Length; i++)
+        {
+            if (v[i] == '\\' && i + 1 < v.Length)
+            {
+                if (v[i + 1] is '\\' or '"')
+                {
+                    sb.Append(v[++i]);
+                    continue;
+                }
+
+                if (string.CompareOrdinal(v, i + 1, "x3C", 0, 3) == 0 || string.CompareOrdinal(v, i + 1, "x28", 0, 3) == 0)
+                {
+                    sb.Append(v[i + 2] == '3' ? '<' : '(');
+                    i += 3;
+                    continue;
+                }
+            }
+
+            sb.Append(v[i]);
+        }
+
+        return sb.ToString();
+    }
 }

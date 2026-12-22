@@ -86,6 +86,124 @@ internal static class MarkdownWriting
         return sb.ToString();
     }
 
+    /// <summary>
+    /// GFM turns a bare <c>http://</c>, <c>https://</c>, <c>ftp://</c> or <c>www.</c> in text into a link that runs to the next space or <c>&lt;</c>,
+    /// taking with it the backslash of a following escape or the backtick that opens a code span, so that what they held back is read as Markdown.
+    /// Where the run that follows such a start holds either, the start is escaped, which a reader shows unchanged but does not link. Code spans,
+    /// link destinations and <c>&lt;...&gt;</c> are left alone. The argument is finished inline Markdown.
+    /// </summary>
+    public static string GuardAutolinks(string markdown)
+    {
+        StringBuilder? sb = null;
+        int copied = 0;
+        for (int i = 0; i < markdown.Length; i++)
+        {
+            char c = markdown[i];
+            if (c == '\\')
+            {
+                i++;
+            }
+            else if (c == '`')
+            {
+                int run = 1;
+                while (i + run < markdown.Length && markdown[i + run] == '`')
+                {
+                    run++;
+                }
+
+                int close = ClosingRun(markdown, i + run, run);
+                i = (close < 0 ? i : close) + run - 1;
+            }
+            else if (c == '<' || (c == ']' && i + 1 < markdown.Length && markdown[i + 1] == '('))
+            {
+                char end = c == '<' ? '>' : ')';
+                int j = i + 1;
+                if (c == ']' && j + 1 < markdown.Length && markdown[j + 1] == '<')
+                {
+                    j = Unescaped(markdown, j + 2, '>');
+                }
+
+                i = Unescaped(markdown, j, end);
+            }
+            else
+            {
+                int at = -1;
+                if (c == ':' && string.CompareOrdinal(markdown, i + 1, "//", 0, 2) == 0
+                    && (EndsWith(markdown, i, "http") || EndsWith(markdown, i, "https") || EndsWith(markdown, i, "ftp")))
+                {
+                    at = i;
+                }
+                else if (c is 'w' or 'W' && markdown.AsSpan(i).StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+                {
+                    at = i + 3;
+                }
+
+                if (at >= 0 && RunsIntoSyntax(markdown, at))
+                {
+                    sb ??= new StringBuilder(markdown.Length + 8);
+                    sb.Append(markdown, copied, at - copied).Append('\\');
+                    copied = at;
+                    i = at;
+                }
+            }
+        }
+
+        return sb is null ? markdown : sb.Append(markdown, copied, markdown.Length - copied).ToString();
+    }
+
+    private static bool EndsWith(string text, int end, string word) =>
+        end >= word.Length && text.AsSpan(end - word.Length, word.Length).Equals(word, StringComparison.OrdinalIgnoreCase);
+
+    private static bool RunsIntoSyntax(string text, int from)
+    {
+        for (int i = from; i < text.Length && text[i] is not (' ' or '\t' or '\n' or '\r' or '\v' or '\f' or '<'); i++)
+        {
+            // A backslash that ends the line is a hard break, which holds nothing back.
+            if (text[i] == '`' || (text[i] == '\\' && i + 1 < text.Length && text[i + 1] is not ('\n' or '\r')))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int ClosingRun(string text, int from, int length)
+    {
+        for (int i = text.IndexOf('`', from); i >= 0; i = text.IndexOf('`', i))
+        {
+            int start = i;
+            while (i < text.Length && text[i] == '`')
+            {
+                i++;
+            }
+
+            if (i - start == length)
+            {
+                return start;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int Unescaped(string text, int from, char wanted)
+    {
+        for (int i = from; i < text.Length; i++)
+        {
+            if (text[i] == '\\')
+            {
+                i++;
+            }
+            else if (text[i] == wanted)
+            {
+                return i;
+            }
+        }
+
+        return text.Length;
+    }
+
     /// <summary>Writes a GitHub Flavored Markdown pipe table. The first row is the header. Cells must already be escaped and free of line ends.</summary>
     /// <param name="sb">Where the table goes; every line ends with a line feed.</param>
     /// <param name="rows">The rows, all of the same length, the header first.</param>

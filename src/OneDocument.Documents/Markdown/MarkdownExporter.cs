@@ -119,8 +119,20 @@ internal sealed partial class MarkdownExporter
                     continue;
                 }
 
-                text.Append("[^").Append(label).Append("]: ").Append(lines[0]).Append('\n');
-                for (int k = 1; k < lines.Length; k++)
+                text.Append("[^").Append(label).Append("]:");
+                bool apart = !MayFollowLabel(lines[0]);
+                if (apart)
+                {
+                    // The note starts below, indented after a blank line: the same note to a reader that knows footnotes, and to any other one a
+                    // line that defines no link, followed by literal text.
+                    text.Append("\n\n");
+                }
+                else
+                {
+                    text.Append(' ').Append(lines[0]).Append('\n');
+                }
+
+                for (int k = apart ? 0 : 1; k < lines.Length; k++)
                 {
                     text.Append(lines[k].Length == 0 ? string.Empty : "    " + lines[k]).Append('\n');
                 }
@@ -137,6 +149,55 @@ internal sealed partial class MarkdownExporter
 
         return sb.ToString();
     }
+
+    // To a reader without footnotes "[^1]: text" defines a link when the text is a single word, with or without a title, so the first line of a
+    // note may stand there only if that word is harmless as an address. A code fence may not: were it taken as the address, the code would be
+    // read as Markdown.
+    private static bool MayFollowLabel(string line)
+    {
+        line = line.TrimStart(' ', '\t');
+        if (line.Length == 0 || line.StartsWith("```", StringComparison.Ordinal) || line.StartsWith("~~~", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int end = line.AsSpan().IndexOfAny(' ', '\t');
+        if (end >= 0 && line.AsSpan(end).TrimStart(" \t") is not (['"' or '\'' or '(', ..] or []))
+        {
+            return true;
+        }
+
+        string word = end < 0 ? line : line[..end];
+        if (word.Length > 2 && word[0] == '<' && word[^1] == '>')
+        {
+            word = word[1..^1];
+        }
+
+        if (HoldsReference(word))
+        {
+            return false;
+        }
+
+        var address = new StringBuilder(word.Length);
+        for (int i = 0; i < word.Length; i++)
+        {
+            if (word[i] == '\\' && i + 1 < word.Length && char.IsAscii(word[i + 1]) && !char.IsAsciiLetterOrDigit(word[i + 1]))
+            {
+                i++;
+            }
+
+            address.Append(word[i]);
+        }
+
+        // What has no scheme a browser would know as one stays on the page's own site.
+        string read = address.ToString();
+        int colon = read.IndexOf(':', StringComparison.Ordinal);
+        bool scheme = colon > 0 && char.IsAsciiLetter(read[0]) && read.AsSpan(0, colon).ContainsAnyExcept(s_schemeCharacters) == false;
+        bool host = read.Length > 1 && read[0] is '/' or '\\' && read[1] is '/' or '\\';
+        return !(scheme || host) || SafeUrl.Link(read) is not null;
+    }
+
+    private static readonly System.Buffers.SearchValues<char> s_schemeCharacters = System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-");
 
     private string FootnotesPart() => _doc.LoadRelatedByType(_doc.OfficeRelationship("footnotes"), out string? name) is null ? _doc.MainPartName : name ?? _doc.MainPartName;
 
@@ -178,7 +239,33 @@ internal sealed partial class MarkdownExporter
         v = v.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
         bool plain = v.Length > 0 && char.IsLetterOrDigit(v[0]) && !v.Contains(": ", StringComparison.Ordinal) && !v.Contains(" #", StringComparison.Ordinal) && !v.EndsWith(':')
             && !v.StartsWith("---", StringComparison.Ordinal) && v.IndexOfAny(['"', '\'', '[', ']', '{', '}']) < 0;
-        return plain ? v : "\"" + v.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+        // A renderer that knows no front matter reads these lines as Markdown, so what would start a tag or a link there is written as a YAML escape.
+        bool markup = v.Contains("](", StringComparison.Ordinal) || StartsTag(v);
+        if (plain && !markup)
+        {
+            return v;
+        }
+
+        v = v.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        if (markup)
+        {
+            v = v.Replace("<", "\\x3C", StringComparison.Ordinal).Replace("](", "]\\x28", StringComparison.Ordinal);
+        }
+
+        return "\"" + v + "\"";
+    }
+
+    private static bool StartsTag(string v)
+    {
+        for (int i = v.IndexOf('<'); i >= 0 && i + 1 < v.Length; i = v.IndexOf('<', i + 1))
+        {
+            if (char.IsAsciiLetter(v[i + 1]) || v[i + 1] is '/' or '!' or '?')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // ---- headings anchors -------------------------------------------------------------------------------------------------------
@@ -340,7 +427,7 @@ internal sealed partial class MarkdownExporter
 
         if (IsCodeStyle(p))
         {
-            var code = new CodeOut([.. RawText(p).Split('\n')]);
+            var code = new CodeOut([.. RawText(p).ReplaceLineEndings("\n").Split('\n')]);
             output.Add(indented ? new ContOut(code) : code);
             return;
         }
@@ -431,7 +518,7 @@ internal sealed partial class MarkdownExporter
                     else if (b is Table)
                     {
                         Once("loss.markdown-nested-table", "nested tables", "A table inside a table cell was flattened to its text.");
-                        parts.AddRange(Descendants(b.Markup.Node).Where(d => IsW(d, "p")).Select(d => MarkdownWriting.EscapeText(new Paragraph(_doc, new MarkupRef(d)).Text.Trim(), true, false)).Where(s => s.Length > 0));
+                        parts.AddRange(Descendants(b.Markup.Node).Where(d => IsW(d, "p")).Select(d => MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(new Paragraph(_doc, new MarkupRef(d)).Text.Trim(), true, false))).Where(s => s.Length > 0));
                     }
                 }
 

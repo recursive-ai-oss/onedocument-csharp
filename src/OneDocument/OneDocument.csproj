@@ -14,6 +14,8 @@
     <!-- The PowerPoint binary reader fills in the report of a VBA project removal; Markdown and HTML conversions share internal helpers. -->
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Presentations" />
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Documents" />
+    <!-- Link annotations and SVG links follow the same address rule as HTML. -->
+    <InternalsVisibleTo Include="RecursiveAI.OneDocument.Rendering" />
   </ItemGroup>
 
   <ItemGroup>

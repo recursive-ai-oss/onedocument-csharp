@@ -1,0 +1,48 @@
+using RecursiveAI.OneDocument.Tests.Links;
+
+namespace RecursiveAI.OneDocument.Tests;
+
+public class SafeUrlTests
+{
+    [Fact]
+    public void Only_known_addresses_are_links()
+    {
+        foreach (string url in LinkCases.Refused.Concat(["\u0001javascript:alert(1)\u001f", "javascript:\u0000", "a\uFFFE", "a\uFFFF", "a\u000Bb", "", "  "]))
+        {
+            Assert.True(SafeUrl.Link(url) is null, url);
+        }
+
+        foreach (string url in LinkCases.Kept)
+        {
+            Assert.Equal(url, SafeUrl.Link(url));
+        }
+
+        Assert.Equal("https://a.example/x y", SafeUrl.Link(" \u0001ht\ttps://a.exa\r\nmple/x y "));
+    }
+
+    [Theory]
+    [InlineData("http://a.example/i.png")]
+    [InlineData("https://a.example/i.png")]
+    [InlineData("i.png")]
+    [InlineData("data:image/png;base64,AAAA")]
+    [InlineData("DATA:IMAGE/JPEG,x")]
+    public void Fetched_addresses_that_are_kept(string url) => Assert.Equal(url, SafeUrl.Resource(url));
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("mailto:a@example.com")]
+    [InlineData("tel:1")]
+    [InlineData("ftp://a.example/i.png")]
+    [InlineData("cid:x")]
+    [InlineData("//a.example/i.png")]
+    [InlineData("\\\\a\\i.png")]
+    [InlineData("data:text/html,<script>")]
+    [InlineData("data:image/svg+xml,<svg onload=x>")]
+    [InlineData("data:IMAGE/SVG+XML;base64,AAAA")]
+    [InlineData("data:image/svg+xml ;base64,AAAA")]
+    [InlineData("data:image/svg,x")]
+    [InlineData("data:image/png")]
+    [InlineData("data:,x")]
+    [InlineData("vbscript:x")]
+    public void Fetched_addresses_that_are_left_out(string url) => Assert.Null(SafeUrl.Resource(url));
+}

@@ -33,4 +33,9 @@
     <ProjectReference Include="../../src/OneDocument.Documents/OneDocument.Documents.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/LinkCases.cs" Link="LinkCases.cs" />
+    <Compile Include="../Shared/LinkChecks.cs" Link="LinkChecks.cs" />
+  </ItemGroup>
+
 </Project>
