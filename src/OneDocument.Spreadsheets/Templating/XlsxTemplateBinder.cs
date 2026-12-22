@@ -302,7 +302,7 @@ public static class XlsxTemplateBinder
 
                 if (r.Formulas is { } fi && fi[i] != 0)
                 {
-                    cc.Formula = Unshare(store.FormulaAt(fi[i]), r.Row, cc.Column, anchors);
+                    cc.Formula = Unshare(store.FormulaAt(fi[i]), r.Row, cc.Column, anchors, ws.Workbook.Limits);
                 }
                 else if (cc.Kind == CellValueKind.Text && cc.Text is { } t && HasTag(t, d))
                 {
@@ -347,7 +347,7 @@ public static class XlsxTemplateBinder
     }
 
     // A cell of a shared formula holds only the group's index; give it its own text so the cell can move on its own.
-    private static CellFormula Unshare(CellFormula f, int row, int column, Dictionary<int, (CellFormula F, int Row, int Col)> anchors)
+    private static CellFormula Unshare(CellFormula f, int row, int column, Dictionary<int, (CellFormula F, int Row, int Col)> anchors, OfficeLimits limits)
     {
         if (f.Kind != CellFormulaKind.Shared)
         {
@@ -357,14 +357,8 @@ public static class XlsxTemplateBinder
         string text = f.Text;
         if (text.Length == 0 && anchors.TryGetValue(f.SharedIndex, out var a))
         {
-            if (FormulaParser.TryParse(a.F.Text, out FormulaNode? node, out _) && node is not null)
-            {
-                text = FormulaPrinter.Print(FormulaTranslator.Translate(node, row - a.Row, column - a.Col));
-            }
-            else
-            {
-                text = a.F.Text;
-            }
+            text = CellStore.TranslateFormula(a.F.Text, row - a.Row, column - a.Col, limits)
+                ?? throw new OfficeUnsupportedException("expanding a shared formula whose text cannot be read", Diagnostics.DefectLocation.InCell(string.Empty, Address(row, column)));
         }
 
         return new CellFormula(text, CellFormulaKind.Normal, null, -1, f.RawAttributes);
@@ -677,12 +671,7 @@ public static class XlsxTemplateBinder
 
     private static void ClearStore(CellStore store)
     {
-        foreach (int r in store.Rows.Select(static r => r.Row).ToArray())
-        {
-            store.RemoveRow(r);
-        }
-
-        store.IsModified = true;
+        store.RemoveAllRows();
     }
 
     private static void WriteSheet(SheetPlan plan, OutSheet o, Worksheet target, bool isOriginal, Rewriter rewriter, List<Defect> warnings, SheetFeatures.ImageStore images, HashSet<string> charts)
@@ -741,7 +730,7 @@ public static class XlsxTemplateBinder
                     var ctx = new OwnerContext(plan, o, plan.RowMode ? c.Row : c.Column, m.Out);
                     string text = rewriter.RewriteText(f.Text, plan.OldName, ctx, o.FinalName);
                     string? reference = f.Reference;
-                    if (f.Kind == CellFormulaKind.Array && reference is not null && CellRange.TryParse(reference, out CellRange rr))
+                    if (f.Kind is CellFormulaKind.Array or CellFormulaKind.DataTable && reference is not null && CellRange.TryParse(reference, out CellRange rr))
                     {
                         reference = new CellRange(new CellAddress(row, col), new CellAddress(row + rr.RowCount - 1, col + rr.ColumnCount - 1)).ToString();
                     }

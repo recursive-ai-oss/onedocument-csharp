@@ -237,7 +237,7 @@ internal sealed class RowData
 /// editing is not thread safe.</para>
 /// <para>What the store does not model (unknown cell attributes and children, unknown row attributes and children) is kept in side tables and written back unchanged.</para>
 /// </remarks>
-public sealed class CellStore
+public sealed partial class CellStore
 {
     private readonly List<RowData> _rows = [];
     private readonly List<CellFormula> _formulas = [];
@@ -581,7 +581,18 @@ public sealed class CellStore
         r.Styles[at] = style;
     }
 
+    /// <summary>Sets or removes a cell's formula. Replacing the master of a shared formula gives the other cells of the group their own formulas first.</summary>
     internal void SetFormula(int row, int column, CellFormula? formula)
+    {
+        if (GetFormula(row, column) is { } old && IsMaster(old) && !RedefinesGroup(old, formula))
+        {
+            DetachSharedGroup(old.SharedIndex, row, column);
+        }
+
+        SetFormulaCore(row, column, formula);
+    }
+
+    private void SetFormulaCore(int row, int column, CellFormula? formula)
     {
         Changed?.Invoke(row, column, true);
         int at = GetOrAddCell(row, column, out RowData r);
@@ -605,6 +616,7 @@ public sealed class CellStore
         r.EnsureFormulaArray();
         r.Formulas![at] = InternFormula(formula);
         r.Kinds[at] = (byte)(r.Kinds[at] | RowData.HasFormulaBit);
+        IndexFormula(row, column, formula);
     }
 
     internal bool RemoveCell(int row, int column)
@@ -621,6 +633,11 @@ public sealed class CellStore
             return false;
         }
 
+        if (GetFormula(row, column) is { } old && IsMaster(old))
+        {
+            DetachSharedGroup(old.SharedIndex, row, column);
+        }
+
         Changed?.Invoke(row, column, (r.Kinds[at] & RowData.HasFormulaBit) != 0);
         if ((r.Kinds[at] & RowData.HasFormulaBit) != 0)
         {
@@ -634,30 +651,28 @@ public sealed class CellStore
         return true;
     }
 
-    /// <summary>Removes the row and everything in it.</summary>
-    internal void RemoveRow(int row)
+    /// <summary>Removes every row and everything in them. Nothing is left that could refer to a removed formula.</summary>
+    internal void RemoveAllRows()
     {
-        int idx = FindRowIndex(row);
-        if (idx < 0)
+        foreach (RowData r in _rows)
         {
-            return;
-        }
-
-        RowData r = _rows[idx];
-        Changed?.Invoke(row, 0, true);
-        for (int i = 0; i < r.Count; i++)
-        {
-            if ((r.Kinds[i] & RowData.HasFormulaBit) != 0)
+            Changed?.Invoke(r.Row, 0, true);
+            for (int i = 0; i < r.Count; i++)
             {
-                FormulaRemoved = true;
-            }
+                if ((r.Kinds[i] & RowData.HasFormulaBit) != 0)
+                {
+                    FormulaRemoved = true;
+                }
 
-            _extras.Remove(ExtraKey(row, r.Cols[i] + 1));
+                _extras.Remove(ExtraKey(r.Row, r.Cols[i] + 1));
+            }
         }
 
-        _cellCount -= r.Count;
-        _rows.RemoveAt(idx);
+        _rows.Clear();
+        _cellCount = 0;
         _lastRowIndex = -1;
+        _sharedCells = null;
+        _blockAnchors = null;
         IsModified = true;
     }
 

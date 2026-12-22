@@ -287,7 +287,7 @@ internal sealed class SheetCopier
                 CellFormula? f = (row.Kinds[i] & RowData.HasFormulaBit) != 0 && row.Formulas is { } fa && fa[i] != 0 ? from.FormulaAt(fa[i]) : null;
                 if (f is not null)
                 {
-                    to.SetFormula(r, c, f with { Text = f.Text.Length == 0 ? f.Text : RewriteFormula(f.Text, r, c), RawAttributes = null });
+                    to.SetFormula(r, c, f with { Text = f.Text.Length == 0 ? f.Text : RewriteFormula(f.Text, r, c), RawAttributes = f.Kind == CellFormulaKind.DataTable ? f.RawAttributes : null });
                     formulas++;
                 }
 

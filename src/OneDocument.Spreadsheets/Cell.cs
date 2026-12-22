@@ -106,6 +106,7 @@ public sealed partial class Cell : IEquatable<Cell>
     /// <c>fullCalcOnLoad</c> unless calculation is manual); nothing is calculated here.
     /// </summary>
     /// <exception cref="OfficeLimitException">The formula is longer than <see cref="OfficeLimits.MaxFormulaLength"/>.</exception>
+    /// <exception cref="OfficeUnsupportedException">The cell is inside an array formula or data table.</exception>
     public string? Formula
     {
         get => _sheet.Store.GetFormula(_row, _column)?.Text;
@@ -121,8 +122,18 @@ public sealed partial class Cell : IEquatable<Cell>
         }
     }
 
-    /// <summary>Gets or sets the formula with its kind, range and shared index (see <see cref="CellFormula"/>). Setting a non-null formula discards the cached value and marks the workbook for recalculation as <see cref="Formula"/> does.</summary>
+    /// <summary>
+    /// Gets or sets the formula with its kind, range and shared index (see <see cref="CellFormula"/>). Setting a non-null formula
+    /// discards the cached value and marks the workbook for recalculation as <see cref="Formula"/> does.
+    /// </summary>
+    /// <remarks>
+    /// Replacing or removing the master of a shared formula first gives the other cells of the group their own ordinary formulas. A
+    /// shared record taken from another cell is stored as an ordinary formula unless the cell belongs to that group. Giving a formula
+    /// to a cell inside a dynamic array's spill range empties the spilled cells.
+    /// </remarks>
     /// <exception cref="OfficeLimitException">The formula is longer than <see cref="OfficeLimits.MaxFormulaLength"/>.</exception>
+    /// <exception cref="OfficeUnsupportedException">The cell is inside an array formula or data table (remove the formula on the first
+    /// cell of its range first), or a shared or array record cannot be placed on this cell.</exception>
     public CellFormula? FormulaDetail
     {
         get => _sheet.Store.GetFormula(_row, _column);
@@ -136,7 +147,7 @@ public sealed partial class Cell : IEquatable<Cell>
 
             OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxFormulaLength), _sheet.Workbook.Limits.MaxFormulaLength, value.Text.Length,
                 Diagnostics.DefectLocation.InCell(_sheet.Name, Address.ToString()));
-            _sheet.Store.SetFormula(_row, _column, value);
+            _sheet.Store.SetFormula(_row, _column, _sheet.Store.PrepareFormula(_row, _column, value));
             _sheet.Store.SetValue(_row, _column, default);
             _sheet.Workbook.MarkNeedsRecalculation();
         }

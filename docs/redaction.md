@@ -92,7 +92,7 @@ All typed in the report; none is silent.
 - **Derived values**: also a table of contents, a cross-reference result or a count in `docProps/app.xml` (`Words`, `Characters`) that follows from removed text: `redaction.region-copy` names the first kind; the counts are numbers, not text.
 - **Pictures** are not read for text in pixels. Redact a picture by region.
 - **Derived values**: formulas elsewhere that depend on an emptied range keep their cached values (recalculate after a region); a pivot cache built from an emptied range keeps its values (`redaction.pivot-cache-source`; remove the pivot or match its text).
-- **Shared or array formulas** whose master is emptied while dependents stay outside the region: `redaction.shared-formula-extent`.
+- **Array formulas and data tables** whose first cell is emptied while their range reaches outside the region: `redaction.shared-formula-extent`; the outside cells keep their last values. (Shared formulas are not a gap: the outside cells get their own formulas.)
 - **Matches that cross paragraphs** or sit in two different parts are not found as one match.
 - **A pattern that matches structure** (digits in numeric attributes such as `w:val="12"`) edits that structure; patterns should be as specific as the secret.
 - **Table header cells and column names** can differ after a match in a header (`tableColumn name` gets the text mark, structured references the identifier mark): Excel may recalculate a structured reference as `#REF!`. No repair prompt is expected, but Office has not confirmed it yet.

@@ -328,12 +328,16 @@ public sealed class SheetRange
     public int Clear()
     {
         RequireSize();
+        // Last cell first: a shared formula's master then goes after the cells that read it.
         int n = 0;
-        foreach (Cell cell in Cells())
+        for (int r = Address.BottomRight.Row; r >= Address.TopLeft.Row; r--)
         {
-            if (cell.Clear())
+            for (int c = Address.BottomRight.Column; c >= Address.TopLeft.Column; c--)
             {
-                n++;
+                if (_sheet[r, c].Clear())
+                {
+                    n++;
+                }
             }
         }
 
@@ -370,11 +374,13 @@ public sealed class SheetRange
             }
         }
 
-        foreach (Cell cell in Cells())
+        // Last cell first, as in Clear.
+        for (int r = Address.BottomRight.Row; r >= Address.TopLeft.Row; r--)
         {
-            if (cell.Row != Address.TopLeft.Row || cell.Column != Address.TopLeft.Column)
+            for (int c = Address.BottomRight.Column; c >= Address.TopLeft.Column; c--)
             {
-                if (cell.Exists)
+                Cell cell = _sheet[r, c];
+                if ((r != Address.TopLeft.Row || c != Address.TopLeft.Column) && cell.Exists)
                 {
                     cell.Formula = null;
                     cell.ClearValue();

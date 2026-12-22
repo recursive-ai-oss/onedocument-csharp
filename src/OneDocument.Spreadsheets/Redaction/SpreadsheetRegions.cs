@@ -3,6 +3,7 @@ using System.Security;
 using System.Text;
 using RecursiveAI.OneDocument.Markup;
 using RecursiveAI.OneDocument.Packaging;
+using RecursiveAI.OneDocument.Spreadsheets;
 using RecursiveAI.OneDocument.TextExtraction;
 
 namespace RecursiveAI.OneDocument.Redaction;
@@ -41,6 +42,7 @@ internal static class SpreadsheetRegions
 
         HashSet<string> before = RedactionSupport.Reachable(package);
         var cleared = new HashSet<int>(); // shared-string indices referenced by emptied cells
+        bool formulasRemoved = false;
         var clearedBySheet = new Dictionary<string, List<CellRangeRegion>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (MarkupNode sheet in RedactionSupport.Descendants(workbook.Root).Where(static e => RedactionSupport.Is(e, NsKind.Sml, "sheet")))
@@ -62,7 +64,7 @@ internal static class SpreadsheetRegions
             }
 
             clearedBySheet[name!] = mine;
-            Sheet(package, part, mine, cleared, report, limits);
+            formulasRemoved |= Sheet(package, part, mine, cleared, report, limits);
         }
 
         foreach (CellRangeRegion r in ranges)
@@ -78,22 +80,29 @@ internal static class SpreadsheetRegions
             BlankSharedStrings(package, workbookPart, cleared, report, limits);
         }
 
+        if (formulasRemoved)
+        {
+            DropCalcChain(package, workbookPart);
+        }
+
         Charts(package, clearedBySheet, report, limits);
         PivotNotice(package, clearedBySheet, report, limits);
         _ = RedactionSupport.RemoveNewlyUnreachable(package, before, report);
     }
 
-    private static void Sheet(OpcPackage package, string part, List<CellRangeRegion> ranges, HashSet<int> cleared, RedactionReport report, OfficeLimits limits)
+    private static bool Sheet(OpcPackage package, string part, List<CellRangeRegion> ranges, HashSet<int> cleared, RedactionReport report, OfficeLimits limits)
     {
         MarkupDocument? doc = RedactionSupport.Load(package, part, limits);
         if (doc is null || doc.Root.IsNull)
         {
             report.Gap("redaction.region-failed", part, "The sheet part could not be read.");
-            return;
+            return false;
         }
 
         bool In(int row, int col) => ranges.Any(r => r.Contains(row, col));
         int count = 0;
+        bool formulaRemoved = false;
+        DetachSharedFormulas(doc, ranges, limits);
         foreach (MarkupNode c in RedactionSupport.Descendants(doc.Root).Where(static e => RedactionSupport.Is(e, NsKind.Sml, "c")).ToList())
         {
             if (c.GetAttribute("r") is not { } address || !CellRangeRegion.TryParseCell(address, out int row, out int col) || !In(row, col))
@@ -114,9 +123,10 @@ internal static class SpreadsheetRegions
 
             foreach (MarkupNode f in RedactionSupport.ChildrenNamed(c, "f"))
             {
-                if (f.GetAttribute("ref") is { } extent && CellRangeRegion.TryParse(extent, out int r1, out int c1, out int r2, out int c2) && !(In(r1, c1) && In(r2, c2)))
+                formulaRemoved = true;
+                if (f.GetAttribute("t") != "shared" && f.GetAttribute("ref") is { } extent && CellRangeRegion.TryParse(extent, out int r1, out int c1, out int r2, out int c2) && !(In(r1, c1) && In(r2, c2)))
                 {
-                    report.Gap("redaction.shared-formula-extent", part + "!" + address, "An emptied cell is the master of a shared or array formula that extends outside the region; the dependents may need repair.");
+                    report.Gap("redaction.shared-formula-extent", part + "!" + address, "An emptied cell holds an array formula or data table that extends outside the region; the cells outside keep their last values.");
                 }
             }
 
@@ -177,6 +187,70 @@ internal static class SpreadsheetRegions
         if (after is not null)
         {
             RedactionSupport.DropUnusedRelationships(package, part, after, package.GetRelationships(part).Where(static r => r.TargetMode == RelationshipTargetMode.External).Select(static r => r.Id));
+        }
+
+        return formulaRemoved;
+    }
+
+    // ECMA-376 Part 1 §18.3.1.40: only the master of a shared formula carries its text. Before a master inside the region is emptied,
+    // the cells of its group outside the region get their own formulas.
+    private static void DetachSharedFormulas(MarkupDocument doc, List<CellRangeRegion> ranges, OfficeLimits limits)
+    {
+        var masters = new Dictionary<string, (int Row, int Column, string Text)>(StringComparer.Ordinal);
+        var dependents = new List<(MarkupNode F, int Row, int Column, string Index)>();
+        foreach (MarkupNode c in RedactionSupport.Descendants(doc.Root).Where(static e => RedactionSupport.Is(e, NsKind.Sml, "c")))
+        {
+            if (c.GetAttribute("r") is not { } address || !CellRangeRegion.TryParseCell(address, out int row, out int col))
+            {
+                continue;
+            }
+
+            foreach (MarkupNode f in RedactionSupport.ChildrenNamed(c, "f"))
+            {
+                if (f.GetAttribute("t") != "shared" || f.GetAttribute("si") is not { } index)
+                {
+                    continue;
+                }
+
+                if (f.InnerText is { Length: > 0 } text)
+                {
+                    masters[index] = (row, col, text);
+                }
+                else
+                {
+                    dependents.Add((f, row, col, index));
+                }
+            }
+        }
+
+        bool In(int row, int col) => ranges.Any(r => r.Contains(row, col));
+        foreach ((MarkupNode f, int row, int col, string index) in dependents)
+        {
+            if (In(row, col) || !masters.TryGetValue(index, out var m) || !In(m.Row, m.Column))
+            {
+                continue;
+            }
+
+            // A formula that cannot be parsed cannot be moved; the cell then keeps its last value only.
+            string? text = CellStore.TranslateFormula(m.Text, row - m.Row, col - m.Column, limits);
+            if (text is null)
+            {
+                f.Remove();
+                continue;
+            }
+
+            f.RemoveAttribute("t");
+            f.RemoveAttribute("si");
+            f.SetText(text);
+        }
+    }
+
+    private static void DropCalcChain(OpcPackage package, string workbookPart)
+    {
+        var rels = package.GetRelationships(workbookPart).ToList();
+        if (rels.RemoveAll(static r => r.Type.EndsWith("/calcChain", StringComparison.Ordinal)) > 0)
+        {
+            package.SetRelationships(workbookPart, rels);
         }
     }
 
