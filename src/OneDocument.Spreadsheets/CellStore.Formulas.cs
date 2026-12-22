@@ -11,7 +11,7 @@ public sealed partial class CellStore
     // Built on the first edit that needs them, then kept up to date by SetFormula. Entries may be stale (the cell was changed or
     // removed since), so every use reads the cell's current formula.
     private Dictionary<int, (HashSet<long> Cells, HashSet<long> Masters)>? _sharedCells;
-    private HashSet<long>? _blockAnchors;
+    private Dictionary<long, CellRange>? _blockAnchors;
 
     /// <summary>The sheet the store belongs to; gives the limits and the sheet name for errors.</summary>
     internal Worksheet? Owner { get; set; }
@@ -90,9 +90,10 @@ public sealed partial class CellStore
                 group.Masters.Add(ExtraKey(row, column));
             }
         }
-        else if (f.Kind is CellFormulaKind.Array or CellFormulaKind.DataTable && f.Reference is { } rf && rf.Contains(':', StringComparison.Ordinal))
+        else if (f.Kind is CellFormulaKind.Array or CellFormulaKind.DataTable && f.Reference is { } rf && CellRange.TryParse(rf, out CellRange range)
+            && (range.RowCount > 1 || range.ColumnCount > 1))
         {
-            _blockAnchors!.Add(ExtraKey(row, column));
+            _blockAnchors![ExtraKey(row, column)] = range;
         }
     }
 
@@ -266,10 +267,12 @@ public sealed partial class CellStore
         }
 
         var spills = new List<(int Row, int Column, CellFormula Formula, CellRange Range)>();
-        foreach (long key in _blockAnchors)
+        foreach ((long key, CellRange indexed) in _blockAnchors)
         {
             (int r, int c) = Position(key);
-            if ((r == row && c == column) || GetFormula(r, c) is not { Kind: CellFormulaKind.Array or CellFormulaKind.DataTable } f
+            // The index may be stale, so a hit is checked against the cell's formula as it is now.
+            if ((r == row && c == column) || !indexed.Contains(new CellAddress(row, column))
+                || GetFormula(r, c) is not { Kind: CellFormulaKind.Array or CellFormulaKind.DataTable } f
                 || f.Reference is null || !CellRange.TryParse(f.Reference, out CellRange range) || !range.Contains(new CellAddress(row, column)))
             {
                 continue;
