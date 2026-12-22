@@ -28,6 +28,7 @@ internal static class MarkdownPresentation
             if (slide.IsHidden)
             {
                 hiddenSlides++;
+                continue;
             }
 
             string? title = slide.Title;
@@ -119,7 +120,7 @@ internal static class MarkdownPresentation
 
             if (hiddenSlides > 0)
             {
-                loss.Report("loss.hidden-slides", "hidden slides", hiddenSlides, "Hidden slides are written like the others.");
+                loss.Report("loss.hidden-slides", "hidden slides", hiddenSlides, "Hidden slides are not written.");
             }
 
             loss.Report("loss.layout", "layout, formatting, animations and transitions", 1, "Markdown holds the text and its structure only.");

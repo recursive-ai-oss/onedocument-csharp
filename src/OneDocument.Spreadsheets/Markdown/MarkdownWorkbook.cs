@@ -37,6 +37,7 @@ internal static class MarkdownWorkbook
             if (sheet.State != SheetState.Visible)
             {
                 hidden++;
+                continue;
             }
 
             if (sheets++ > 0)
@@ -68,7 +69,7 @@ internal static class MarkdownWorkbook
 
             if (hidden > 0)
             {
-                loss.Report("loss.hidden-sheets", "hidden sheets", hidden, "Hidden sheets are written like the others.");
+                loss.Report("loss.hidden-sheets", "hidden sheets", hidden, "Hidden sheets are not written.");
             }
 
             if (skippedKinds > 0)
