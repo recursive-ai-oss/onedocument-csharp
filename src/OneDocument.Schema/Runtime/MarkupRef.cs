@@ -215,10 +215,15 @@ public readonly struct MarkupRef : IEquatable<MarkupRef>
         var before = default(MarkupNode);
         if (rank >= 0)
         {
+            var highest = -1;
             for (var c = Node.FirstChild; !c.IsNull; c = c.NextSibling)
             {
                 if (c.Kind != MarkupNodeKind.Element) continue;
                 TParent.ChildKind(SchemaNamespaces.Resolve(c.NamespaceUri), c.LocalName, out var r);
+                if (r < 0) r = ViewFactory.ForeignRank(TParent.Kind, c.NamespaceUri, c.LocalName);
+                // Behind a higher-ranked sibling, an element the model names twice (table range markup) stands in its later place.
+                if (r >= 0 && r < highest) r = Math.Max(r, ViewFactory.LaterRank(TParent.Kind, c.NamespaceUri, c.LocalName));
+                highest = Math.Max(highest, r);
                 if (r > rank) { before = c; break; }
             }
         }

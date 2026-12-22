@@ -9808,7 +9808,7 @@ public readonly struct Textbox : global::RecursiveAI.OneDocument.Schema.IElement
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local);
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 1;
+            rank = 0;
             return any;
         }
 

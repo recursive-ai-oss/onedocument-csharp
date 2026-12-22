@@ -4740,27 +4740,27 @@ public readonly struct DataLabel : global::RecursiveAI.OneDocument.Schema.IEleme
     {
         if (ns == global::RecursiveAI.OneDocument.Schema.SchemaNamespace.Chart)
         {
-            if (local.SequenceEqual("dLblPos"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartDLblPos; }
+            if (local.SequenceEqual("dLblPos"u8)) { rank = 6; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartDLblPos; }
             if (local.SequenceEqual("delete"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("extLst"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExtensionList; }
+            if (local.SequenceEqual("extLst"u8)) { rank = 14; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExtensionList; }
             if (local.SequenceEqual("idx"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartUnsignedInt; }
             if (local.SequenceEqual("layout"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartLayout; }
-            if (local.SequenceEqual("numFmt"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartNumberFormat; }
-            if (local.SequenceEqual("separator"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.Simple; }
-            if (local.SequenceEqual("showBubbleSize"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showCatName"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showLegendKey"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showPercent"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showSerName"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showVal"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("spPr"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingShapeProperties; }
-            if (local.SequenceEqual("tx"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartChartText; }
-            if (local.SequenceEqual("txPr"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingTextBody; }
+            if (local.SequenceEqual("numFmt"u8)) { rank = 3; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartNumberFormat; }
+            if (local.SequenceEqual("separator"u8)) { rank = 13; return global::RecursiveAI.OneDocument.Schema.ViewKind.Simple; }
+            if (local.SequenceEqual("showBubbleSize"u8)) { rank = 12; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showCatName"u8)) { rank = 9; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showLegendKey"u8)) { rank = 7; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showPercent"u8)) { rank = 11; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showSerName"u8)) { rank = 10; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showVal"u8)) { rank = 8; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("spPr"u8)) { rank = 4; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingShapeProperties; }
+            if (local.SequenceEqual("tx"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartChartText; }
+            if (local.SequenceEqual("txPr"u8)) { rank = 5; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingTextBody; }
         }
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 3;
+            rank = 15;
             return any;
         }
 
@@ -4988,26 +4988,26 @@ public readonly struct DataLabels : global::RecursiveAI.OneDocument.Schema.IElem
         if (ns == global::RecursiveAI.OneDocument.Schema.SchemaNamespace.Chart)
         {
             if (local.SequenceEqual("dLbl"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartDataLabel; }
-            if (local.SequenceEqual("dLblPos"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartDLblPos; }
+            if (local.SequenceEqual("dLblPos"u8)) { rank = 4; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartDLblPos; }
             if (local.SequenceEqual("delete"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("extLst"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExtensionList; }
-            if (local.SequenceEqual("leaderLines"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartChartLines; }
+            if (local.SequenceEqual("extLst"u8)) { rank = 14; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartExtensionList; }
+            if (local.SequenceEqual("leaderLines"u8)) { rank = 13; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartChartLines; }
             if (local.SequenceEqual("numFmt"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartNumberFormat; }
-            if (local.SequenceEqual("separator"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.Simple; }
-            if (local.SequenceEqual("showBubbleSize"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showCatName"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showLeaderLines"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showLegendKey"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showPercent"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showSerName"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("showVal"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
-            if (local.SequenceEqual("spPr"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingShapeProperties; }
-            if (local.SequenceEqual("txPr"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingTextBody; }
+            if (local.SequenceEqual("separator"u8)) { rank = 11; return global::RecursiveAI.OneDocument.Schema.ViewKind.Simple; }
+            if (local.SequenceEqual("showBubbleSize"u8)) { rank = 10; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showCatName"u8)) { rank = 7; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showLeaderLines"u8)) { rank = 12; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showLegendKey"u8)) { rank = 5; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showPercent"u8)) { rank = 9; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showSerName"u8)) { rank = 8; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("showVal"u8)) { rank = 6; return global::RecursiveAI.OneDocument.Schema.ViewKind.ChartBoolean; }
+            if (local.SequenceEqual("spPr"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingShapeProperties; }
+            if (local.SequenceEqual("txPr"u8)) { rank = 3; return global::RecursiveAI.OneDocument.Schema.ViewKind.DrawingTextBody; }
         }
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 3;
+            rank = 15;
             return any;
         }
 

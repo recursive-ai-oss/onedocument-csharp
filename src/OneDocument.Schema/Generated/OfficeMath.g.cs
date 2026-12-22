@@ -6275,17 +6275,17 @@ public readonly struct RPR : global::RecursiveAI.OneDocument.Schema.IElementView
     {
         if (ns == global::RecursiveAI.OneDocument.Schema.SchemaNamespace.OfficeMath)
         {
-            if (local.SequenceEqual("aln"u8)) { rank = 3; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathOnOff; }
-            if (local.SequenceEqual("brk"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathManualBreak; }
+            if (local.SequenceEqual("aln"u8)) { rank = 4; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathOnOff; }
+            if (local.SequenceEqual("brk"u8)) { rank = 3; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathManualBreak; }
             if (local.SequenceEqual("lit"u8)) { rank = 0; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathOnOff; }
             if (local.SequenceEqual("nor"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathOnOff; }
             if (local.SequenceEqual("scr"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathScript; }
-            if (local.SequenceEqual("sty"u8)) { rank = 1; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathStyle; }
+            if (local.SequenceEqual("sty"u8)) { rank = 2; return global::RecursiveAI.OneDocument.Schema.ViewKind.OfficeMathStyle; }
         }
         var any = global::RecursiveAI.OneDocument.Schema.ViewFactory.IsExtensionNamespace(ns) ? global::RecursiveAI.OneDocument.Schema.ViewFactory.RootKind(ns, local) : global::RecursiveAI.OneDocument.Schema.ViewKind.None;
         if (any != global::RecursiveAI.OneDocument.Schema.ViewKind.None)
         {
-            rank = 4;
+            rank = 5;
             return any;
         }
 

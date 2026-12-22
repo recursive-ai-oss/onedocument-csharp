@@ -7,4 +7,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="RecursiveAI.OneDocument.Schema.Tests" />
+  </ItemGroup>
+
 </Project>
