@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Giving a formula to a cell inside an array formula or data table saved a file Excel rejects. It now throws `OfficeUnsupportedException`; remove the formula on the first cell of the range first. A formula put inside a dynamic array's spill range now stops the spill.
 - Copying a sheet dropped the input cells of its data tables.
 - Spreadsheet templates that add rows or columns could leave a data table's range behind, or give the wrong formulas to shared formulas on other sheets that point into the expanded sheet.
+- Presentations: deleting a slide that another slide, a notes page, a layout or the outline view linked to left a relationship to the missing slide, so the saved file was damaged. The links are now removed with the slide and their text and shapes stay. This also applies to `ExtractSlides`, `SplitEvery` and slide templates, which delete slides.
 
 ## [1.0.1] - 2026-12-21
 
