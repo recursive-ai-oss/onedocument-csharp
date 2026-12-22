@@ -13,11 +13,18 @@ public sealed partial class Cell
     /// <param name="formula">The formula as a user types it (function names without the file-format prefixes), with or without a leading <c>=</c>.</param>
     /// <exception cref="FormulaParseException">The formula text cannot be read.</exception>
     /// <exception cref="NotSupportedException">The workbook already has a metadata part that holds no dynamic-array entry.</exception>
+    /// <exception cref="OfficeUnsupportedException">The cell is inside an array formula or data table.</exception>
     public void SetDynamicArrayFormula(string formula)
     {
         ArgumentNullException.ThrowIfNull(formula);
         FormulaNode tree = FormulaParser.Parse(formula, new FormulaParserOptions { FileForm = false, LeadingEquals = true, Limits = _sheet.Workbook.Limits });
         string text = FormulaPrinter.Print(tree);
+        // Refuses a cell inside another array before anything in the workbook changes.
+        if (_sheet.Store.GetFormula(_row, _column) is null)
+        {
+            _sheet.Store.LeaveBlocks(_row, _column);
+        }
+
         int cm = _sheet.Workbook.EnsureDynamicArrayMetadata();
         CellStore store = _sheet.Store;
         // Keep the old spill range so the cells the earlier formula filled are cleared by the next calculation.

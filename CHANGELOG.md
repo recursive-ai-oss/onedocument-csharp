@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-22
+
+### Fixed
+
+- Spreadsheets: removing or replacing the formula on the first cell of a shared formula (Excel's way of storing a filled-down formula) lost the formulas of the other cells and saved a damaged file. This happened with `Cell.Formula` and `Cell.FormulaDetail`, `Cell.Clear`, `SheetRange.Clear` and `SheetRange.Merge`, table header writes, pivot refresh and region redaction. The other cells now keep their formulas.
+- Copying a formula record (`FormulaDetail`) from one cell to another could give a sheet two owners of one shared formula, or a cell pointing to none. The copy is now stored as an ordinary formula, and a shared record with no first cell on the sheet is refused (set the first cell before the others).
+- Giving a formula to a cell inside an array formula or data table saved a file Excel rejects. It now throws `OfficeUnsupportedException`; remove the formula on the first cell of the range first. A formula put inside a dynamic array's spill range now stops the spill.
+- Copying a sheet dropped the input cells of its data tables.
+- Spreadsheet templates that add rows or columns could leave a data table's range behind, or give the wrong formulas to shared formulas on other sheets that point into the expanded sheet.
+
 ## [1.0.1] - 2026-12-21
 
 ### Fixed

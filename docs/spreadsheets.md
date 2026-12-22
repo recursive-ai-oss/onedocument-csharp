@@ -66,6 +66,16 @@ Text goes through ST_Xstring: `_x000D_` style escapes are decoded on read and wr
 
 Row properties are in the store (`Worksheet.GetRow(n)`: height, hidden, outline level, collapsed, style); column runs (`Worksheet.Columns`, `SetColumns`), merged ranges (`MergedCells`, `Merge`, `Unmerge`), the declared dimension and frozen panes are read from the markup around `sheetData`. Writing the column and merge lists replaces those elements at their schema position; the `dimension` of an edited sheet is set to the used range when the part had one.
 
+### Formulas that reach over several cells
+
+Shared formulas, array formulas and data tables tie cells together (ECMA-376 Part 1 §18.3.1.40). An edit of one cell leaves every other cell computing what it did, and never saves a structure Excel rejects:
+
+- **Shared formulas.** Replacing or removing the master's formula gives every other cell of the group its own ordinary formula first; cached values stay. Editing another member leaves the group as it is. A shared record copied to a cell outside its group is stored as an ordinary formula (a member's record is translated to where it lands; a master's text is copied as it is). Setting a value never removes a formula. A master whose text cannot be parsed cannot be removed while other cells depend on it (`OfficeUnsupportedException`).
+- **Array formulas and data tables.** Giving a formula to a cell inside the range, other than the first, throws `OfficeUnsupportedException`, as Excel refuses to change part of an array. Values written there are only cached results: the formula stays and calculation overwrites them. Clearing or replacing the formula on the first cell removes the array or table; the other cells keep their values.
+- **Dynamic arrays.** A formula put inside the spill range empties the spilled cells and leaves the dynamic formula on its own cell, which then reports `#SPILL!` when calculated.
+
+A save after any formula was replaced or removed drops the calculation chain, which Excel rebuilds.
+
 ## Sheets
 
 `Workbook.Sheets` lists the sheets in order (`Name`, `State`, `Kind`, `SheetId`). `Add`, `Insert`, `Remove`, `Move` and `Worksheet.Rename` edit the sheet list. They keep each existing `sheet` element exactly as written, remap `localSheetId` of defined names and the active tab, remove names scoped to a removed sheet (and an emptied `definedNames`), and remove a deleted sheet's part and the parts only it uses (drawings, tables, comments). **Renaming does not rewrite formulas, defined names or chart references that mention the old name; that belongs to the formula layer.** A workbook keeps at least one visible sheet. `Workbook.Create()` writes the same bytes on every run.

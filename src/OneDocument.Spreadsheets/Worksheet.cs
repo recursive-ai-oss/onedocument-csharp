@@ -199,7 +199,7 @@ public sealed partial class Worksheet
             throw new NotSupportedException("The sheet '" + Name + "' is not a worksheet; its part is kept as stored.");
         }
 
-        var store = new CellStore();
+        var store = new CellStore { Owner = this };
         var frame = new SheetFrame();
         IPackagePart? part = PartName is null ? null : _workbook.FindPartForSheet(PartName);
         if (part is null)
@@ -228,7 +228,7 @@ public sealed partial class Worksheet
 
     internal void InitialiseEmpty()
     {
-        _store = new CellStore();
+        _store = new CellStore { Owner = this };
         _frame = NewEmptyFrame();
         _forceRewrite = true;
     }

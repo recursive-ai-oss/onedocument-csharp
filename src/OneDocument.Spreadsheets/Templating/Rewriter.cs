@@ -35,7 +35,8 @@ internal sealed class Rewriter(Dictionary<string, SheetPlan> plans, Workbook wor
             }
 
             CellStore store = ws.Store;
-            var edits = new List<(int Row, int Col, CellFormula F)>();
+            var anchors = new Dictionary<int, (CellFormula F, int Row, int Col)>();
+            var formulas = new List<(int Row, int Col, CellFormula F)>();
             foreach (RowData r in store.Rows)
             {
                 if (r.Formulas is null)
@@ -45,20 +46,71 @@ internal sealed class Rewriter(Dictionary<string, SheetPlan> plans, Workbook wor
 
                 for (int i = 0; i < r.Count; i++)
                 {
-                    if (r.Formulas[i] != 0 && store.FormulaAt(r.Formulas[i]) is { Text.Length: > 0 } f)
+                    if (r.Formulas[i] != 0)
                     {
-                        string t = RewriteText(f.Text, ws.Name, null, null);
-                        if (t != f.Text)
+                        CellFormula f = store.FormulaAt(r.Formulas[i]);
+                        formulas.Add((r.Row, r.Cols[i] + 1, f));
+                        if (f is { Kind: CellFormulaKind.Shared, Text.Length: > 0 })
                         {
-                            edits.Add((r.Row, r.Cols[i] + 1, f with { Text = t }));
+                            anchors[f.SharedIndex] = (f, r.Row, r.Cols[i] + 1);
                         }
                     }
                 }
             }
 
-            foreach ((int row, int col, CellFormula f) in edits)
+            // The cells of a shared group may need different rewrites (their references move apart), so a group with any change
+            // is written out as ordinary formulas.
+            var rewritten = new List<(int Row, int Col, CellFormula F, bool Changed)>();
+            var changedGroups = new HashSet<int>();
+            foreach ((int row, int col, CellFormula f) in formulas)
             {
-                ws[row, col].FormulaDetail = f;
+                CellFormula own = f;
+                if (f.Kind == CellFormulaKind.Shared)
+                {
+                    // A member whose master is missing or cannot be read is left as it is.
+                    string? text = f.Text;
+                    if (text.Length == 0)
+                    {
+                        text = anchors.TryGetValue(f.SharedIndex, out var a) ? CellStore.TranslateFormula(a.F.Text, row - a.Row, col - a.Col, workbook.Limits) : null;
+                    }
+
+                    own = new CellFormula(text ?? string.Empty, CellFormulaKind.Normal, null, -1, f.RawAttributes);
+                }
+
+                if (own.Text.Length == 0)
+                {
+                    continue;
+                }
+
+                string t = RewriteText(own.Text, ws.Name, null, null);
+                bool changed = t != own.Text;
+                if (f.Kind == CellFormulaKind.Shared)
+                {
+                    if (changed)
+                    {
+                        changedGroups.Add(f.SharedIndex);
+                    }
+                }
+                else if (!changed)
+                {
+                    continue;
+                }
+
+                rewritten.Add((row, col, own with { Text = t }, changed));
+            }
+
+            // Last cell first, so that a group's members are written before its master.
+            for (int i = rewritten.Count - 1; i >= 0; i--)
+            {
+                (int row, int col, CellFormula f, bool changed) = rewritten[i];
+                if (changed)
+                {
+                    ws[row, col].FormulaDetail = f;
+                }
+                else if (store.GetFormula(row, col) is { Kind: CellFormulaKind.Shared } shared && changedGroups.Contains(shared.SharedIndex))
+                {
+                    store.SetFormula(row, col, f);
+                }
             }
         }
     }
