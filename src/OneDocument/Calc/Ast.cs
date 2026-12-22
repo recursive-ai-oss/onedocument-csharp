@@ -373,6 +373,11 @@ public sealed class AreaReferenceNode : FormulaNode
     /// <summary>The text as written without the prefix, or null.</summary>
     public string? Raw { get; }
 
+    // ":", or a trim reference operator: ".:", ":." or ".:.".
+    internal string Colon { get; set; } = ":";
+
+    internal bool IsTrimmed => Colon.Length > 1;
+
     internal CalcValue Cached { get; set; }
 }
 

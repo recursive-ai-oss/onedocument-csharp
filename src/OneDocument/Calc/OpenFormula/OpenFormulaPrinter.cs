@@ -205,6 +205,11 @@ public static class OpenFormulaPrinter
             return;
         }
 
+        if (a.IsTrimmed)
+        {
+            problems?.Add(new OpenFormulaProblem("openformula.trim-reference", a.Colon, false));
+        }
+
         sb.Append('[');
         if (a.Prefix?.Sheet is { } sheet)
         {

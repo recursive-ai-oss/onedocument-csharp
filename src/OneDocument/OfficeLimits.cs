@@ -118,7 +118,7 @@ public sealed class OfficeLimits
     /// <summary>Gets the longest formula text the parser accepts, in characters. Default 8,192.</summary>
     public int MaxFormulaLength { get; init; } = DefaultMaxFormulaLength;
 
-    /// <summary>Gets the deepest formula nesting (calls, parentheses, array constants) the parser and evaluator accept. Default 64.</summary>
+    /// <summary>Gets the deepest nesting of function calls in a formula. Default 64. Parentheses and prefix operators have the same bound, counted apart from the calls.</summary>
     public int MaxFormulaDepth { get; init; } = DefaultMaxFormulaDepth;
 
     /// <summary>Gets the deepest recursion any other tree walk, group tree or evaluator may reach. Default 256.</summary>

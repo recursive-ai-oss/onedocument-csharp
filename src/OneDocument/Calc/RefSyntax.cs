@@ -11,6 +11,24 @@ internal static class RefSyntax
     // ECMA-376 Part 1 §18.17.2 (name syntax) and Excel's behaviour: names may contain letters, digits, '_', '.', '\\' and '?'.
     public static bool IsIdentChar(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '.' || c == '\\' || c == '?' || c > 127;
 
+    // True when a reference scanned up to here runs on into more of a name. A dot that starts a trim reference operator
+    // (A1.:B2) does not.
+    private static bool RunsOn(string s, int p) => p < s.Length && IsIdentChar(s[p]) && !(s[p] == '.' && p + 1 < s.Length && s[p + 1] == ':');
+
+    /// <summary>The range operator at <paramref name="p"/>: <c>:</c>, or a trim reference operator <c>.:</c>, <c>:.</c> or <c>.:.</c>; null when there is none.</summary>
+    public static string? ColonAt(string s, int p)
+    {
+        bool lead = p < s.Length && s[p] == '.';
+        int c = lead ? p + 1 : p;
+        if (c >= s.Length || s[c] != ':')
+        {
+            return null;
+        }
+
+        bool trail = c + 1 < s.Length && s[c + 1] == '.';
+        return lead ? (trail ? ".:." : ".:") : trail ? ":." : ":";
+    }
+
     public static string ColumnName(int column)
     {
         Span<char> buf = stackalloc char[3]; // Columns top out at XFD (16,384): three letters.
@@ -84,7 +102,7 @@ internal static class RefSyntax
         }
 
         int colNum = ColumnNumber(s.AsSpan(ls, letters));
-        if (colNum == 0 || (p < s.Length && (IsIdentChar(s[p]) || s[p] == '(' || s[p] == '!')))
+        if (colNum == 0 || RunsOn(s, p) || (p < s.Length && (s[p] == '(' || s[p] == '!')))
         {
             return false;
         }
@@ -115,7 +133,7 @@ internal static class RefSyntax
         }
 
         int colNum = p - ls is >= 1 and <= 3 ? ColumnNumber(s.AsSpan(ls, p - ls)) : 0;
-        if (colNum == 0 || (p < s.Length && (IsIdentChar(s[p]) || s[p] == '(' || s[p] == '!' || s[p] == '$')))
+        if (colNum == 0 || RunsOn(s, p) || (p < s.Length && (s[p] == '(' || s[p] == '!' || s[p] == '$')))
         {
             return false;
         }
@@ -146,7 +164,7 @@ internal static class RefSyntax
             p++;
         }
 
-        if (p == ds || n is < 1 or > CellArea.MaxRow || (p < s.Length && (IsIdentChar(s[p]) || s[p] == '(' || s[p] == '$' || s[p] == '.')))
+        if (p == ds || n is < 1 or > CellArea.MaxRow || RunsOn(s, p) || (p < s.Length && (s[p] == '(' || s[p] == '$')))
         {
             return false;
         }
@@ -208,7 +226,7 @@ internal static class RefSyntax
             return false;
         }
 
-        if (p < s.Length && (IsIdentChar(s[p]) || s[p] == '(' || s[p] == '!'))
+        if (RunsOn(s, p) || (p < s.Length && (s[p] == '(' || s[p] == '!')))
         {
             return false;
         }
@@ -272,6 +290,22 @@ internal static class RefSyntax
         return true;
     }
 
+    private static string Unescape(string name)
+    {
+        var sb = new System.Text.StringBuilder(name.Length);
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (name[i] == '\'' && i + 1 < name.Length)
+            {
+                i++;
+            }
+
+            sb.Append(name[i]);
+        }
+
+        return sb.ToString();
+    }
+
     /// <summary>Splits a table specifier into its items: <c>[[#This Row],[Col]]</c> gives <c>#This Row</c>, <c>Col</c>; <c>[@Col]</c> and <c>[@[Col]]</c> give <c>#This Row</c>, <c>Col</c>.</summary>
     public static List<string> SplitStructuredItems(string spec)
     {
@@ -310,7 +344,7 @@ internal static class RefSyntax
 
                     if (content.Length > 0)
                     {
-                        items.Add(content.Replace("'", string.Empty, StringComparison.Ordinal));
+                        items.Add(Unescape(content));
                     }
                 }
                 else if (content.Length > 0 && content[0] == '@')
