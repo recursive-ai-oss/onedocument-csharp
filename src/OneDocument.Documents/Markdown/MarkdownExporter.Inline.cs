@@ -885,11 +885,14 @@ internal sealed partial class MarkdownExporter
         return string.Join('\n', lines);
     }
 
-    // Where one stretch of inline content holds a code span, a reader with dollar math on would pair a "$" of the text with one inside the code and
-    // read what follows as Markdown. Each "$" outside code, autolinks and link destinations is then escaped, which reads the same without math.
+    // A reader with dollar math on pairs one "$" of a stretch of inline content with a later one and reads what follows the second as Markdown. That
+    // matters where the second can sit inside a code span, a link destination or an autolink; where it sits in a link's label and the first does not
+    // (the pair takes the "[" with it, and the destination is read as text); or where the first sits in a picture's alternative text (the pair would
+    // give the picture the address of a later link). Each "$" outside code, autolinks and link destinations is then escaped, which
+    // reads the same without math.
     private static string GuardDollars(string markdown)
     {
-        if (!markdown.Contains('$', StringComparison.Ordinal) || !HoldsCodeSpan(markdown))
+        if (!markdown.Contains('$', StringComparison.Ordinal) || !(HoldsCodeSpan(markdown) || DollarsCouldPair(markdown)))
         {
             return markdown;
         }
@@ -915,8 +918,7 @@ internal sealed partial class MarkdownExporter
             }
             else if (c == ']' && i + 1 < markdown.Length && markdown[i + 1] == '(')
             {
-                int from = i + 2 < markdown.Length && markdown[i + 2] == '<' ? Closing(markdown, i + 3, '>') + 1 : i + 2;
-                end = Closing(markdown, from, ')');
+                end = DestinationEnd(markdown, i);
             }
             else if (c == '$')
             {
@@ -928,6 +930,78 @@ internal sealed partial class MarkdownExporter
         }
 
         return sb.ToString();
+    }
+
+    // A "$" followed by one in a destination or autolink, one outside brackets followed by one inside them, or one in alternative text followed by
+    // any other.
+    private static bool DollarsCouldPair(string markdown)
+    {
+        bool inText = false;
+        bool inAlternative = false;
+        bool picture = false;
+        bool outside = false;
+        int brackets = 0;
+        for (int i = 0; i < markdown.Length; i++)
+        {
+            char c = markdown[i];
+            int end = i;
+            if (c == '\\')
+            {
+                i++;
+                continue;
+            }
+
+            if (c == '!' && i + 1 < markdown.Length && markdown[i + 1] == '[')
+            {
+                picture = true;
+            }
+            else if (c == '[')
+            {
+                brackets++;
+            }
+            else if (c == '<')
+            {
+                int close = markdown.IndexOf('>', i + 1);
+                end = close < 0 ? markdown.Length - 1 : close;
+            }
+            else if (c == ']' && i + 1 < markdown.Length && markdown[i + 1] == '(')
+            {
+                picture = false;
+                brackets--;
+                end = DestinationEnd(markdown, i);
+            }
+            else if (c == ']')
+            {
+                brackets--;
+            }
+            else if (c == '$')
+            {
+                if (inAlternative || (outside && brackets > 0))
+                {
+                    return true;
+                }
+
+                inAlternative |= picture;
+                inText |= !picture;
+                outside |= brackets <= 0;
+            }
+
+            if (end > i && (inText || inAlternative) && markdown.AsSpan(i, end - i + 1).Contains('$'))
+            {
+                return true;
+            }
+
+            i = end;
+        }
+
+        return false;
+    }
+
+    // The ")" that closes the destination after the "](" at "at".
+    private static int DestinationEnd(string markdown, int at)
+    {
+        int from = at + 2 < markdown.Length && markdown[at + 2] == '<' ? Closing(markdown, at + 3, '>') + 1 : at + 2;
+        return Closing(markdown, from, ')');
     }
 
     private static bool HoldsCodeSpan(string markdown)

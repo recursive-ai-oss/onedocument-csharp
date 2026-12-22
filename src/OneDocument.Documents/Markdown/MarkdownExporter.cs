@@ -147,7 +147,114 @@ internal sealed partial class MarkdownExporter
             }
         }
 
-        return sb.ToString();
+        return GuardBlockMath(sb.ToString());
+    }
+
+    // A reader with dollar math on takes a line that starts with "$$" and every line down to the next one that ends with "$$" (a label in
+    // parentheses may follow) as one formula. Where that line is inside a code block, the fence is swallowed and the rest of the code is read as
+    // Markdown, so such a start is escaped. Outside code blocks only the last line of a block can end that way, which leaves what follows whole.
+    private static string GuardBlockMath(string markdown)
+    {
+        if (!markdown.Contains("$$", StringComparison.Ordinal))
+        {
+            return markdown;
+        }
+
+        string[] lines = markdown.Split('\n');
+        var code = new bool[lines.Length];
+        string? fence = null;
+        int lastClosing = -1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            // The fences written here are backticks alone, indented at most; a line of text never is, because its backticks are escaped.
+            ReadOnlySpan<char> line = lines[i].AsSpan().TrimStart(' ');
+            if (fence is null)
+            {
+                if (line.Length >= 3 && !line.ContainsAnyExcept('`'))
+                {
+                    fence = line.ToString();
+                }
+            }
+            else if (line.SequenceEqual(fence))
+            {
+                fence = null;
+            }
+            else
+            {
+                code[i] = true;
+                ReadOnlySpan<char> end = line.TrimEnd();
+                if (end.EndsWith("$$") || (end.EndsWith(")") && end.Contains("$$", StringComparison.Ordinal)))
+                {
+                    lastClosing = i;
+                }
+            }
+        }
+
+        for (int i = 0; i < lastClosing; i++)
+        {
+            if (code[i])
+            {
+                continue;
+            }
+
+            int at = ContentStart(lines[i]);
+            ReadOnlySpan<char> content = lines[i].AsSpan(at).TrimEnd();
+
+            // A formula that opens and closes on its own line takes nothing else with it.
+            if (content.StartsWith("$$") && !(content.Length >= 4 && content.EndsWith("$$") && content[^3] != '\\'))
+            {
+                lines[i] = lines[i].Insert(at, "\\");
+            }
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    // Where the text of a line begins, after indentation, quote markers, list and task markers and a footnote label.
+    private static int ContentStart(string line)
+    {
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (line[i] is ' ' or '\t' or '>')
+            {
+                i++;
+                continue;
+            }
+
+            int end = i;
+            if (line[i] is '-' or '*' or '+')
+            {
+                end = i + 1;
+            }
+            else if (char.IsAsciiDigit(line[i]))
+            {
+                while (end < line.Length && char.IsAsciiDigit(line[end]))
+                {
+                    end++;
+                }
+
+                end = end < line.Length && line[end] is '.' or ')' ? end + 1 : i;
+            }
+            else if (line.AsSpan(i).StartsWith("[ ]") || line.AsSpan(i).StartsWith("[x]"))
+            {
+                end = i + 3;
+            }
+            else if (line.AsSpan(i).StartsWith("[^"))
+            {
+                int close = line.IndexOf("]:", i + 2, StringComparison.Ordinal);
+                end = close < 0 ? i : close + 2;
+            }
+
+            if (end == i || end >= line.Length || line[end] is not (' ' or '\t'))
+            {
+                break;
+            }
+
+            i = end;
+        }
+
+        return i;
     }
 
     // To a reader without footnotes "[^1]: text" defines a link when the text is a single word, with or without a title, so the first line of a
@@ -155,7 +262,8 @@ internal sealed partial class MarkdownExporter
     // read as Markdown.
     private static bool MayFollowLabel(string line)
     {
-        line = line.TrimStart(' ', '\t');
+        // Some readers trim every kind of space from a definition, a line separator or a no-break space too.
+        line = line.Trim();
         if (line.Length == 0 || line.StartsWith("```", StringComparison.Ordinal) || line.StartsWith("~~~", StringComparison.Ordinal))
         {
             return false;

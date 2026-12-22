@@ -9,8 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp`, relative addresses and network paths; `file` too, except in the HTML of a document, which refused it before). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
-- In Markdown output, a line break followed by a line such as `-|-` could make a table that broke a code span open, and a `$` before code could do the same in readers with dollar math. Text after a line break that starts with spaces and then `#`, `-`, a number or `=` is no longer read as a heading or a list.
-- A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text following a bare web address. Such text now stays text.
+- In Markdown output, a line break followed by a line such as `-|-` could make a table that broke a code span open, and so could, in readers with dollar math, a `$` or `$$` before code, or a `$` before a link or in the alternative text of a picture. Text after a line break that starts with spaces and then `#`, `-`, a number or `=` is no longer read as a heading or a list.
+- A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text or a link following a bare web address. Such text now stays text.
 - SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
 - Excel could not open, or showed `#NAME?` for, workbooks saved with trim references (`A1.:B2`, `A1:.B2`, `A1.:.B2`). XLSX output now stores them as Excel does, and recalculating a workbook Excel saved that way keeps its values.
 - Excel could not open workbooks with a formula inside another cell's array formula or data table. Entering an array or table over formulas now replaces them, a copied array formula gets its own range, and saving a formula placed inside one throws `OfficeUnsupportedException`.
@@ -26,6 +26,7 @@ Compared with 1.0.2, you may notice:
 - Front matter values that would read as a tag or a link, such as some author names, are quoted and escaped.
 - A bare `http://`, `https://`, `ftp://` or `www.` address that runs straight into an escape or code is written as `http\://` or `www\.`, so GitHub Flavored Markdown shows it as text instead of linking it.
 - A footnote that is only an unsafe address, or starts with a code block, is written on the lines below its label. `!` or `^` before a link is escaped.
+- A `$` in Markdown output is written as `\$` where a reader with dollar math could pair it across code, a link or a picture, and so is a `$$` that starts a line when a later code block has a line ending in `$$`.
 
 ### Known issues
 

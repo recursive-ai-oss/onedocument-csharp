@@ -25,7 +25,7 @@ public class MarkdownTextStaysTextTests
 
     private static string Link(string text) => "<w:hyperlink r:id=\"rId7\">" + Run(text) + "</w:hyperlink>";
 
-    private static string Markdown(string body, string? url = null, string? footnote = null)
+    private static string Markdown(string body, string? url = null, string? footnote = null, bool picture = false)
     {
         var p = OpcPackage.Create(OfficeLimits.Default);
         p.SetRelationships(null, [new Relationship("rId1", Rel + "officeDocument", "word/document.xml")]);
@@ -44,9 +44,75 @@ public class MarkdownTextStaysTextTests
             rels.Add(new Relationship("rId8", Rel + "footnotes", "footnotes.xml"));
         }
 
+        if (picture)
+        {
+            p.AddPart("/word/media/i.png", "image/png", new byte[] { 1 });
+            rels.Add(new Relationship("rId9", Rel + "image", "media/i.png"));
+        }
+
         p.SetRelationships("/word/document.xml", rels);
         using Document d = Document.FromPackage(p);
         return d.ToMarkdown().TrimEnd('\n');
+    }
+
+    private static string Picture(string alternative) =>
+        "<w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:docPr id=\"1\" name=\"p\" descr=\"" + Xml(alternative) +
+        "\"/><a:blip xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" r:embed=\"rId9\"/></wp:inline></w:drawing></w:r>";
+
+    // A paragraph in a code style, one line for each argument.
+    private static string Block(params string[] lines) =>
+        "<w:p><w:pPr><w:pStyle w:val=\"SourceCode\"/></w:pPr>" + string.Join("<w:r><w:br/></w:r>", lines.Select(Run)) + "</w:p>";
+
+    private const string Markup = "<img src=x onerror=alert(1)>";
+
+    [Theory]
+    [InlineData("$$", @"\$$", "$$")]
+    [InlineData("$$ x", @"\$$ x", "a $$")]
+    [InlineData("$$$", @"\$$$", "$$ (1)")]
+    [InlineData("$$ x $$ y", @"\$$ x $$ y", "$$")]
+    public void Two_dollars_that_start_a_line_do_not_take_a_later_fence_into_a_formula(string text, string written, string codeLine)
+    {
+        string block = "```\n" + codeLine + "\n" + Markup + "\n```";
+        Assert.Equal(written + "\n\n" + block, Markdown(P(Run(text)) + Block(codeLine, Markup)));
+        Assert.Equal("[^1]\n\n[^1]: " + written + "\n\n    " + block.Replace("\n", "\n    "), Markdown(P(Note), footnote: P(Run(text)) + Block(codeLine, Markup)));
+        Assert.Equal("[^1]\n\n" + block + "\n\n[^1]: n", Markdown(P(Note) + Block(codeLine, Markup), footnote: P(Run("n"))));
+    }
+
+    [Theory]
+    [InlineData("$$ E = mc^2 $$", "$$")]
+    [InlineData("$$", "echo $$PATH")]
+    [InlineData("costs $5 and $10", "$$")]
+    public void Dollars_that_can_take_nothing_apart_are_written_as_they_are(string text, string codeLine)
+    {
+        Assert.Equal(text + "\n\n```\n" + codeLine + "\n```", Markdown(P(Run(text)) + Block(codeLine)));
+        Assert.Equal("```\n$$\n```\n\n$$", Markdown(Block("$$") + P(Run("$$"))));
+        Assert.Equal("costs $5 and $10 [a](https://a.example/)", Markdown(P(Run("costs $5 and $10 "), Link("a")), "https://a.example/"));
+        Assert.Equal("![a $5](media/image1.png)", Markdown(P(Picture("a $5")), picture: true));
+    }
+
+    [Fact]
+    public void A_dollar_in_alternative_text_does_not_give_the_picture_the_address_of_a_later_link()
+    {
+        const string Url = "https://a.example/t";
+        Assert.Equal(@"![a \$](media/image1.png)[x \$](" + Url + ")", Markdown(P(Picture("a $"), Link("x $")), Url, picture: true));
+        Assert.Equal(@"![a \$](media/image1.png) and \$5", Markdown(P(Picture("a $"), Run(" and $5")), picture: true));
+    }
+
+    [Theory]
+    [InlineData("http://a.example/$[x](javascript:alert(1))", @"\$ <http://a.example/$[x](javascript:alert(1))>")]
+    [InlineData("http://a.example/ $[x](javascript:alert(1))", @"\$ [a](<http://a.example/ $[x](javascript:alert(1))>)")]
+    public void A_dollar_in_text_does_not_pair_with_one_in_an_address(string url, string expected)
+    {
+        string label = url.Contains(' ') ? "a" : url;
+        Assert.Equal(expected, Markdown(P(Run("$ "), Link(label)), url));
+    }
+
+    [Fact]
+    public void A_dollar_in_text_does_not_pair_with_one_in_a_link_label()
+    {
+        const string Url = "http://a.example/ [x](javascript:alert(1))";
+        Assert.Equal(@"\$ [\$](<" + Url + ">)", Markdown(P(Run("$ "), Link("$")), Url));
+        Assert.Equal(@"\$\$1 [\$](<" + Url + ">)" + "\n\n```\n$$\n```", Markdown(P(Run("$$1 "), Link("$")) + Block("$$"), Url));
     }
 
     private const string Note = "<w:r><w:footnoteReference w:id=\"1\"/></w:r>";
@@ -107,6 +173,13 @@ public class MarkdownTextStaysTextTests
         using Document back = Document.ParseMarkdown(md);
         Assert.Contains(note, back.ExtractText(), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("\u2028javascript:alert(1)")]
+    [InlineData("javascript:alert(1) \u2028")]
+    [InlineData("\u3000javascript:alert(1)\u00a0")]
+    public void A_footnote_with_other_spaces_around_an_unsafe_address_defines_no_link(string note) =>
+        Assert.StartsWith("A[^1]\n\n[^1]:\n\n    ", Markdown(P(Run("A"), Note), footnote: P(Run(note))), StringComparison.Ordinal);
 
     [Fact]
     public void A_footnote_reference_stays_one()
