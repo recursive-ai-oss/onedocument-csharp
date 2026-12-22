@@ -108,7 +108,7 @@ public sealed partial class Workbook
         }
 
         destination.Write(Encoding.UTF8.GetBytes(sb.ToString()));
-        ExportLoss = loss;
+        ExportLoss = WithPasswordLoss(loss);
     }
 
     private void WriteSheet(Worksheet sheet, StringBuilder sb, Csv.StyleFormats formats, FormatOptions formatOptions, ref long formulas, ref long styled, ref long cellCount, CancellationToken ct)

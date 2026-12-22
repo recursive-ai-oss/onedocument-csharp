@@ -13,8 +13,9 @@ public sealed partial class Document
     private IReadOnlyList<byte[]> _rtfPreserved = [];
 
     /// <summary>
-    /// Gets what the last write to RTF or HTML could not carry (drawing shapes, text boxes, charts, equations, headers and footers and the like), or
-    /// null when nothing has been written as either yet.
+    /// Gets what the last save or export could not carry (to RTF, HTML, Markdown or OpenDocument: drawing shapes, text boxes, charts, equations,
+    /// headers and footers and the like). Every save starts it afresh. A file that needed a password to open reports
+    /// <c>loss.password-protection</c> when it is written without one, in any format. Null when nothing has been written or the last save had nothing to report.
     /// </summary>
     public LossReport? ExportLoss { get; private set; }
 

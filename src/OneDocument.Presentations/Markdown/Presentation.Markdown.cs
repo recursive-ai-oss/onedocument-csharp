@@ -29,7 +29,7 @@ public sealed partial class Presentation
         CommitChanges();
         var loss = new LossReport();
         MarkdownPresentation.Write(this, destination, loss, cancellationToken);
-        ExportLoss = loss;
+        ExportLoss = WithPasswordLoss(loss);
     }
 
 }

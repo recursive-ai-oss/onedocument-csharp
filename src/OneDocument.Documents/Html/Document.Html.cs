@@ -144,6 +144,6 @@ public sealed partial class Document
         CommitChanges();
         var loss = new LossReport();
         HtmlExporter.Write(this, destination, options, loss, cancellationToken);
-        ExportLoss = loss;
+        ExportLoss = WithPasswordLoss(loss);
     }
 }

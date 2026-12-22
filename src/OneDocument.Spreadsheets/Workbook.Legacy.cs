@@ -66,6 +66,7 @@ public sealed partial class Workbook
     private void WriteXls(Stream destination, string? password, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
+        ExportLoss = null;
         // The binary writer replaces what stands inside an array or a data table with a reference to it.
         Commit(ExcelTarget.Xls);
         var loss = new LossReport();
@@ -95,6 +96,6 @@ public sealed partial class Workbook
         }
 
         cfb.WriteTo(destination, cancellationToken);
-        ExportLoss = loss;
+        ExportLoss = password is null ? WithPasswordLoss(loss) : loss;
     }
 }

@@ -159,6 +159,7 @@ public sealed partial class Document
             return;
         }
 
+        ExportLoss = null;
         CommitChanges();
         if (Package is OpcPackage { FilePath: not null } opc)
         {
@@ -207,6 +208,7 @@ public sealed partial class Document
     /// <inheritdoc />
     protected override void WriteCore(OfficeFormat format, Stream destination, CancellationToken cancellationToken)
     {
+        ExportLoss = null;
         if (IsWordFormat(format))
         {
             Write(format, destination, cancellationToken);
@@ -231,6 +233,8 @@ public sealed partial class Document
         {
             base.WriteCore(format, destination, cancellationToken);
         }
+
+        ExportLoss = WithPasswordLoss(ExportLoss);
     }
 
     // The writer behind SaveAs(path|stream, format).
@@ -343,7 +347,9 @@ public sealed partial class Document
                 // Decrypt to the package inside and open that as whatever it is. It has no file path, so Save() is not available.
                 IByteSource plain = ByteSource.FromMemory(PackageEncryption.DecryptCompoundFile(source, context));
                 source.Dispose();
-                return OpenSource(plain, context, null, cancellationToken);
+                Document decrypted = OpenSource(plain, context, null, cancellationToken);
+                decrypted.NoteDecryptedSource(context.Password, PackageEncryption.DefaultPassword);
+                return decrypted;
             }
 
             if (sniffed == OfficeFormat.Word2003Xml)

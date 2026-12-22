@@ -38,6 +38,12 @@ public sealed partial class Document
             Document doc = FromPackage(package, context, ownsPackage: true);
             doc._sourceFormat = OfficeFormat.Doc;
             doc.ImportLoss = loss;
+            if (file.Fib.IsEncrypted)
+            {
+                // The Word reader tries no default password, so whatever opened the file was needed to open it.
+                doc.NoteDecryptedSource(context.Password, defaultPassword: null);
+            }
+
             return doc;
         }
         catch

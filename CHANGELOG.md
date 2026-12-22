@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).
+
 ## [1.0.3] - 2026-12-22
 
 ### Fixed

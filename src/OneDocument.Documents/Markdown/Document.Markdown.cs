@@ -172,7 +172,7 @@ public sealed partial class Document
         var loss = new LossReport();
         string text = MarkdownExporter.Export(this, options ?? new MarkdownExportOptions(), loss, cancellationToken);
         destination.Write(new UTF8Encoding(false).GetBytes(text));
-        ExportLoss = loss;
+        ExportLoss = WithPasswordLoss(loss);
     }
 
     // The writer behind SaveAs and Save for Markdown: a document read from Markdown and not edited writes the bytes it was read from.

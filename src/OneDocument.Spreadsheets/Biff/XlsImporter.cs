@@ -138,9 +138,11 @@ internal sealed partial class XlsImporter
         _objects = objects ?? OleStorageSet.Empty;
         _path = path;
         _hasVba = hasVba;
+        bool decrypted = false;
         if (XlsEncryption.TryFindFilePass(workbookStream.Span, out int filePass))
         {
             // A password-protected workbook is decrypted record by record into a copy; every offset stays where it was.
+            decrypted = true;
             workbookStream = XlsEncryption.Decrypt(workbookStream.Span, filePass, _context, path, out BinaryRc4Encryption? unlocked);
             if (unlocked is { DocumentPropertiesClear: false } && encryptedSummary is not null
                 && unlocked.TryReadEncryptedSummary(encryptedSummary, out IReadOnlyList<KeyValuePair<string, byte[]>> inner))
@@ -188,6 +190,11 @@ internal sealed partial class XlsImporter
         ApplyWorkbookParts();
         ApplyProperties();
         ReportFinalLosses();
+        if (decrypted)
+        {
+            _wb.NoteDecryptedSource(_context.Password, PackageEncryption.DefaultPassword);
+        }
+
         return _wb;
     }
 

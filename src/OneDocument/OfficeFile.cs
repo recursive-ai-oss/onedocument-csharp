@@ -17,6 +17,7 @@ public abstract class OfficeFile : IDisposable
 {
     private readonly OpenContext _context;
     private bool _disposed;
+    private bool _passwordNotKept;
 
     /// <summary>Initializes the base state.</summary>
     /// <param name="format">The format the file was opened from (or, for a new file, the format <see cref="Save"/> writes).</param>
@@ -28,6 +29,37 @@ public abstract class OfficeFile : IDisposable
         Format = format;
         _context = context;
         FilePath = filePath;
+    }
+
+    // A reader calls this for a source it had to decrypt. A file under one of Office's default passwords opens for anyone, so
+    // nothing the caller relies on is lost when it is written in the clear.
+    internal void NoteDecryptedSource(string? password, string? defaultPassword) =>
+        _passwordNotKept = password is not null && password != defaultPassword;
+
+    // The export loss report of an output written without encryption, with the lost password added to it once.
+    internal LossReport? WithPasswordLoss(LossReport? report)
+    {
+        if (!_passwordNotKept)
+        {
+            return report;
+        }
+
+        report ??= new LossReport();
+        if (report.CountOf("loss.password-protection") == 0)
+        {
+            ReportPasswordLoss(report);
+        }
+
+        return report;
+    }
+
+    // For the writers that report to a sink of the caller's instead of to ExportLoss.
+    internal void ReportPasswordLoss(ILossSink sink)
+    {
+        if (_passwordNotKept)
+        {
+            sink.Report("loss.password-protection", "password protection", 1, "The source file was password-protected; the output is not password-protected.");
+        }
     }
 
     /// <summary>Gets the format the file was opened from, which <see cref="Save"/> writes back.</summary>
@@ -83,6 +115,11 @@ public abstract class OfficeFile : IDisposable
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <exception cref="ArgumentException">The extension does not name one format; use the overload that takes a format.</exception>
     /// <exception cref="FormatNotAvailableException">There is no writer for the format.</exception>
+    /// <remarks>
+    /// The output is never encrypted. When the source needed a password to open, the output opens without one, and the file's
+    /// <c>ExportLoss</c> (on <c>Document</c>, <c>Workbook</c> and <c>Presentation</c>) says so with <c>loss.password-protection</c>.
+    /// See <c>docs/encryption.md</c>.
+    /// </remarks>
     public void SaveAs(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -108,6 +145,11 @@ public abstract class OfficeFile : IDisposable
     /// <param name="format">The format to write.</param>
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <exception cref="FormatNotAvailableException">There is no writer for the format.</exception>
+    /// <remarks>
+    /// The output is never encrypted. When the source needed a password to open, the output opens without one, and the file's
+    /// <c>ExportLoss</c> (on <c>Document</c>, <c>Workbook</c> and <c>Presentation</c>) says so with <c>loss.password-protection</c>.
+    /// See <c>docs/encryption.md</c>.
+    /// </remarks>
     public void SaveAs(string path, OfficeFormat format, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -120,6 +162,11 @@ public abstract class OfficeFile : IDisposable
     /// <param name="format">The format to write.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <exception cref="FormatNotAvailableException">There is no writer for the format.</exception>
+    /// <remarks>
+    /// The output is never encrypted. When the source needed a password to open, the output opens without one, and the file's
+    /// <c>ExportLoss</c> (on <c>Document</c>, <c>Workbook</c> and <c>Presentation</c>) says so with <c>loss.password-protection</c>.
+    /// See <c>docs/encryption.md</c>.
+    /// </remarks>
     public void SaveAs(Stream destination, OfficeFormat format, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);

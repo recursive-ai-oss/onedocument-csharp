@@ -245,6 +245,10 @@ public static class CsvDocument
         using var writer = new CsvWriter(destination, options, leaveOpen: true);
         WriteRows(sheet, writer, options, loss, cancellationToken);
         writer.Flush();
+        if (loss is not null)
+        {
+            sheet.Workbook.ReportPasswordLoss(loss);
+        }
     }
 
     /// <summary>Writes a workbook's first visible worksheet as delimited text.</summary>

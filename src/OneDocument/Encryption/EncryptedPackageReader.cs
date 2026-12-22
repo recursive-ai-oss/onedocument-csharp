@@ -30,6 +30,7 @@ internal static class EncryptedPackageReader
 
             OfficeFile file = registry.GetReader(format)(inner, format, context, null, cancellationToken);
             inner = null;
+            file.NoteDecryptedSource(context.Password, PackageEncryption.DefaultPassword);
             source.Dispose();
             return file;
         }

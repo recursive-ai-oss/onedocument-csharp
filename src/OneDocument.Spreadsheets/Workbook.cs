@@ -150,7 +150,9 @@ public sealed partial class Workbook : OfficeFile
                 // Decrypt to the package inside and open that as whatever it is. It has no file path, so Save() is not available.
                 IByteSource plain = ByteSource.FromMemory(PackageEncryption.DecryptCompoundFile(source, context));
                 source.Dispose();
-                return OpenSource(plain, context, null, cancellationToken);
+                Workbook decrypted = OpenSource(plain, context, null, cancellationToken);
+                decrypted.NoteDecryptedSource(context.Password, PackageEncryption.DefaultPassword);
+                return decrypted;
             }
 
             if (sniffed is OfficeFormat.Csv or OfficeFormat.Tsv)
@@ -670,6 +672,7 @@ public sealed partial class Workbook : OfficeFile
             return;
         }
 
+        ExportLoss = null;
         // A workbook read from another format is checked by the writer for that format instead.
         if (Package is OpcPackage { FilePath: not null })
         {
@@ -700,6 +703,7 @@ public sealed partial class Workbook : OfficeFile
     /// <inheritdoc />
     protected override void WriteCore(OfficeFormat format, Stream destination, CancellationToken cancellationToken)
     {
+        ExportLoss = null;
         if (IsWorkbookFormat(format))
         {
             Write(format, destination, cancellationToken);
@@ -728,6 +732,8 @@ public sealed partial class Workbook : OfficeFile
         {
             base.WriteCore(format, destination, cancellationToken);
         }
+
+        ExportLoss = WithPasswordLoss(ExportLoss);
     }
 
     internal void Write(OfficeFormat format, Stream destination, CancellationToken cancellationToken, ILossSink? loss = null)

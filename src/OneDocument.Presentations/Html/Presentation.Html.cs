@@ -8,7 +8,9 @@ public sealed partial class Presentation
 {
     /// <summary>
     /// Gets what the last export to HTML, Markdown or OpenDocument could not carry (pictures, charts, shape geometry and positions, animations, transitions, master graphics,
-    /// speaker-note layout and the like), or null until such an export has run.
+    /// speaker-note layout and the like).
+    /// Every save starts it afresh. A file that needed a password to open reports
+    /// <c>loss.password-protection</c> when it is written without one, in any format. Null when nothing has been written or the last save had nothing to report.
     /// </summary>
     public LossReport? ExportLoss { get; private set; }
 
@@ -114,7 +116,7 @@ public sealed partial class Presentation
         }
 
         destination.Write(Encoding.UTF8.GetBytes(sb.ToString()));
-        ExportLoss = loss;
+        ExportLoss = WithPasswordLoss(loss);
     }
 
     private static void WriteShape(Shape shape, StringBuilder sb, ref long pictures, ref long other)

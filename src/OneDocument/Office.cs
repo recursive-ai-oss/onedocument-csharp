@@ -184,6 +184,10 @@ public static class Office
     /// <exception cref="OfficeFormatException">The input is not a recognised format, or is damaged beyond repair.</exception>
     /// <exception cref="FormatNotAvailableException">No reader is registered for the input or no writer for the output.</exception>
     /// <exception cref="ArgumentException">The destination's extension does not name one format.</exception>
+    /// <remarks>
+    /// The output is never encrypted: a source that needed a password is written without one. This method returns no loss report;
+    /// to be told, open the file, call <c>SaveAs</c> and read its <c>ExportLoss</c>. See <c>docs/encryption.md</c>.
+    /// </remarks>
     public static void Convert(string source, string destination, OpenContext? context = null, CancellationToken cancellationToken = default)
     {
         // Markdown is never recognised from content, so a source named like Markdown is read as Markdown.

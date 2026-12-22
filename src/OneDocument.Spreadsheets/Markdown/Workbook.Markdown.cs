@@ -29,7 +29,7 @@ public sealed partial class Workbook
         CommitParts();
         var loss = new LossReport();
         MarkdownWorkbook.Write(this, destination, loss, cancellationToken);
-        ExportLoss = loss;
+        ExportLoss = WithPasswordLoss(loss);
     }
 
 }

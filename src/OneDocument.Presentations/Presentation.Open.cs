@@ -101,6 +101,7 @@ public sealed partial class Presentation
             return;
         }
 
+        ExportLoss = null;
         CommitChanges();
         if (Package is OpcPackage { FilePath: not null } opc)
         {
@@ -148,6 +149,7 @@ public sealed partial class Presentation
     /// <inheritdoc />
     protected override void WriteCore(OfficeFormat format, Stream destination, CancellationToken cancellationToken)
     {
+        ExportLoss = null;
         if (IsPresentationFormat(format))
         {
             Write(format, destination, cancellationToken);
@@ -168,6 +170,8 @@ public sealed partial class Presentation
         {
             base.WriteCore(format, destination, cancellationToken);
         }
+
+        ExportLoss = WithPasswordLoss(ExportLoss);
     }
 
     // The writer behind SaveAs(path|stream, format).
@@ -289,7 +293,9 @@ public sealed partial class Presentation
                 // Decrypt to the package inside and open that as whatever it is. It has no file path, so Save() is not available.
                 IByteSource plain = ByteSource.FromMemory(PackageEncryption.DecryptCompoundFile(source, context));
                 source.Dispose();
-                return OpenSource(plain, context, null, cancellationToken);
+                Presentation decrypted = OpenSource(plain, context, null, cancellationToken);
+                decrypted.NoteDecryptedSource(context.Password, PackageEncryption.DefaultPassword);
+                return decrypted;
             }
 
             if (sniffed == OfficeFormat.Ppt)
@@ -348,6 +354,11 @@ public sealed partial class Presentation
                 Presentation presentation = FromPackage(package, context, ownsPackage: true);
                 presentation.ImportLoss = loss;
                 presentation._sourceFormat = OfficeFormat.Ppt;
+                if (file.Decrypted)
+                {
+                    presentation.NoteDecryptedSource(context.Password, RecursiveAI.OneDocument.Ppt.Binary.PptEncryption.DefaultPassword);
+                }
+
                 return presentation;
             }
             catch

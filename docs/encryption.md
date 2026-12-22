@@ -20,6 +20,18 @@ The decrypted inner package is opened through the normal sniff and registry path
 
 When no password is given, the reader tries the passwords Office itself uses for files protected against editing only: `VelvetSweatshop` for XLS and OOXML, and `/01Hannes Ruescher/01` for PowerPoint (the value PowerPoint uses for read-only protection). A file that opens that way opens silently. A password the caller gives that does not match is an error (`PasswordIncorrect`); the defaults are not tried after it.
 
+## Saving a file that was opened with a password
+
+`SaveAs` (to a path or a stream) and the HTML and Markdown exports write the file **without encryption**, whatever the source was: **the output opens without a password**. That holds for the same format and for another one, and for documents, workbooks and presentations, including `.xls`, `.doc` and `.ppt` sources.
+
+- The file's `ExportLoss` then holds `loss.password-protection`. Read it after each save; every save starts it afresh.
+- `Office.Convert` writes without encryption too and returns no loss report. To be told, open the file, call `SaveAs` and read `ExportLoss`.
+- `CsvDocument.Write` reports the same code to the `ILossSink` you pass it.
+- Other operations that make a new file from an opened one (redaction, sanitising, split, merge, mail merge) do not encrypt it either, and report no such entry.
+- `Save()` does not write: a file opened from an encrypted source has no file path, so it throws `InvalidOperationException`.
+- A workbook saved with a password (`SaveAs(path, OfficeFormat.Xls, password)`) is encrypted and has no such entry. That is the only encryption written.
+- A file that opened with one of the default passwords above never needed one from the reader, so it has no entry, although its output is not encrypted either.
+
 ## Legacy specifics
 
 - **XLS.** `FILEPASS` follows `BOF`; the records after it are decrypted per record, except the ones [MS-XLS] §2.2.10 leaves clear (`BOF`, `FILEPASS`, `INTERFACEHDR` and a few toolbar and revision-log records) and the 4-byte sheet position of `BOUNDSHEET8`. Block numbers restart every 1024 bytes of record data. The written file has `FILEPASS` inserted and every file position in the stream (sheet positions, index and shared-string-table offsets) moved by its length.

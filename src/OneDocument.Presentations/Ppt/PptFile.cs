@@ -188,6 +188,8 @@ public sealed class PptFile
         }
     }
 
+    internal bool Decrypted { get; private set; }
+
     // [MS-PPT] §2.3.7: the CryptSession10Container found through the newest edit that names one holds the encryption header.
     private void DecryptStreams(List<PptUserEdit> edits)
     {
@@ -200,6 +202,7 @@ public sealed class PptFile
         (byte[] document, byte[] pictures, BinaryRc4Encryption header) = PptEncryption.Decrypt(DocumentStream.Span, PicturesStream.Span, _offsets, cryptOffset, Context);
         DocumentStream = document;
         PicturesStream = pictures;
+        Decrypted = true;
         if (!header.DocumentPropertiesClear && _encryptedSummary.Length > 0
             && header.TryReadEncryptedSummary(_encryptedSummary.Span, out IReadOnlyList<KeyValuePair<string, byte[]>> inner))
         {
