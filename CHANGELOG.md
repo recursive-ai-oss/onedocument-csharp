@@ -25,6 +25,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Saving an Excel file (XLSX, XLSB, XLS; `Save`, `SaveAs`, `CommitChanges`) now throws `OfficeUnsupportedException`, and writes nothing, for a shared formula cell without its first cell (never given, or removed while its text could not be read), where earlier versions wrote a damaged file.
 - Expanding a template throws `OfficeUnsupportedException` for a shared formula whose text cannot be read, where earlier versions copied it unmoved.
+- Deleting a slide can throw `OfficeLimitException`, and change nothing, when a part that links to the slide is over one of the reader's limits; earlier versions deleted the slide and left that part pointing at it.
 
 ## [1.0.1] - 2026-12-21
 
