@@ -56,7 +56,7 @@ by the `w14:paraId` of the last paragraph, and the done state), `commentsIds` (d
   comment.
 - `Remove(comment)` removes its replies, markers, reference runs, and its entries in every modern part; the `people` entry stays.
 - Add and remove change the comment parts, `document.xml` and the relationships/content types of a new part, nothing else.
-- Defects: `docx.comment-duplicate-id`, `docx.comment-missing`, `docx.comment-range-unmatched`.
+- Defects: `docx.comment-duplicate-id`, `docx.comment-missing`, `docx.comment-range-unmatched`, `docx.comment-reply-cycle`.
 
 ## Questions for desktop Word
 

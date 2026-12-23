@@ -814,14 +814,30 @@ internal sealed partial class HtmlExporter
 
     // ---- notes -----------------------------------------------------------------------------------------------------------------
 
-    private readonly List<(int Number, bool Endnote, int Id)> _notes = [];
+    private readonly List<(int Number, bool Endnote, int Id, int Depth)> _notes = [];
+    private readonly HashSet<(bool Endnote, int Id)> _listedNotes = [];
+    private int _noteDepth; // how many notes deep the reference being read is; 0 in the body
 
     private void NoteReference(MarkupNode c)
     {
         bool end = c.LocalNameString == "endnoteReference";
         int id = Int(A(c, "id"), -1);
+        // The list of notes grows while it is written when notes refer to notes, so a note is listed only once from inside a note,
+        // and a chain of them goes only as deep as the recursion limit.
+        if (!_listedNotes.Add((end, id)) && _noteDepth > 0)
+        {
+            _loss.Report("loss.html-note-repeated", "notes referred to again from other notes", 1,
+                $"{_part}: {(end ? "endnote" : "footnote")} {id.ToString(CultureInfo.InvariantCulture)} is already written; the further reference to it from inside a note was left out.");
+            return;
+        }
+
+        if (_noteDepth > 0)
+        {
+            OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), _doc.Context.Limits.MaxRecursionDepth, _noteDepth + 1);
+        }
+
         int number = _notes.Count + 1;
-        _notes.Add((number, end, id));
+        _notes.Add((number, end, id, _noteDepth + 1));
         _usesNotes = true;
         string n = number.ToString(CultureInfo.InvariantCulture);
         _b.Append("<sup class=\"noteref\"><a id=\"fnref-").Append(n).Append("\" href=\"#fn-").Append(n).Append("\" role=\"doc-noteref\" aria-label=\"Note ").Append(n).Append("\"></a></sup>");
@@ -841,7 +857,7 @@ internal sealed partial class HtmlExporter
         List<OpenList> savedLists = _lists;
         for (int i = 0; i < _notes.Count; i++)
         {
-            (int number, bool endnote, int id) = _notes[i];
+            (int number, bool endnote, int id, _noteDepth) = _notes[i];
             MarkupNode root = endnote ? endnotes : footnotes;
             _part = (endnote ? endnotesPart : footnotesPart) ?? savedPart;
             _b.Append("<li id=\"fn-").Append(number.ToString(CultureInfo.InvariantCulture)).Append("\">");
@@ -858,6 +874,7 @@ internal sealed partial class HtmlExporter
             _b.Append("<a href=\"#fnref-").Append(number.ToString(CultureInfo.InvariantCulture)).Append("\" role=\"doc-backlink\" aria-label=\"Back to the text\"></a></li>");
         }
 
+        _noteDepth = 0;
         _part = savedPart;
         _lists = savedLists;
         _b.Append("</ol></section>");

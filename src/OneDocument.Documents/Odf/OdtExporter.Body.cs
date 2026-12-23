@@ -40,6 +40,8 @@ internal sealed partial class OdtExporter
     private int _footnoteCount, _endnoteCount, _changeCount, _tableCount, _frameCount, _imageCount;
     private readonly HashSet<string> _annotationOpen = new(StringComparer.Ordinal);
     private readonly HashSet<string> _annotationEmitted = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Kind, string Id)> _openStories = [];
+    private readonly HashSet<(string Kind, string Id)> _nestedStories = [];
 
     // ---- blocks ----------------------------------------------------------------------------------------------------------------
 
@@ -54,6 +56,8 @@ internal sealed partial class OdtExporter
 
     private void Block(StringBuilder sb, MarkupNode n)
     {
+        // Tables, text boxes, notes and comments nest as deeply as the file says.
+        Nesting.Check(_ctx.Limits);
         if (n.NamespaceUri is not (W or WStrict))
         {
             if (n.NamespaceUri == Mc)
@@ -868,7 +872,8 @@ internal sealed partial class OdtExporter
             }
         }
 
-        if (note.IsNull)
+        string cls = endnote ? "endnote" : "footnote";
+        if (note.IsNull || !EnterStory(cls, id!))
         {
             return string.Empty;
         }
@@ -884,10 +889,37 @@ internal sealed partial class OdtExporter
 
             CloseLists(body);
         });
-        string cls = endnote ? "endnote" : "footnote";
+        _openStories.Remove((cls, id!));
         return "<text:note text:id=\"" + (endnote ? "edn" : "ftn") + OdfUnits.I(count) + "\" text:note-class=\"" + cls + "\"><text:note-citation>" + OdfUnits.I(count)
             + "</text:note-citation><text:note-body>" + body + "</text:note-body></text:note>";
     }
+
+    // Notes and comments are found by id, so a file can make one lead back to itself. A story is never written inside itself, and
+    // inside another note or comment only once.
+    private bool EnterStory(string kind, string id)
+    {
+        if (_openStories.Count == 0)
+        {
+            _nestedStories.Clear();
+        }
+        else if (_openStories.Contains((kind, id)))
+        {
+            StoryLoop(kind, id);
+            return false;
+        }
+        else if (!_nestedStories.Add((kind, id)))
+        {
+            Lost("loss.note-repeated", "notes and comments referred to again from other notes",
+                $"{_part}: {kind} {id} is already written inside another note or comment; the further reference was left out.");
+            return false;
+        }
+
+        _openStories.Add((kind, id));
+        return true;
+    }
+
+    private void StoryLoop(string kind, string id) =>
+        Lost("loss.note-loop", "notes and comments that refer back to themselves", $"{_part}: the reference to {kind} {id} leads back to that {kind}; it was left out.");
 
     // ---- comments ---------------------------------------------------------------------------------------------------------------------
 
@@ -912,6 +944,7 @@ internal sealed partial class OdtExporter
     private string AnnotationXml(string id, MarkupNode comment)
     {
         var body = new StringBuilder();
+        _openStories.Add(("comment", id));
         SubContext(() =>
         {
             foreach (MarkupNode c in comment.ChildElements)
@@ -921,6 +954,7 @@ internal sealed partial class OdtExporter
 
             CloseLists(body);
         });
+        _openStories.Remove(("comment", id));
         string author = A(comment, "author") ?? string.Empty;
         string date = A(comment, "date") ?? string.Empty;
         string initials = A(comment, "initials") ?? string.Empty;
@@ -936,6 +970,7 @@ internal sealed partial class OdtExporter
         MarkupNode comment = CommentNode(id);
         if (comment.IsNull || id is null || !_annotationEmitted.Add(id))
         {
+            ReportCommentLoop(id);
             return;
         }
 
@@ -957,10 +992,19 @@ internal sealed partial class OdtExporter
         MarkupNode comment = CommentNode(id);
         if (comment.IsNull || id is null || !_annotationEmitted.Add(id))
         {
+            ReportCommentLoop(id);
             return;
         }
 
         Put(c, AnnotationXml(id, comment), string.Empty);
+    }
+
+    private void ReportCommentLoop(string? id)
+    {
+        if (id is not null && _openStories.Contains(("comment", id)))
+        {
+            StoryLoop("comment", id);
+        }
     }
 
     // ---- tracked changes -------------------------------------------------------------------------------------------------------------------

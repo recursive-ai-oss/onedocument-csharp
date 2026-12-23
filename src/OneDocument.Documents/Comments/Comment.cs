@@ -367,8 +367,17 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
     {
         ArgumentNullException.ThrowIfNull(parent);
         Comment top = parent;
+        var seen = new HashSet<Comment> { top };
         for (Comment? up = top.Parent; up is not null; up = top.Parent)
         {
+            if (!seen.Add(up))
+            {
+                _owner.Context.Defects.Report(new Defect(DefectKind.Reference, "docx.comment-reply-cycle", DefectSeverity.Repaired,
+                    "Comment " + up.Id.ToString(CultureInfo.InvariantCulture) + " is a reply to itself through its parents; the chain is cut there.",
+                    DefectLocation.InPart(_owner.MainPartName)));
+                break;
+            }
+
             top = up;
         }
 
@@ -406,11 +415,26 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
             return false;
         }
 
-        foreach (Comment reply in comment.Replies.ToList())
+        // The replies to the replies are collected in a list, not by recursion: a file can make the chain as long as it likes, or a
+        // ring. They are all found before any is removed, and the deepest are removed first.
+        var doomed = new List<Comment> { comment };
+        var found = new HashSet<Comment> { comment };
+        ILookup<Comment?, Comment> replies = Items.ToLookup(static x => x.Parent);
+        for (int i = 0; i < doomed.Count; i++)
         {
-            Remove(reply);
+            doomed.AddRange(replies[doomed[i]].Where(found.Add));
         }
 
+        for (int i = doomed.Count - 1; i >= 0; i--)
+        {
+            RemoveOne(doomed[i]);
+        }
+
+        return true;
+    }
+
+    private void RemoveOne(Comment comment)
+    {
         string? para = comment.ParaId;
         foreach (MarkupNode n in HubXml.FindWordElements(_owner.Body.Container.IsValid ? _owner.Body.Container.Node : default, "commentRangeStart", "commentRangeEnd", "commentReference"))
         {
@@ -453,7 +477,6 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
         comment.Container.Node.Remove();
         Items.Remove(comment);
         _anchors = null;
-        return true;
     }
 
     internal void ReplaceContent(Comment comment, string text)

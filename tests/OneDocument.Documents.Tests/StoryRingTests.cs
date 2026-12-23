@@ -71,6 +71,120 @@ public class StoryRingTests
         Assert.Equal(60, d.ExportLoss!.CountOf("loss.rtf-note-repeated"));
     }
 
+    [Theory]
+    [MemberData(nameof(Rings))]
+    public void OpenDocument_cuts_a_ring_of_notes_and_says_where(string ring, int stack) => SmallStack.Run(() =>
+    {
+        using Document d = Stories(ring);
+
+        var output = new MemoryStream();
+        d.SaveAs(output, OfficeFormat.Odt);
+
+        Assert.NotEqual(0, output.Length);
+        Assert.Contains("/word/", d.ExportLoss!.Items.Single(i => i.Code == "loss.note-loop").Message);
+    }, stack);
+
+    [Theory]
+    [MemberData(nameof(Rings))]
+    public void Html_lists_each_note_of_a_ring_once(string ring, int stack) => SmallStack.Run(() =>
+    {
+        using Document d = Stories(ring);
+
+        string html = Save(d, OfficeFormat.Html);
+
+        Assert.Contains("body", html);
+        if (!ring.Contains('c'))
+        {
+            Assert.Contains("text of " + ring[..2], html);
+            Assert.Contains("/word/", d.ExportLoss!.Items.Single(i => i.Code == "loss.html-note-repeated").Message);
+        }
+    }, stack);
+
+    [Theory]
+    [MemberData(nameof(Stacks))]
+    public void Markdown_and_text_keep_a_ring_of_notes(int stack) => SmallStack.Run(() =>
+    {
+        foreach (OfficeFormat format in (OfficeFormat[])[OfficeFormat.Markdown, OfficeFormat.Text])
+        {
+            using Document d = Stories("f1>f2 f2>f1 f1>f1");
+            Assert.Contains("text of f2", Save(d, format));
+        }
+    }, stack);
+
+    [Theory]
+    [InlineData("ODT", 256 << 10)]
+    [InlineData("ODT", 1 << 20)]
+    [InlineData("HTML", 256 << 10)]
+    [InlineData("HTML", 1 << 20)]
+    public void A_long_chain_of_notes_is_followed_only_so_far(string format, int stack) => SmallStack.Run(() =>
+    {
+        using Document d = Stories(Chain("f", 20_000));
+
+        var e = Assert.Throws<OfficeLimitException>(() => Save(d, format == "ODT" ? OfficeFormat.Odt : OfficeFormat.Html));
+
+        Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+    }, stack);
+
+    [Theory]
+    [InlineData(OfficeFormat.Html, "loss.html-note-repeated")]
+    [InlineData(OfficeFormat.Odt, "loss.note-repeated")]
+    public void A_note_referred_to_from_many_notes_is_written_once_inside_them(OfficeFormat format, string code)
+    {
+        using Document d = Stories(string.Join(' ', Enumerable.Range(1, 60).Select(i => $"f{i}>f{i + 1} f{i}>f{i + 1}")));
+
+        var output = new MemoryStream();
+        d.SaveAs(output, format);
+
+        Assert.True(output.Length < 100_000);
+        Assert.Equal(60, d.ExportLoss!.CountOf(code));
+    }
+
+    [Theory]
+    [MemberData(nameof(Stacks))]
+    public void Comments_that_reply_to_each_other_can_be_replied_to_and_removed(int stack) => SmallStack.Run(() =>
+    {
+        using Document d = Replies(3, ring: true);
+
+        d.Comments.Reply(d.Comments[0], "a", "b");
+
+        Assert.True(d.Comments.Remove(d.Comments[0]));
+        Assert.Empty(d.Comments);
+    }, stack);
+
+    [Theory]
+    [MemberData(nameof(Stacks))]
+    public void A_long_chain_of_replies_is_removed_whole(int stack) => SmallStack.Run(() =>
+    {
+        using Document d = Replies(1_000, ring: false);
+
+        Assert.True(d.Comments.Remove(d.Comments[0]));
+
+        Assert.Empty(d.Comments);
+    }, stack);
+
+    // Each comment replies to the one before it; in a ring the first replies to the last.
+    private static Document Replies(int count, bool ring)
+    {
+        const string w14 = "http://schemas.microsoft.com/office/word/2010/wordml";
+        const string w15 = "http://schemas.microsoft.com/office/word/2012/wordml";
+        InMemoryPackage p = TestDocs.Package("<w:p><w:r><w:t>body</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p>");
+        p.AddPart("/word/comments.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml", Encoding.UTF8.GetBytes(
+            $"<w:comments xmlns:w="{TestDocs.WNs}" xmlns:w14="{w14}">"
+            + string.Concat(Enumerable.Range(0, count).Select(i => $"<w:comment w:id="{i}"><w:p w14:paraId="{i + 1:X8}"><w:r><w:t>c</w:t></w:r></w:p></w:comment>"))
+            + "</w:comments>"));
+        p.AddPart("/word/commentsExtended.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml", Encoding.UTF8.GetBytes(
+            $"<w15:commentsEx xmlns:w15="{w15}">"
+            + string.Concat(Enumerable.Range(0, count).Select(i => $"<w15:commentEx w15:paraId="{i + 1:X8}""
+                + (i > 0 || ring ? $" w15:paraIdParent="{(i > 0 ? i : count):X8}"" : string.Empty) + "/>"))
+            + "</w15:commentsEx>"));
+        p.SetRelationships("/word/document.xml",
+        [
+            new Relationship("rId1", RelType + "comments", "comments.xml"),
+            new Relationship("rId2", "http://schemas.microsoft.com/office/2011/relationships/commentsExtended", "commentsExtended.xml"),
+        ]);
+        return Document.FromPackage(p);
+    }
+
     private static string Chain(string kind, int length) =>
         string.Join(' ', Enumerable.Range(1, length - 1).Select(i => $"{kind}{i}>{kind}{i + 1}"));
 

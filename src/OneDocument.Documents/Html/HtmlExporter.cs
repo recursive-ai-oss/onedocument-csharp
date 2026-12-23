@@ -249,6 +249,7 @@ internal sealed partial class HtmlExporter
 
     private void Blocks(MarkupNode container)
     {
+        Nesting.Check(_doc.Context.Limits);
         if (container.IsNull)
         {
             return;

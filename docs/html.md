@@ -102,7 +102,7 @@ The style sheet puts `white-space: pre-wrap` on paragraph elements, so the space
 
 Not written, each a loss item on `Document.ExportLoss`: `loss.html-headers-footers` (HTML has no pages), `loss.html-comments`, `loss.html-revisions`
 (deleted text; inserted text is written as plain text), `loss.html-equations` (plain text), `loss.html-charts`, `loss.html-drawings` (shapes, SmartArt, OLE objects
-without a picture), `loss.html-floating-pictures` (written in the line), `loss.html-text-boxes`, `loss.html-metafile`, `loss.html-unsafe-link`.
+without a picture), `loss.html-floating-pictures` (written in the line), `loss.html-text-boxes`, `loss.html-metafile`, `loss.html-unsafe-link`. A note referred to again from inside a note (a ring of notes, among others) is written once: `loss.html-note-repeated`.
 
 Links are written only for `http`, `https`, `mailto`, `tel` and `ftp` addresses and for references without a scheme (relative, `#fragment`, `?query`,
 and the network paths `//host/...` and `\\host\share\...`, which Office documents use; not the mixed spellings `/\host` and `\/host`). Something
