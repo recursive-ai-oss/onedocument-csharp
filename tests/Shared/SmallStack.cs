@@ -6,7 +6,7 @@ using System.Threading;
 // input says shows it. Running out of stack takes the whole test process with it; it cannot be reported as one failed test.
 internal static class SmallStack
 {
-    public static void Run(Action body)
+    public static void Run(Action body, int stackBytes = 1 << 20)
     {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(
@@ -21,7 +21,7 @@ internal static class SmallStack
                     failure = ExceptionDispatchInfo.Capture(e);
                 }
             },
-            1 << 20);
+            stackBytes);
         thread.Start();
         thread.Join();
         failure?.Throw();

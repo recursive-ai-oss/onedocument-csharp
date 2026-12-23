@@ -80,6 +80,8 @@ The exporter writes `\rtf1\ansi\ansicpg1252\uc1\deff0`, the font table (family a
 | `loss.rtf-ole-object` | an embedded object is written as its preview only |
 | `loss.rtf-equation` | an equation is written as its linear text |
 | `loss.rtf-content-control` | a content control is written as its content |
+| `loss.rtf-note-loop` | a note or comment refers back to itself, directly or through others; that reference is left out |
+| `loss.rtf-note-repeated` | a note or comment is referred to again from another note or comment; it is written inside them once |
 | `loss.rtf-table-style` | table styles |
 | `loss.rtf-run-effect` | text effects, emphasis marks, fit-text and character borders |
 | `loss.rtf-frames` | paragraph frames |

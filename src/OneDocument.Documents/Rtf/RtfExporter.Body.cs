@@ -217,6 +217,8 @@ internal sealed partial class RtfExporter
 
     private void Blocks(MarkupNode container, int itap, bool inCell)
     {
+        // Tables, text boxes and notes nest as deeply as the file says.
+        Nesting.Check(_ctx.Limits);
         List<MarkupNode> items = [.. BlockChildren(container)];
         int lastPara = -1;
         for (int i = 0; i < items.Count; i++)
@@ -698,7 +700,8 @@ internal sealed partial class RtfExporter
             }
         }
 
-        if (note.IsNull)
+        string kind = endnote ? "endnote" : "footnote";
+        if (note.IsNull || !EnterStory(kind, id))
         {
             return;
         }
@@ -724,6 +727,33 @@ internal sealed partial class RtfExporter
         ResumeFields(outer);
 
         _part = saved;
+        _openStories.Remove((kind, id));
+    }
+
+    // Notes and comments are found by id, so a file can make one lead back to itself. A story is written inside itself never, and
+    // inside another note or comment once; a chain of them goes only as deep as the recursion limit.
+    private bool EnterStory(string kind, string id)
+    {
+        if (_openStories.Count == 0)
+        {
+            _nestedStories.Clear();
+        }
+        else if (_openStories.Contains((kind, id)))
+        {
+            _loss.Report("loss.rtf-note-loop", "notes and comments that refer back to themselves", 1,
+                $"{_part}: the reference to {kind} {id} leads back to that {kind}; it was left out.");
+            return false;
+        }
+        else if (!_nestedStories.Add((kind, id)))
+        {
+            _loss.Report("loss.rtf-note-repeated", "notes and comments referred to again from other notes", 1,
+                $"{_part}: {kind} {id} is already written inside another note or comment; the further reference was left out.");
+            return false;
+        }
+
+        Nesting.Check(_openStories.Count + 1, _ctx.Limits);
+        _openStories.Add((kind, id));
+        return true;
     }
 
     private void Comment(MarkupNode reference)
@@ -744,7 +774,7 @@ internal sealed partial class RtfExporter
             }
         }
 
-        if (comment.IsNull)
+        if (comment.IsNull || !EnterStory("comment", id))
         {
             return;
         }
@@ -781,6 +811,7 @@ internal sealed partial class RtfExporter
         ResumeFields(outer);
 
         _part = saved;
+        _openStories.Remove(("comment", id));
     }
 
     // RTF 1.9.1 \revdttm: minute, hour, day, month and year-1900 packed into one number (the day of week is bits 29-31).

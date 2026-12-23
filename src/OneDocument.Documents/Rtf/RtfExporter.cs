@@ -25,6 +25,8 @@ internal sealed partial class RtfExporter
     private RtfWriter _w = new();
     private string _part;
     private int _headerDepth;
+    private readonly HashSet<(string Kind, string Id)> _openStories = [];
+    private readonly HashSet<(string Kind, string Id)> _nestedStories = [];
 
     private RtfExporter(Document doc, LossReport loss, IReadOnlyList<byte[]> preserved, CancellationToken ct)
     {
