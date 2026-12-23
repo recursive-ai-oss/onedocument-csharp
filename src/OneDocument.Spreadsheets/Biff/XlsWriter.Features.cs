@@ -434,25 +434,33 @@ internal sealed partial class XlsWriter
             return;
         }
 
+        // The head counts the rules that follow, so those that cannot be written are left out first.
+        List<byte[]> records = items.Take(65534).Select(Dv).OfType<byte[]>().ToList();
+        if (items.Count > 65534)
+        {
+            _loss.Report("loss.data-validation", "data validation", items.Count - 65534, "A sheet holds at most 65,534 validation rules.");
+        }
+
+        if (records.Count == 0)
+        {
+            return;
+        }
+
         var head = new BiffBuffer();
         head.U16(0);
         head.U32(0);
         head.U32(0);
         head.U32(0xFFFFFFFF);
-        head.U32((uint)Math.Min(items.Count, 65534));
+        head.U32((uint)records.Count);
         _s.Record(0x01B2, head);
-        foreach (DataValidation dv in items.Take(65534))
+        foreach (byte[] record in records)
         {
-            WriteDv(dv);
-        }
-
-        if (items.Count > 65534)
-        {
-            _loss.Report("loss.data-validation", "data validation", items.Count - 65534, "A sheet holds at most 65,534 validation rules.");
+            _s.Record(0x01BE, record);
         }
     }
 
-    private void WriteDv(DataValidation dv)
+    // [MS-XLS] §2.4.95 Dv, or null where the rule cannot be written.
+    private byte[]? Dv(DataValidation dv)
     {
         int type = dv.Type switch
         {
@@ -470,7 +478,7 @@ internal sealed partial class XlsWriter
         if (refs.Count == 0)
         {
             _loss.Report("loss.data-validation", "data validation", 1, "Validation outside the BIFF8 grid was not written.");
-            return;
+            return null;
         }
 
         CellRange first = refs[0];
@@ -487,7 +495,7 @@ internal sealed partial class XlsWriter
                 if (literal.Length > 255)
                 {
                     _loss.Report("loss.data-validation", "data validation", 1, "A typed list longer than 255 characters cannot be written.");
-                    return;
+                    return null;
                 }
 
                 var s = new BiffBuffer();
@@ -498,19 +506,19 @@ internal sealed partial class XlsWriter
             }
             else
             {
-                if (f1 is null || !TryEncodeText(f1, first.TopLeft.Row - 1, first.TopLeft.Column - 1, out Encoded? e1, out _, relative: true))
+                if (f1 is null || !TryEncodeText(f1, first.TopLeft.Row - 1, first.TopLeft.Column - 1, out Encoded? e1, out _, relative: true, referenceResult: type == 3, rule: true) || e1!.Rgcb.Length != 0)
                 {
                     _loss.Report("loss.data-validation", "data validation", 1, "A validation formula BIFF8 cannot express was dropped with its rule.");
-                    return;
+                    return null;
                 }
 
                 g1 = e1!.Rgce;
                 if (f2 is not null && type is not (3 or 7))
                 {
-                    if (!TryEncodeText(f2, first.TopLeft.Row - 1, first.TopLeft.Column - 1, out Encoded? e2, out _, relative: true))
+                    if (!TryEncodeText(f2, first.TopLeft.Row - 1, first.TopLeft.Column - 1, out Encoded? e2, out _, relative: true, rule: true) || e2!.Rgcb.Length != 0)
                     {
                         _loss.Report("loss.data-validation", "data validation", 1, "A validation formula BIFF8 cannot express was dropped with its rule.");
-                        return;
+                        return null;
                     }
 
                     g2 = e2!.Rgce;
@@ -544,7 +552,7 @@ internal sealed partial class XlsWriter
             b.U16(r.BottomRight.Column - 1);
         }
 
-        _s.Record(0x01BE, b);
+        return b.Span.ToArray();
     }
 
     // ---- losses read off the frame ----

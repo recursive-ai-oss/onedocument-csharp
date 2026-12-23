@@ -41,8 +41,12 @@ The round trip is AST → tokens → AST; tokens → AST → tokens gives the sa
 - Relative references in names, conditional formats and validations are offsets from the first cell of the range (`PtgRefN`, `PtgAreaN`); cell formulas hold absolute coordinates plus relative flags (§2.5.98.18 and following).
 - Newer functions are stored as a call of a defined name `_xlfn.NAME` (function number 255); `@` is `_xlfn.SINGLE`, a spill reference `_xlfn.ANCHORARRAY`, and the decoder turns both back into the operators. A call whose callee is computed (`LAMBDA(x,x+1)(3)`) is a user-defined call whose first operand is the expression.
 - Structured references (`PtgList`) need the table's name and column names; they come from the table parts.
+- A union, an intersection or a range built by an operator carries the token Excel writes in front of it: `PtgMemArea` with the areas it covers (cell and array formulas over plain references), `PtgMemErr` where it gives an error, `PtgMemFunc` where it has to be worked out (§2.5.98.70 to §2.5.98.72). `.xls` does the same.
+- Worksheet-only functions are `_xlfn._xlws.`, the variables of `LET` and `LAMBDA` are names with the `_xlpm.` prefix, and a function passed by name is a name with `_xleta.`, written in the value class. These names have the flags Excel gives them (hidden, procedure, future function, and function for `_xlfn.`); without them Excel does not know a function passed by name. A newer function that can return several values is written on arrays where it is an argument, and `ANCHORARRAY` and `XLOOKUP` return references, or Excel reads the call as `@` of it. Excel does not open a file with a call of `PY`, so such a formula is written as its value (`loss.xlsb-formula-python`).
+- A conditional format or data validation holds less than a cell (§2.5.98.6, §2.5.98.8): no union, intersection, array constant, structured reference, `LAMBDA` or `PY`, and no reference to another sheet except a range as the whole source of a list; a condition is not a range alone, and a list source is a reference or a typed list. Excel does not open a workbook that breaks this, so the rule is left out and reported (`loss.xlsb-validation-dropped`, `loss.xlsb-conditional-format-rule`). `.xls` follows the same rules (§2.5.198.5, §2.5.198.9) and also leaves out calls of add-in functions.
 - Error values Excel computes but never stores (`#BLOCKED!`, `#CONNECT!`, `#BUSY!`, `#FIELD!`, `#UNKNOWN!`) have no code; a formula holding one is written approximately (`loss.xlsb-formula-approximated`).
-- The class of each function argument (value, reference, array) follows the function table; the array-class list for the array functions is our reading, to be settled by Excel.
+- Every cell of an array formula's range gets a record, also one the sheet does not hold, because Excel ends on a file that leaves one out; the covered cells are limited by `MaxAllocationBytes` (64 bytes counted for each).
+- The class of each operand and call (value, reference, array) is the one Excel 16.0.20625 writes, per function parameter; the grammar of [MS-XLS] §2.5.198.17 does not settle it. The `CHOOSE` jump offsets count from the start of the offset table, and the `IFERROR` offset is the length of the second argument, as Excel writes them.
 
 ## Streaming
 
@@ -64,6 +68,7 @@ See `defects.md`: `xlsb.record-truncated`, `xlsb.record-short`, `xlsb.row-invali
 | `loss.xlsb-formula-approximated` | formulas | A token the format cannot hold exactly |
 | `loss.xlsb-date-text` | cells | ISO 8601 date cells (`t="d"`), written as text |
 | `loss.xlsb-data-table` | cells | Data table formulas, written as their cached values |
+| `loss.xlsb-formula-python` | formulas | A call of `PY`, which Excel does not open in an `.xlsb` file; the cell keeps its value |
 | `loss.xlsb-dxf-gradient` | formats | A gradient fill in a differential format |
 | `loss.xlsb-filter-dropped`, `loss.xlsb-filter-element` | filters | An AutoFilter without a range; filter elements with no binary form |
 | `loss.xlsb-conditional-format-dropped`, `loss.xlsb-conditional-format-rule` | blocks, rules | Conditional formatting without a rule or range; rule types with no binary form |
@@ -75,5 +80,5 @@ See `defects.md`: `xlsb.record-truncated`, `xlsb.record-short`, `xlsb.row-invali
 - Shared formulas are expanded to one formula per cell when a sheet is written again (Excel stores one master and `PtgExp` followers).
 - `fAnd` of a custom filter: the specification's text says 0 means AND and 1 means OR, against the field's name; we follow the text (LibreOffice reads our file the same way).
 - Icon-set `fReverse`: the specification's description of the bit is the opposite of its name; we write the bit as set for `reverse="1"`.
-- The array-class parameter list, the error codes `#SPILL!` (0x2C) and `#CALC!` (0x2D), the `fAbove` bit of above-average rules, and the default font of a rich-text run are our reading and are asked of Excel with the generated workbooks.
+- The error codes `#SPILL!` (0x2C) and `#CALC!` (0x2D), the `fAbove` bit of above-average rules, and the default font of a rich-text run are our reading and are asked of Excel with the generated workbooks.
 - Generated inputs for Excel are in `testdata/xlsb/` (`manifest.tsv` says what each covers, with its hash); `XlsbProbe generate <dir>` rewrites them. They are not answered yet.

@@ -105,7 +105,7 @@ internal sealed partial class XlsWriter
         return false;
     }
 
-    private void WriteSheet(int si)
+    private void WriteSheet(int si, byte[] conditionalFormats, byte[] validations)
     {
         Worksheet ws = _sheets[si];
         _s.PatchU32(_sheetOut[si].BoundSheetPatchAt, (uint)_s.Position);
@@ -114,7 +114,8 @@ internal sealed partial class XlsWriter
         Bof(0x0010);
 
         // Gather the rows once: the INDEX record needs the row range and the block count before the rows are written.
-        var rows = new List<(int Row, CellRowView View)>();
+        RangeCover<object> cover = CoverRanges(si, ws);
+        var rows = new List<(int Row, CellRowView View, bool Held)>();
         int minRow = int.MaxValue;
         int maxRow = -1;
         int minCol = int.MaxValue;
@@ -128,7 +129,7 @@ internal sealed partial class XlsWriter
                 continue;
             }
 
-            rows.Add((r.Row - 1, r));
+            rows.Add((r.Row - 1, r, true));
             minRow = Math.Min(minRow, r.Row - 1);
             maxRow = Math.Max(maxRow, r.Row - 1);
             for (int i = 0; i < r.Count; i++)
@@ -150,6 +151,25 @@ internal sealed partial class XlsWriter
             _loss.Report("loss.cells-outside-grid", "cells outside the BIFF8 grid", outside, "Cells below row 65,536 or right of column IV were not written.");
         }
 
+        // Rows and columns that only an array or a data table reaches.
+        var held = new HashSet<int>(rows.Select(r => r.Row));
+        foreach (int row in cover.Rows)
+        {
+            if (!held.Contains(row))
+            {
+                rows.Add((row, default, false));
+            }
+
+            minRow = Math.Min(minRow, row);
+            maxRow = Math.Max(maxRow, row);
+            foreach (int c in cover.Columns(row, []))
+            {
+                minCol = Math.Min(minCol, c);
+                maxCol = Math.Max(maxCol, c);
+            }
+        }
+
+        rows.Sort((a, b) => a.Row.CompareTo(b.Row));
         int blocks = (rows.Count + 31) / 32;
         int indexPosition = _s.Position;
         var idx = new BiffBuffer();
@@ -178,9 +198,9 @@ internal sealed partial class XlsWriter
         U16Record(0x002B, Attr(printOptions, "gridLines", false) ? 1 : 0);
         U16Record(0x0082, 1); // GridSet
         int maxRowLevel = 0;
-        foreach ((int _, CellRowView v) in rows)
+        foreach ((int row0, _, _) in rows)
         {
-            maxRowLevel = Math.Max(maxRowLevel, ws.GetRow(v.Row).OutlineLevel);
+            maxRowLevel = Math.Max(maxRowLevel, ws.GetRow(row0 + 1).OutlineLevel);
         }
 
         int maxColLevel = ws.Columns.Count == 0 ? 0 : ws.Columns.Max(c => c.OutlineLevel);
@@ -236,7 +256,7 @@ internal sealed partial class XlsWriter
         _s.Record(0x0200, dim);
 
         // CELLTABLE
-        var dbCells = WriteCellTable(si, ws, rows);
+        var dbCells = WriteCellTable(si, ws, rows, cover);
         for (int i = 0; i < dbCells.Count; i++)
         {
             _s.PatchU32(indexPosition + 4 + 16 + 4 * i, (uint)dbCells[i]);
@@ -247,9 +267,9 @@ internal sealed partial class XlsWriter
         WriteObjects(si, ws);
         WriteWindows(si, ws, root);
         WriteMerges(ws);
-        WriteConditionalFormats(ws);
+        _s.AppendRaw(conditionalFormats);
         WriteHyperlinks(ws, root);
-        WriteDataValidations(ws);
+        _s.AppendRaw(validations);
         ReportSheetLosses(ws, root);
         Eof();
     }
@@ -316,32 +336,40 @@ internal sealed partial class XlsWriter
 
     // ---- the cell table ----
 
-    private List<int> WriteCellTable(int si, Worksheet ws, List<(int Row, CellRowView View)> rows)
+    // The arrays and data tables of a sheet that will be written as such: the formula sits on the first cell of a range inside the grid and,
+    // for an array, could be encoded. Anything else is written as an ordinary cell, so no cell ever points at a record that is not there.
+    private RangeCover<object> CoverRanges(int si, Worksheet ws)
     {
-        var dbCells = new List<int>();
-        Dictionary<long, Encoded> formulas = _formulas[si];
-        var arrays = new List<(ArrayInfo Area, int AnchorRow, int AnchorCol)>();
-        var tables = new List<TableInfo>();
-        foreach ((int _, CellRowView v) in rows)
+        var cover = new RangeCover<object>(_wb.OpenContext.Limits);
+        foreach (CellRowView v in ws.Store.EnumerateRows())
         {
             for (int i = 0; i < v.Count; i++)
             {
                 CellFormula? f = v.FormulaAt(i);
-                if (f is null || f.Reference is null)
+                if (f is not { Reference: { } reference, Kind: CellFormulaKind.Array or CellFormulaKind.DataTable }
+                    || !TryRange(reference, out int r1, out int c1, out int r2, out int c2) || c2 >= MaxColumns || r2 >= MaxRows)
                 {
                     continue;
                 }
 
-                if (f.Kind == CellFormulaKind.Array && TryRange(f.Reference, out int r1, out int c1, out int r2, out int c2) && c2 < MaxColumns && r2 < MaxRows)
+                if (f.Kind == CellFormulaKind.DataTable)
                 {
-                    arrays.Add((new ArrayInfo(r1, c1, r2, c2), v.Row - 1, v.ColumnAt(i) - 1));
+                    cover.Add(r1, r2, c1, c2, ReadTable(f, r1, c1, r2, c2));
                 }
-                else if (f.Kind == CellFormulaKind.DataTable && TryRange(f.Reference, out r1, out c1, out r2, out c2) && c2 < MaxColumns && r2 < MaxRows)
+                else if (r1 == v.Row - 1 && c1 == v.ColumnAt(i) - 1 && _formulas[si].ContainsKey(Key(r1, c1)))
                 {
-                    tables.Add(ReadTable(f, r1, c1, r2, c2));
+                    cover.Add(r1, r2, c1, c2, new ArrayInfo(r1, c1, r2, c2));
                 }
             }
         }
+
+        return cover;
+    }
+
+    private List<int> WriteCellTable(int si, Worksheet ws, List<(int Row, CellRowView View, bool Held)> rows, RangeCover<object> cover)
+    {
+        var dbCells = new List<int>();
+        Dictionary<long, Encoded> formulas = _formulas[si];
 
         var cells = new BiffSink();
         for (int start = 0; start < rows.Count; start += 32)
@@ -354,20 +382,29 @@ internal sealed partial class XlsWriter
             cells.Reset();
             for (int k = start; k < end; k++)
             {
-                (int row0, CellRowView view) = rows[k];
+                (int row0, CellRowView view, bool isHeld) = rows[k];
                 rowStarts.Add(cells.Position);
                 int first = int.MaxValue;
                 int last = -1;
                 bool any = false;
-                for (int i = 0; i < view.Count; i++)
+                int count = isHeld ? view.Count : 0;
+                IEnumerable<int> columns = Enumerable.Range(0, count).Select(i => view.ColumnAt(i) - 1);
+                int next = 0;
+                foreach (int col0 in cover.Columns(row0, columns))
                 {
-                    int col0 = view.ColumnAt(i) - 1;
                     if (col0 >= MaxColumns)
                     {
                         continue;
                     }
 
-                    if (WriteCell(cells, si, ws, view, i, row0, col0, formulas, arrays, tables))
+                    // The index of the cell among those the row holds, or -1 for one that only a range covers.
+                    while (next < count && view.ColumnAt(next) - 1 < col0)
+                    {
+                        next++;
+                    }
+
+                    int i = next < count && view.ColumnAt(next) - 1 == col0 ? next : -1;
+                    if (WriteCell(cells, si, ws, view, i, row0, col0, formulas, cover))
                     {
                         any = true;
                         first = Math.Min(first, col0);
@@ -376,7 +413,7 @@ internal sealed partial class XlsWriter
                 }
 
                 rowHasCells.Add(any);
-                rowRecords.Add(RowRecord(ws, view.Row, any ? first : 0, any ? last + 1 : 0));
+                rowRecords.Add(RowRecord(ws, row0 + 1, any ? first : 0, any ? last + 1 : 0));
             }
 
             int firstRowPosition = _s.Position;
@@ -468,40 +505,27 @@ internal sealed partial class XlsWriter
         return b.Span.ToArray();
     }
 
-    private bool WriteCell(BiffSink s, int si, Worksheet ws, CellRowView view, int i, int row0, int col0, Dictionary<long, Encoded> formulas,
-        List<(ArrayInfo Area, int AnchorRow, int AnchorCol)> arrays, List<TableInfo> tables)
+    // The style Excel would show in a cell the sheet does not hold: the row's, else the column's.
+    private static int UnheldStyle(Worksheet ws, int row0, int col0)
     {
-        CellValue v = view.ValueAt(i);
-        int xf = _styles.Xf(view.StyleAt(i));
-        CellFormula? f = view.FormulaAt(i);
+        int style = ws.GetRow(row0 + 1).StyleIndex;
+        return style != 0 ? style : ws.Columns.FirstOrDefault(c => c.Min <= col0 + 1 && col0 + 1 <= c.Max)?.Style ?? 0;
+    }
+
+    private bool WriteCell(BiffSink s, int si, Worksheet ws, CellRowView view, int i, int row0, int col0, Dictionary<long, Encoded> formulas,
+        RangeCover<object> cover)
+    {
+        CellValue v = i < 0 ? default : view.ValueAt(i);
+        int xf = _styles.Xf(i < 0 ? UnheldStyle(ws, row0, col0) : view.StyleAt(i));
+        CellFormula? f = i < 0 ? null : view.FormulaAt(i);
         var b = new BiffBuffer();
-        long key = Key(row0, col0);
+        object? range = cover.Find(row0, col0);
 
-        // Cells that belong to an array or a data table are FORMULA records that point at the anchor ([MS-XLS] §2.5.198.58 PtgExp).
-        (ArrayInfo Area, int AnchorRow, int AnchorCol)? member = null;
-        foreach (var a in arrays)
-        {
-            if (row0 >= a.Area.Row1 && row0 <= a.Area.Row2 && col0 >= a.Area.Col1 && col0 <= a.Area.Col2 && !(row0 == a.AnchorRow && col0 == a.AnchorCol))
-            {
-                member = a;
-                break;
-            }
-        }
-
-        TableInfo? table = null;
-        foreach (TableInfo t in tables)
-        {
-            if (row0 >= t.Row1 && row0 <= t.Row2 && col0 >= t.Col1 && col0 <= t.Col2)
-            {
-                table = t;
-                break;
-            }
-        }
-
-        if (table is { } tb)
+        // Cells that belong to an array or a data table are FORMULA records that point at the first cell ([MS-XLS] §2.5.198.58 PtgExp).
+        if (range is TableInfo tb)
         {
             byte[] rgce = [0x02, (byte)tb.Row1, (byte)(tb.Row1 >> 8), (byte)tb.Col1, (byte)(tb.Col1 >> 8)];
-            WriteFormulaRecord(s, ws, row0, col0, xf, v, rgce, []);
+            string? result = WriteFormulaRecord(s, ws, row0, col0, xf, v, rgce, []);
             if (row0 == tb.Row1 && col0 == tb.Col1)
             {
                 var t = new BiffBuffer();
@@ -509,7 +533,8 @@ internal sealed partial class XlsWriter
                 t.U16(tb.Row2);
                 t.U8(tb.Col1);
                 t.U8(tb.Col2);
-                t.U16(tb.Flags);
+                // [MS-XLS] §2.4.319 bit 0 fAlwaysCalc, which Excel sets on the tables it writes.
+                t.U16(tb.Flags | 1);
                 t.U16(tb.RowIn);
                 t.U16(tb.ColIn);
                 t.U16(tb.RowIn2);
@@ -517,37 +542,39 @@ internal sealed partial class XlsWriter
                 s.Record(0x0236, t);
             }
 
+            WriteStringResult(s, result);
+
             return true;
         }
 
-        if (member is { } m)
+        if (range is ArrayInfo area)
         {
-            byte[] rgce = [0x01, (byte)m.AnchorRow, (byte)(m.AnchorRow >> 8), (byte)m.AnchorCol, (byte)(m.AnchorCol >> 8)];
-            WriteFormulaRecord(s, ws, row0, col0, xf, v, rgce, []);
-            return true;
-        }
-
-        if (f is not null && formulas.TryGetValue(key, out Encoded? e))
-        {
-            if (f.Kind == CellFormulaKind.Array && f.Reference is not null && TryRange(f.Reference, out int r1, out int c1, out int r2, out int c2) && c2 < MaxColumns && r2 < MaxRows)
+            byte[] exp = [0x01, (byte)area.Row1, (byte)(area.Row1 >> 8), (byte)area.Col1, (byte)(area.Col1 >> 8)];
+            string? result = WriteFormulaRecord(s, ws, row0, col0, xf, v, exp, []);
+            if (row0 == area.Row1 && col0 == area.Col1)
             {
-                byte[] exp = [0x01, (byte)row0, (byte)(row0 >> 8), (byte)col0, (byte)(col0 >> 8)];
-                WriteFormulaRecord(s, ws, row0, col0, xf, v, exp, []);
+                Encoded body = formulas[Key(row0, col0)];
                 var a = new BiffBuffer();
-                a.U16(r1);
-                a.U16(r2);
-                a.U8(c1);
-                a.U8(c2);
+                a.U16(area.Row1);
+                a.U16(area.Row2);
+                a.U8(area.Col1);
+                a.U8(area.Col2);
                 a.U16(0);
                 a.U32(0);
-                a.U16(e.Rgce.Length);
-                a.Bytes(e.Rgce);
-                a.Bytes(e.Rgcb);
+                a.U16(body.Rgce.Length);
+                a.Bytes(body.Rgce);
+                a.Bytes(body.Rgcb);
                 s.Record(0x0221, a);
-                return true;
             }
 
-            WriteFormulaRecord(s, ws, row0, col0, xf, v, e.Rgce, e.Rgcb);
+            WriteStringResult(s, result);
+
+            return true;
+        }
+
+        if (f is not null && formulas.TryGetValue(Key(row0, col0), out Encoded? e))
+        {
+            WriteStringResult(s, WriteFormulaRecord(s, ws, row0, col0, xf, v, e.Rgce, e.Rgcb));
             return true;
         }
 
@@ -622,8 +649,10 @@ internal sealed partial class XlsWriter
         s.Record(0x0205, b);
     }
 
-    // [MS-XLS] §2.4.127 Formula: the cached result is a double, or a tagged value with 0xFFFF in its last two bytes.
-    private static void WriteFormulaRecord(BiffSink s, Worksheet ws, int row0, int col0, int xf, CellValue v, byte[] rgce, byte[] rgcb)
+    // [MS-XLS] §2.4.127 Formula: the cached result is a double, or a tagged value with 0xFFFF in its last two bytes. A text result follows in
+    // a String record, which comes after the Array or Table record of the first cell of a range ([MS-XLS] §2.1.7.20.5 FORMULA), so it is
+    // returned for the caller to write. Excel does not open a file that has them the other way round.
+    private static string? WriteFormulaRecord(BiffSink s, Worksheet ws, int row0, int col0, int xf, CellValue v, byte[] rgce, byte[] rgcb)
     {
         var b = new BiffBuffer();
         b.U16(row0);
@@ -651,19 +680,35 @@ internal sealed partial class XlsWriter
                     text = text[..32767];
                 }
 
-                b.Bytes([0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
+                if (text.Length == 0)
+                {
+                    // A blank string has its own tag and no String record ([MS-XLS] §2.5.133 FormulaValue).
+                    b.Bytes([3, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
+                    text = null;
+                }
+                else
+                {
+                    b.Bytes([0, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
+                }
+
                 break;
             default:
                 b.Bytes([3, 0, 0, 0, 0, 0, 0xFF, 0xFF]);
                 break;
         }
 
-        b.U16(0);
+        // [MS-XLS] §2.4.127 fAlwaysCalc: a formula without a stored result asks to be calculated.
+        b.U16(v.Kind == CellValueKind.Empty ? 1 : 0);
         b.U32(0);
         b.U16(rgce.Length);
         b.Bytes(rgce);
         b.Bytes(rgcb);
         s.Record(0x0006, b);
+        return text;
+    }
+
+    private static void WriteStringResult(BiffSink s, string? text)
+    {
         if (text is not null)
         {
             var st = new BiffBuffer();

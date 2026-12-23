@@ -20,7 +20,7 @@ internal sealed partial class XlsWriter
     private readonly Workbook _wb;
     private readonly ILossSink _loss;
     private readonly CancellationToken _token;
-    private readonly BiffSink _s = new();
+    private BiffSink _s = new();
     private readonly List<Worksheet> _sheets = [];
     private readonly Dictionary<Worksheet, int> _sheetIndex = [];
     private XlsStyleMap _styles = null!;
@@ -115,12 +115,22 @@ internal sealed partial class XlsWriter
         _styles.Freeze();
         _fctx = new FormulaContext { Version = 8, SheetNames = [.. _sheets.Select(s => s.Name)] };
         PrepareNames();
+        // Names first: a formula using a name that cannot be written keeps its value instead.
+        EncodeNames();
         for (int i = 0; i < _sheets.Count; i++)
         {
             EncodeSheetFormulas(i);
         }
 
-        EncodeNames();
+        var conditionalFormats = new byte[_sheets.Count][];
+        var validations = new byte[_sheets.Count][];
+        for (int i = 0; i < _sheets.Count; i++)
+        {
+            _token.ThrowIfCancellationRequested();
+            conditionalFormats[i] = Records(() => WriteConditionalFormats(_sheets[i]));
+            validations[i] = Records(() => WriteDataValidations(_sheets[i]));
+        }
+
         CollectStrings();
 
         WriteGlobals();
@@ -128,10 +138,22 @@ internal sealed partial class XlsWriter
         for (int i = 0; i < _sheets.Count; i++)
         {
             _token.ThrowIfCancellationRequested();
-            WriteSheet(i);
+            WriteSheet(i, conditionalFormats[i], validations[i]);
         }
 
         return _s.ToArray();
+    }
+
+    // The records a writer produces, built aside: the formulas of conditional formats and validations add names, add-in names and
+    // sheet references, which the globals have to list, so these records are made before the globals are written.
+    private byte[] Records(Action write)
+    {
+        BiffSink stream = _s;
+        _s = new BiffSink();
+        write();
+        byte[] made = _s.ToArray();
+        _s = stream;
+        return made;
     }
 
     // ---- workbook-level losses ----
@@ -242,21 +264,36 @@ internal sealed partial class XlsWriter
 
     private void EncodeNames()
     {
-        for (int i = 0; i < _nameTexts.Count; i++)
+        // Repeated while a name is dropped, so that names using it are dropped with it.
+        bool dropped = true;
+        while (dropped)
         {
-            (DefinedNameInfo info, string text) = _nameTexts[i];
-            if (!TryEncodeText(text, 0, 0, out Encoded? e, out string why))
+            dropped = false;
+            for (int i = 0; i < _nameTexts.Count; i++)
             {
-                _loss.Report("loss.defined-names", "defined names", 1, "The name '" + info.Name + "' was dropped: " + why);
-                // The name keeps its place (formulas count names by position) and refers to nothing.
-                info.Rgce = [0x1C, 0x17];
-                info.Formula = "#REF!";
-                continue;
-            }
+                (DefinedNameInfo info, string text) = _nameTexts[i];
+                // The names of PrepareNames come first in the list formulas count in.
+                if (_fctx.Unwritten.Contains(i + 1))
+                {
+                    continue;
+                }
 
-            info.Rgce = e!.Rgce;
-            info.Rgcb = e.Rgcb;
-            info.Formula = text;
+                if (!TryEncodeText(text, 0, 0, out Encoded? e, out string why, referenceResult: true, name: true))
+                {
+                    _loss.Report("loss.defined-names", "defined names", 1, "The name '" + info.Name + "' was dropped: " + why);
+                    // The name keeps its place (formulas count names by position) and refers to nothing.
+                    info.Rgce = [0x1C, 0x17];
+                    info.Rgcb = [];
+                    info.Formula = "#REF!";
+                    _fctx.Unwritten.Add(i + 1);
+                    dropped = true;
+                    continue;
+                }
+
+                info.Rgce = e!.Rgce;
+                info.Rgcb = e.Rgcb;
+                info.Formula = text;
+            }
         }
     }
 
@@ -271,7 +308,8 @@ internal sealed partial class XlsWriter
 
     // ---- formulas ----
 
-    private bool TryEncodeText(string text, int row, int col, out Encoded? encoded, out string why, bool relative = false)
+    private bool TryEncodeText(string text, int row, int col, out Encoded? encoded, out string why, bool relative = false, bool referenceResult = false, bool name = false,
+        bool arrayFormula = false, bool rule = false)
     {
         encoded = null;
         why = string.Empty;
@@ -309,12 +347,20 @@ internal sealed partial class XlsWriter
             return false;
         }
 
-        return TryEncodeTree(tree, out encoded, out why, relative ? (row, col) : null);
+        // A rule of a conditional format or a validation; a validation list is the rule that asks for a reference.
+        if (rule && RuleFormulas.Refusal(tree, referenceResult, biff8: true) is { } refused)
+        {
+            why = refused;
+            return false;
+        }
+
+        return TryEncodeTree(tree, out encoded, out why, relative ? (row, col) : null, referenceResult, arrayFormula, name);
     }
 
-    private bool TryEncodeTree(FormulaNode tree, out Encoded? encoded, out string why, (int Row, int Column)? relativeTo = null)
+    private bool TryEncodeTree(FormulaNode tree, out Encoded? encoded, out string why, (int Row, int Column)? relativeTo = null,
+        bool referenceResult = false, bool arrayFormula = false, bool name = false)
     {
-        var enc = new PtgEncoder(_fctx) { RelativeTo = relativeTo };
+        var enc = new PtgEncoder(_fctx) { RelativeTo = relativeTo, ReferenceResult = referenceResult, ArrayFormula = arrayFormula, NameFormula = name };
         if (!enc.TryEncode(tree, out byte[] rgce, out byte[] rgcb))
         {
             encoded = null;
@@ -422,7 +468,7 @@ internal sealed partial class XlsWriter
                     continue;
                 }
 
-                if (TryEncodeTree(tree, out Encoded? e, out _))
+                if (TryEncodeTree(tree, out Encoded? e, out _, arrayFormula: f.Kind == CellFormulaKind.Array))
                 {
                     into[Key(row.Row - 1, col - 1)] = e!;
                 }
@@ -435,7 +481,7 @@ internal sealed partial class XlsWriter
 
         if (dropped > 0)
         {
-            _loss.Report("loss.formulas", "formulas", dropped, "Formulas BIFF8 cannot express (newer functions, structured references, lambdas, external links) keep their cached values as constants.");
+            _loss.Report("loss.formulas", "formulas", dropped, "Formulas BIFF8 cannot express (newer functions, structured references, lambdas, functions passed by name, external links) keep their cached values as constants.");
         }
 
         if (dynamicArrays > 0)
@@ -449,8 +495,9 @@ internal sealed partial class XlsWriter
     private void CollectStrings()
     {
         long rich = 0;
-        foreach (Worksheet ws in _sheets)
+        for (int si = 0; si < _sheets.Count; si++)
         {
+            Worksheet ws = _sheets[si];
             foreach (CellRowView row in ws.Store.EnumerateRows())
             {
                 if (row.Row > MaxRows)
@@ -466,7 +513,8 @@ internal sealed partial class XlsWriter
                     }
 
                     CellValue v = row.ValueAt(i);
-                    if (v.Kind != CellValueKind.Text || row.HasFormulaAt(i))
+                    // A formula that could not be written leaves its text value as a shared string.
+                    if (v.Kind != CellValueKind.Text || (row.HasFormulaAt(i) && _formulas[si].ContainsKey(Key(row.Row - 1, row.ColumnAt(i) - 1))))
                     {
                         continue;
                     }

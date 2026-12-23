@@ -676,6 +676,11 @@ internal sealed partial class XlsImporter
         }
 
         n.Rgce = rd.Bytes(cce);
+        if (_version >= 8 && cchMenu + cchDesc + cchHelp + cchStatus == 0 && rd.Remaining > 0)
+        {
+            n.Rgcb = rd.Bytes(rd.Remaining); // the extra data of array constants
+        }
+
         if (cchMenu + cchDesc + cchHelp + cchStatus > 0)
         {
             // The strings after the formula are menu text, a description and help texts; only the description is kept.

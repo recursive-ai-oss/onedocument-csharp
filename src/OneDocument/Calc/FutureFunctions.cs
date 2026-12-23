@@ -6,7 +6,7 @@ namespace RecursiveAI.OneDocument.Calc;
 
 /// <summary>
 /// Which function names a file stores with a prefix. Functions added after the first edition of the standard are written <c>_xlfn.NAME</c>;
-/// the two that Excel treats as worksheet-only (<c>FILTER</c>, <c>SORT</c>) are written <c>_xlfn._xlws.NAME</c>. The set is the future-function
+/// those that Excel treats as worksheet-only (<c>FILTER</c>, <c>PY</c>, <c>SORT</c>) are written <c>_xlfn._xlws.NAME</c>. The set is the future-function
 /// list of the Excel extensions to the file format (the <c>future-function-list</c> and <c>worksheet-only-function-list</c> rules of its Formulas
 /// grammar), corrected by what Excel 16.0 build 20527 actually stored when each name was entered and the file saved: names the grammar lists
 /// that Excel stores bare (<c>NETWORKDAYS.INTL</c>, <c>WORKDAY.INTL</c>, <c>ISO.CEILING</c>, <c>ECMA.CEILING</c>) are left out, and names missing
@@ -43,7 +43,7 @@ public static class FutureFunctions
 
     private static readonly FrozenSet<string> Xlfn = FrozenSet.ToFrozenSet([.. Confirmed, .. GrammarOnly], StringComparer.OrdinalIgnoreCase);
 
-    private static readonly FrozenSet<string> XlfnWs = FrozenSet.ToFrozenSet(["FILTER", "SORT"], StringComparer.OrdinalIgnoreCase);
+    private static readonly FrozenSet<string> XlfnWs = FrozenSet.ToFrozenSet(["FILTER", "PY", "SORT"], StringComparer.OrdinalIgnoreCase);
 
     // True for a name, given without prefix, that a file stores with _xlfn. in front.
     internal static bool IsNewer(ReadOnlySpan<char> name)

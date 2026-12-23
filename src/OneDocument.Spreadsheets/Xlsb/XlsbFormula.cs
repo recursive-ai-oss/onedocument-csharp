@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using RecursiveAI.OneDocument.Calc;
+using RecursiveAI.OneDocument.Spreadsheets.Biff;
 
 namespace RecursiveAI.OneDocument.Xlsb;
 
@@ -763,6 +764,13 @@ public static class XlsbFormula
                     return;
                 }
 
+                // A function that only the binary formats prefix reads back bare.
+                string bare = FunctionCallNode.StripPrefix(name);
+                if (FormulaClasses.BinaryPrefix(bare).Length > 0 && FutureFunctions.PrefixFor(bare).Length == 0)
+                {
+                    name = bare;
+                }
+
                 var call = new FunctionCallNode(name, args[1..]);
                 call.LeadingSpace = nn.LeadingSpace;
                 Push(call);
@@ -806,41 +814,42 @@ public static class XlsbFormula
         return e.Run(formula, out rgce, out rgcb, out problem);
     }
 
-    private enum Cls
+    /// <summary>
+    /// Encodes the formula of a conditional format or a data validation: relative references count from the rule's first cell. Excel gives a
+    /// conditional format the classes of an array formula.
+    /// </summary>
+    internal static bool TryEncodeRule(FormulaNode formula, XlsbFormulaContext context, bool givesReference, int originRow, int originColumn, out byte[] rgce, out byte[] rgcb, out string? problem, bool conditionalFormat = false)
     {
-        Ref = 1,
-        Value = 2,
-        Array = 3,
+        if (formula.HasTrimReference())
+        {
+            return TryEncode(formula, context, XlsbFormulaKind.Name, originRow, originColumn, out rgce, out rgcb, out problem);
+        }
+
+        var e = new Encoder(context, XlsbFormulaKind.Name, originRow, originColumn, givesReference, conditionalFormat);
+        return e.Run(formula, out rgce, out rgcb, out problem);
     }
 
-    private static readonly HashSet<string> Volatile = new(StringComparer.OrdinalIgnoreCase) { "NOW", "TODAY", "RAND", "RANDBETWEEN", "OFFSET", "INDIRECT", "INFO", "CELL", "RANDARRAY" };
+    // Excel stores the parameter names of LET and LAMBDA with this prefix.
+    private const string ParameterPrefix = "_xlpm.";
 
-    // Parameters Excel stores with the array class, taken from how these functions evaluate their arguments; Excel settles it at the 1.0 gate.
-    private static readonly Dictionary<string, int> ArrayParams = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["SUMPRODUCT"] = -1, ["MMULT"] = 3, ["MDETERM"] = 1, ["MINVERSE"] = 1, ["TRANSPOSE"] = 1, ["SUMX2MY2"] = 3, ["SUMX2PY2"] = 3, ["SUMXMY2"] = 3,
-        ["LINEST"] = 3, ["LOGEST"] = 3, ["TREND"] = 7, ["GROWTH"] = 7, ["FREQUENCY"] = 3, ["CORREL"] = 3, ["COVAR"] = 3, ["PEARSON"] = 3, ["RSQ"] = 3,
-        ["SLOPE"] = 3, ["INTERCEPT"] = 3, ["STEYX"] = 3, ["FORECAST"] = 6, ["CHITEST"] = 3, ["FTEST"] = 3, ["TTEST"] = 3,
-    };
-
-    private sealed class Encoder(XlsbFormulaContext cx, XlsbFormulaKind kind, int originRow, int originColumn)
+    private sealed class Encoder(XlsbFormulaContext cx, XlsbFormulaKind kind, int originRow, int originColumn, bool? ruleGivesReference = null, bool conditionalFormat = false)
     {
         private readonly ByteBuf _rgce = new();
         private readonly ByteBuf _rgcb = new();
         private string? _problem;
         private bool _volatile;
+        private int _calls;
         private int _depth;
+        private bool _inReference;
+
+        // The names LET and LAMBDA have bound around the token being written.
+        private readonly List<string> _bound = [];
 
         public bool Run(FormulaNode root, out byte[] rgce, out byte[] rgcb, out string? problem)
         {
-            Cls rootClass = kind switch
-            {
-                XlsbFormulaKind.Array => Cls.Array,
-                XlsbFormulaKind.Name => Cls.Ref,
-                _ => Cls.Value,
-            };
-
-            Emit(root, rootClass);
+            bool reference = ruleGivesReference ?? kind == XlsbFormulaKind.Name;
+            // Excel writes the operators of a defined name on arrays.
+            Emit(root, reference ? Wanted.Reference : Wanted.Value, kind == XlsbFormulaKind.Name && ruleGivesReference is null);
             byte[] body = _rgce.ToArray();
             if (_volatile)
             {
@@ -907,7 +916,7 @@ public static class XlsbFormula
             }
         }
 
-        private void Emit(FormulaNode n, Cls cls)
+        private void Emit(FormulaNode n, Wanted wanted, bool array)
         {
             if (++_depth > MaxDepth)
             {
@@ -947,49 +956,54 @@ public static class XlsbFormula
                     Byte(0x16);
                     break;
                 case CellReferenceNode x:
-                    Cell(x, cls);
+                    Cell(x, FormulaClasses.Operand(wanted, array));
                     break;
                 case AreaReferenceNode x:
-                    AreaToken(x, cls);
+                    AreaToken(x, FormulaClasses.Operand(wanted, array));
                     break;
                 case NameNode x:
-                    EmitName(x, cls);
+                    EmitName(x, FormulaClasses.Operand(wanted, array));
                     break;
                 case StructuredReferenceNode x:
-                    EmitList(x, cls);
+                    EmitList(x, FormulaClasses.Operand(wanted, array));
                     break;
                 case ParenNode x:
-                    Emit(x.Inner, cls);
+                    Emit(x.Inner, wanted, array);
                     Byte(0x15);
                     break;
                 case UnaryNode x:
-                    EmitUnary(x, cls);
+                    EmitUnary(x, wanted, array);
                     break;
                 case PercentNode x:
-                    Emit(x.Operand, ValueClass(cls));
+                    Emit(x.Operand, Wanted.Value, array);
                     Byte(0x14);
                     break;
                 case SpillNode x:
-                    EmitCall("_xlfn.ANCHORARRAY", [x.Operand], cls);
+                    EmitCall("_xlfn.ANCHORARRAY", [x.Operand], wanted, array);
+                    break;
+                case BinaryNode x when !_inReference && ReferenceCache.IsReferenceOperator(x.Operator):
+                    EmitReference(x, wanted, array);
                     break;
                 case BinaryNode x:
-                    EmitBinary(x, cls);
+                    EmitBinary(x, array);
                     break;
                 case FunctionCallNode x:
-                    EmitCall(x.RawName, x.ArgumentArray, cls);
+                    _calls++;
+                    EmitCall(x.RawName, x.ArgumentArray, wanted, array);
+                    _calls--;
                     break;
                 case ArrayConstantNode x:
-                    EmitArray(x, cls);
+                    EmitArray(x, wanted == Wanted.Value && !array && _calls == 0 ? FormulaClasses.Value : FormulaClasses.Array);
                     break;
                 case InvokeNode x:
                     // A computed callee is the first operand of a user-defined call (function number 255), as a name is.
-                    Emit(x.Callee, Cls.Ref);
+                    Emit(x.Callee, Wanted.Reference, array);
                     foreach (FormulaNode a in x.Arguments)
                     {
-                        Emit(a, Cls.Ref);
+                        Emit(a, Wanted.Either, array);
                     }
 
-                    Ptg(0x02, cls);
+                    Ptg(0x02, FormulaClasses.Call(string.Empty, wanted, array));
                     Byte(x.Arguments.Count + 1);
                     U16(255);
                     break;
@@ -1003,8 +1017,6 @@ public static class XlsbFormula
             Spaces(n.TrailingSpace, 6, 6);
             _depth--;
         }
-
-        private static Cls ValueClass(Cls cls) => cls == Cls.Array ? Cls.Array : Cls.Value;
 
         private void EmitNumber(double v)
         {
@@ -1022,7 +1034,7 @@ public static class XlsbFormula
             _rgce.Write(s);
         }
 
-        private void Ptg(int baseId, Cls cls) => Byte(baseId | ((int)cls << 5));
+        private void Ptg(int baseId, int cls) => Byte(baseId | cls);
 
         private bool UseRelative => kind is XlsbFormulaKind.Shared or XlsbFormulaKind.Name;
 
@@ -1058,9 +1070,10 @@ public static class XlsbFormula
             return field;
         }
 
-        private void Cell(CellReferenceNode x, Cls cls)
+        private void Cell(CellReferenceNode x, int cls)
         {
-            bool rel = UseRelative;
+            // A rule stores a reference with a relative part as offsets from its first cell, an absolute one as it is.
+            bool rel = UseRelative && (ruleGivesReference is null || !x.Row.Absolute || !x.Column.Absolute);
             int field = ColField(x.Column, x.Row, rel, out int row, x.Row.Index);
             if (x.Prefix is null)
             {
@@ -1076,9 +1089,9 @@ public static class XlsbFormula
             U16(field);
         }
 
-        private void AreaToken(AreaReferenceNode x, Cls cls)
+        private void AreaToken(AreaReferenceNode x, int cls)
         {
-            bool rel = UseRelative;
+            bool rel = UseRelative && (ruleGivesReference is null || !x.Row1.Absolute || !x.Column1.Absolute || !x.Row2.Absolute || !x.Column2.Absolute);
             int r1, r2, f1, f2;
             if (x.AreaKind == AreaKind.Rows)
             {
@@ -1144,8 +1157,25 @@ public static class XlsbFormula
             U16(f2);
         }
 
-        private void EmitName(NameNode x, Cls cls)
+        private void EmitName(NameNode x, int cls)
         {
+            // A function passed by its name is a name of the file, as a newer function is.
+            if (x.Prefix is null && x.Name.StartsWith("_xleta.", StringComparison.OrdinalIgnoreCase))
+            {
+                // Excel writes it in the value class wherever it stands.
+                Ptg(0x03, FormulaClasses.Value);
+                I32(cx.EnsureName(x.Name, -1, true));
+                return;
+            }
+
+            // A parameter of LET or LAMBDA is a name of the workbook with the _xlpm. prefix.
+            if (x.Prefix is null && (x.Name.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase) || IsBound(x.Name)))
+            {
+                Ptg(0x03, cls);
+                I32(cx.EnsureName(ParameterPrefix + x.BareName, -1, true));
+                return;
+            }
+
             int sheet = -1;
             if (x.Prefix?.Sheet is { } s)
             {
@@ -1174,7 +1204,7 @@ public static class XlsbFormula
             I32(idx);
         }
 
-        private void EmitList(StructuredReferenceNode x, Cls cls)
+        private void EmitList(StructuredReferenceNode x, int cls)
         {
             int id = x.Table is null ? 0 : cx.TableIdByName?.Invoke(x.Table) ?? 0;
             XlsbTableInfo? info = id == 0 ? null : cx.TableById?.Invoke(id);
@@ -1246,7 +1276,7 @@ public static class XlsbFormula
             Byte(0x18);
             Byte(0x19);
             U16(ixti);
-            int bits = columns | (rowType << 2) | ((int)(cls == Cls.Ref ? 0 : cls == Cls.Value ? 1 : 2) << 10);
+            int bits = columns | (rowType << 2) | (((cls >> 5) - 1) << 10);
             U16(bits);
             I32(id);
             U16(first);
@@ -1267,23 +1297,23 @@ public static class XlsbFormula
             return -1;
         }
 
-        private void EmitUnary(UnaryNode x, Cls cls)
+        private void EmitUnary(UnaryNode x, Wanted wanted, bool array)
         {
             if (x.Operator == '@')
             {
-                EmitCall("_xlfn.SINGLE", [x.Operand], cls);
+                EmitCall("_xlfn.SINGLE", [x.Operand], wanted, array);
                 return;
             }
 
-            Emit(x.Operand, ValueClass(cls));
+            Emit(x.Operand, Wanted.Value, array);
             Byte(x.Operator == '-' ? 0x13 : 0x12);
         }
 
-        private void EmitBinary(BinaryNode x, Cls cls)
+        private void EmitBinary(BinaryNode x, bool array)
         {
-            Cls child = x.Operator is BinaryOperator.Range or BinaryOperator.Intersect or BinaryOperator.Union ? Cls.Ref : ValueClass(cls);
-            Emit(x.Left, child);
-            Emit(x.Right, child);
+            Wanted side = x.Operator is BinaryOperator.Range or BinaryOperator.Intersect or BinaryOperator.Union ? Wanted.Reference : Wanted.Value;
+            Emit(x.Left, side, array);
+            Emit(x.Right, side, array);
             Byte(x.Operator switch
             {
                 BinaryOperator.Add => 0x03,
@@ -1304,7 +1334,42 @@ public static class XlsbFormula
             });
         }
 
-        private void EmitArray(ArrayConstantNode x, Cls cls)
+        // A union, an intersection or a range: the token that says what it covers, then the expression ([MS-XLSB] §2.5.98.70 to §2.5.98.72).
+        private void EmitReference(BinaryNode x, Wanted wanted, bool array)
+        {
+            int cls = FormulaClasses.Operand(wanted, array);
+            bool cache = kind is XlsbFormulaKind.Cell or XlsbFormulaKind.Array;
+            int token = ReferenceCache.Classify(x, cache, cls == FormulaClasses.Reference, 1048575, 16383, out var areas, out int error);
+            Byte(token | cls);
+            if (token == ReferenceCache.Area)
+            {
+                I32(0);
+                Span<byte> s = stackalloc byte[16]; // one rectangle of four integers
+                BinaryPrimitives.WriteInt32LittleEndian(s, areas.Count);
+                _rgcb.Write(s[..4]);
+                foreach ((int r1, int r2, int c1, int c2) in areas)
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(s, r1);
+                    BinaryPrimitives.WriteInt32LittleEndian(s[4..], r2);
+                    BinaryPrimitives.WriteInt32LittleEndian(s[8..], c1);
+                    BinaryPrimitives.WriteInt32LittleEndian(s[12..], c2);
+                    _rgcb.Write(s);
+                }
+            }
+            else if (token == ReferenceCache.Error)
+            {
+                I32(error);
+            }
+
+            int length = Pos;
+            U16(0);
+            _inReference = true;
+            Emit(x, wanted, array);
+            _inReference = false;
+            Patch(length, Pos - length - 2);
+        }
+
+        private void EmitArray(ArrayConstantNode x, int cls)
         {
             CalcArray a = x.Value;
             Ptg(0x00, cls);
@@ -1350,14 +1415,30 @@ public static class XlsbFormula
             }
         }
 
-        private void EmitCall(string rawName, FormulaNode[] args, Cls cls)
+        private bool IsBound(string name) => _bound.Exists(b => b.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        private void EmitCall(string rawName, FormulaNode[] args, Wanted wanted, bool array)
         {
+            bool outer = _inReference;
+            _inReference = false;
+            EmitCallTokens(rawName, args, wanted, array);
+            _inReference = outer;
+        }
+
+        private void EmitCallTokens(string rawName, FormulaNode[] args, Wanted wanted, bool array)
+        {
+            if (IsBound(rawName))
+            {
+                rawName = ParameterPrefix + rawName;
+            }
+
             string name = FunctionCallNode.StripPrefix(rawName);
-            bool futureOrUser = rawName.Contains("_xl", StringComparison.OrdinalIgnoreCase) && !XlsbFunctionTable.TryGetId(name, out _);
+            bool parameter = rawName.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase);
+            bool futureOrUser = parameter || (rawName.Contains("_xl", StringComparison.OrdinalIgnoreCase) && !XlsbFunctionTable.TryGetId(name, out _));
             if (!futureOrUser && XlsbFunctionTable.TryGetId(name, out int id))
             {
                 XlsbFunctionTable.TryGet(id, out string canonical, out int min, out int max);
-                if (Volatile.Contains(canonical))
+                if (FormulaClasses.IsVolatile(canonical))
                 {
                     _volatile = true;
                 }
@@ -1370,16 +1451,16 @@ public static class XlsbFormula
                 switch (canonical)
                 {
                     case "IF" when args.Length is 2 or 3:
-                        EmitIf(args, cls);
+                        EmitIf(args, wanted, array);
                         return;
                     case "CHOOSE" when args.Length is >= 2 and <= 255:
-                        EmitChoose(args, cls);
+                        EmitChoose(args, wanted, array);
                         return;
                     case "IFERROR" when args.Length == 2:
-                        EmitIfError(args, cls);
+                        EmitIfError(args, wanted, array);
                         return;
                     case "SUM" when args.Length == 1:
-                        EmitArg(canonical, 0, args[0]);
+                        EmitArg(canonical, 0, args, array);
                         Byte(0x19);
                         Byte(0x10);
                         U16(0);
@@ -1388,17 +1469,17 @@ public static class XlsbFormula
 
                 for (int i = 0; i < args.Length; i++)
                 {
-                    EmitArg(canonical, i, args[i]);
+                    EmitArg(canonical, i, args, array);
                 }
 
                 if (min == max && args.Length == min)
                 {
-                    Ptg(0x01, cls);
+                    Ptg(0x01, FormulaClasses.Call(canonical, wanted, array));
                     U16(id);
                 }
                 else
                 {
-                    Ptg(0x02, cls);
+                    Ptg(0x02, FormulaClasses.Call(canonical, wanted, array));
                     Byte(args.Length);
                     U16(id);
                 }
@@ -1407,65 +1488,72 @@ public static class XlsbFormula
             }
 
             // A function newer than the file format, or one the workbook defines: its name is a defined name and the call is user-defined (255).
-            bool future = rawName.StartsWith("_xl", StringComparison.OrdinalIgnoreCase) || FutureFunctions.PrefixFor(name).Length > 0;
-            string stored = future && !rawName.StartsWith("_xl", StringComparison.OrdinalIgnoreCase) ? FutureFunctions.PrefixFor(name) + name : rawName;
+            _volatile |= FormulaClasses.IsVolatile(name);
+            bool future = rawName.StartsWith("_xl", StringComparison.OrdinalIgnoreCase) || FormulaClasses.BinaryPrefix(name).Length > 0;
+            string stored = future && !rawName.StartsWith("_xl", StringComparison.OrdinalIgnoreCase) ? FormulaClasses.BinaryPrefix(name) + name : rawName;
             int nameIndex = cx.FindName(stored, -1);
             if (nameIndex == 0)
             {
                 nameIndex = cx.EnsureName(stored, -1, future);
             }
 
-            Ptg(0x03, Cls.Value);
+            Ptg(0x03, FormulaClasses.Reference);
             I32(nameIndex);
-            foreach (FormulaNode a in args)
+            args = FileFormulas.NamedFunctions(name, args, _bound);
+
+            // A name is bound from the argument after its value in LET, and from the next one in LAMBDA.
+            bool let = name.Equals("LET", StringComparison.OrdinalIgnoreCase);
+            bool binds = let || name.Equals("LAMBDA", StringComparison.OrdinalIgnoreCase);
+            int bound = _bound.Count;
+            string? pending = null;
+            for (int i = 0; i < args.Length; i++)
             {
-                Emit(a, Cls.Ref);
+                if (binds && i < args.Length - 1 && (!let || i % 2 == 0) && args[i] is NameNode { Prefix: null } parameterName)
+                {
+                    FormulaNode[] stored2 = [.. args];
+                    stored2[i] = new NameNode(null, ParameterPrefix + parameterName.BareName) { LeadingSpace = parameterName.LeadingSpace, TrailingSpace = parameterName.TrailingSpace };
+                    EmitArg(name, i, stored2, array);
+                    if (let)
+                    {
+                        pending = parameterName.BareName;
+                    }
+                    else
+                    {
+                        _bound.Add(parameterName.BareName);
+                    }
+
+                    continue;
+                }
+
+                EmitArg(name, i, args, array);
+                if (pending is not null && i % 2 == 1)
+                {
+                    _bound.Add(pending);
+                    pending = null;
+                }
             }
 
-            Ptg(0x02, cls);
+            _bound.RemoveRange(bound, _bound.Count - bound);
+            Ptg(0x02, FormulaClasses.Call(name, wanted, array));
             Byte(args.Length + 1);
             U16(255);
         }
 
-        private void EmitArg(string function, int index, FormulaNode arg)
+        private void EmitArg(string function, int index, FormulaNode[] args, bool array)
         {
-            Cls c = Cls.Ref;
-            if (XlsbFunctionTable.TryGetId(function, out int id) && XlsbFunctionTable.TryGet(id, out _, out _, out _))
-            {
-                c = ParamClass(function, index);
-            }
-
-            Emit(arg, c);
+            (Wanted wanted, bool arr) = FormulaClasses.Argument(function, index, args.Length, array, kind == XlsbFormulaKind.Array || conditionalFormat);
+            Emit(args[index], wanted, arr);
         }
 
-        private static Cls ParamClass(string function, int index)
+        private void EmitIf(FormulaNode[] args, Wanted wanted, bool array)
         {
-            if (ArrayParams.TryGetValue(function, out int mask) && (mask == -1 || (mask & (1 << index)) != 0))
-            {
-                return Cls.Array;
-            }
-
-            return ValueParams.Contains(function) ? Cls.Value : Cls.Ref;
-        }
-
-        // Functions whose parameters are plain values: a reference passed to one is read as a value.
-        private static readonly HashSet<string> ValueParams = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "ABS", "ACOS", "ASIN", "ATAN", "ATAN2", "COS", "SIN", "TAN", "EXP", "LN", "LOG", "LOG10", "SQRT", "INT", "ROUND", "ROUNDUP", "ROUNDDOWN", "MOD", "POWER", "SIGN",
-            "LEFT", "RIGHT", "MID", "LEN", "UPPER", "LOWER", "PROPER", "TRIM", "TEXT", "VALUE", "CONCATENATE", "FIND", "SEARCH", "SUBSTITUTE", "REPT", "EXACT", "CHAR", "CODE",
-            "DATE", "TIME", "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "WEEKDAY", "NOT", "ISNA", "ISERROR", "ISERR", "ISNUMBER", "ISTEXT", "ISBLANK", "ISLOGICAL", "FLOOR", "CEILING",
-            "PI", "FIXED", "DOLLAR", "TRUNC", "CLEAN", "DATEVALUE", "TIMEVALUE", "EDATE", "EOMONTH", "N", "T",
-        };
-
-        private void EmitIf(FormulaNode[] args, Cls cls)
-        {
-            Emit(args[0], Cls.Value);
+            EmitArg("IF", 0, args, array);
             int ifAt = Pos;
             Byte(0x19);
             Byte(0x02);
             U16(0);
             int trueStart = Pos;
-            Emit(args[1], cls == Cls.Ref ? Cls.Ref : cls);
+            EmitArg("IF", 1, args, array);
             int gotoAt1 = Pos;
             Byte(0x19);
             Byte(0x08);
@@ -1474,7 +1562,7 @@ public static class XlsbFormula
             int gotoAt2 = -1;
             if (args.Length == 3)
             {
-                Emit(args[2], cls == Cls.Ref ? Cls.Ref : cls);
+                EmitArg("IF", 2, args, array);
                 gotoAt2 = Pos;
                 Byte(0x19);
                 Byte(0x08);
@@ -1482,7 +1570,7 @@ public static class XlsbFormula
             }
 
             int funcAt = Pos;
-            Ptg(0x02, cls);
+            Ptg(0x02, FormulaClasses.Call("IF", wanted, array));
             Byte(args.Length);
             U16(1);
             int end = Pos;
@@ -1497,30 +1585,30 @@ public static class XlsbFormula
             _ = funcAt;
         }
 
-        private void EmitIfError(FormulaNode[] args, Cls cls)
+        private void EmitIfError(FormulaNode[] args, Wanted wanted, bool array)
         {
-            Emit(args[0], Cls.Value);
+            EmitArg("IFERROR", 0, args, array);
             int attrAt = Pos;
             Byte(0x19);
             Byte(0x80);
             U16(0);
             int start = Pos;
-            Emit(args[1], Cls.Value);
+            EmitArg("IFERROR", 1, args, array);
             int gotoAt = Pos;
             Byte(0x19);
             Byte(0x08);
             U16(0);
             int afterGoto = Pos;
-            Ptg(0x01, cls);
+            Ptg(0x01, FormulaClasses.Call("IFERROR", wanted, array));
             U16(0x01E0);
             int end = Pos;
-            Patch(attrAt + 2, afterGoto - start);
+            Patch(attrAt + 2, gotoAt - start);
             Patch(gotoAt + 2, end - afterGoto - 1);
         }
 
-        private void EmitChoose(FormulaNode[] args, Cls cls)
+        private void EmitChoose(FormulaNode[] args, Wanted wanted, bool array)
         {
-            Emit(args[0], Cls.Value);
+            EmitArg("CHOOSE", 0, args, array);
             int n = args.Length - 1;
             int chooseAt = Pos;
             Byte(0x19);
@@ -1536,7 +1624,7 @@ public static class XlsbFormula
             var ends = new List<int>();
             for (int i = 1; i <= n; i++)
             {
-                Emit(args[i], cls == Cls.Ref ? Cls.Ref : cls);
+                EmitArg("CHOOSE", i, args, array);
                 gotoAts.Add(Pos);
                 Byte(0x19);
                 Byte(0x08);
@@ -1544,14 +1632,15 @@ public static class XlsbFormula
                 ends.Add(Pos);
             }
 
-            Ptg(0x02, cls);
+            Ptg(0x02, FormulaClasses.Call("CHOOSE", wanted, array));
             Byte(args.Length);
             U16(100);
             int end = Pos;
             Patch(chooseAt + 4, 2 * n + 2);
             for (int i = 0; i < n; i++)
             {
-                Patch(chooseAt + 6 + (2 * i), ends[i] - afterChoose);
+                // Excel counts these from the start of the offset table, not from its end as [MS-XLSB] reads.
+                Patch(chooseAt + 6 + (2 * i), ends[i] - afterChoose + (2 * n) + 2);
                 Patch(gotoAts[i] + 2, end - ends[i] - 1);
             }
         }

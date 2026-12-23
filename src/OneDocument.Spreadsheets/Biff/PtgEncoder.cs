@@ -1,11 +1,12 @@
 using System.Globalization;
 using RecursiveAI.OneDocument.Calc;
+using RecursiveAI.OneDocument.Xlsb;
 
 namespace RecursiveAI.OneDocument.Spreadsheets.Biff;
 
 /// <summary>
-/// Encodes a formula tree as BIFF8 tokens ([MS-XLS] §2.5.198), the inverse of <see cref="PtgDecoder"/>. References are written in the
-/// reference class and no evaluation hints (<c>PtgAttrIf</c>, <c>PtgAttrGoto</c>, <c>PtgAttrSpace</c>) are written; the tree does not carry them.
+/// Encodes a formula tree as BIFF8 tokens ([MS-XLS] §2.5.198), the inverse of <see cref="PtgDecoder"/>. Each operand and call is written
+/// in the reference, value or array class its place asks for (<see cref="FormulaClasses"/>), and no jump hints (<c>PtgAttrIf</c>, <c>PtgAttrGoto</c>, <c>PtgAttrSpace</c>) are written; the tree does not carry them.
 /// Anything the encoder cannot express (structured references, lambdas, spill) makes <see cref="TryEncode"/> return false.
 /// </summary>
 internal sealed class PtgEncoder
@@ -30,6 +31,22 @@ internal sealed class PtgEncoder
     /// <summary>The reason the last <see cref="TryEncode"/> failed.</summary>
     public string? Reason => _why;
 
+    /// <summary>
+    /// True where the whole formula has to give a reference (a defined name, the source of a validation list); elsewhere it gives a value
+    /// ([MS-XLS] §2.5.198.104 Rgce, the rule for each kind of formula).
+    /// </summary>
+    public bool ReferenceResult { get; set; }
+
+    /// <summary>True for the body of an array formula, where function parameters that take a value take an array.</summary>
+    public bool ArrayFormula { get; set; }
+
+    /// <summary>True for a defined name, whose operators Excel writes on arrays.</summary>
+    public bool NameFormula { get; set; }
+
+    private bool _volatile;
+    private int _calls;
+    private bool _inReference;
+
     /// <summary>Encodes a formula.</summary>
     /// <param name="node">The tree.</param>
     /// <param name="rgce">The tokens.</param>
@@ -40,6 +57,9 @@ internal sealed class PtgEncoder
         _rgce.Clear();
         _rgcb.Clear();
         _why = null;
+        _volatile = false;
+        _calls = 0;
+        _inReference = false;
         if (node.HasTrimReference())
         {
             _why = "trim references";
@@ -50,7 +70,7 @@ internal sealed class PtgEncoder
 
         try
         {
-            Emit(node);
+            Emit(node, ReferenceResult ? Wanted.Reference : Wanted.Value, NameFormula);
         }
         catch (NotSupportedException ex)
         {
@@ -60,7 +80,8 @@ internal sealed class PtgEncoder
             return false;
         }
 
-        rgce = [.. _rgce];
+        // PtgAttrSemi marks a formula that is calculated every time ([MS-XLS] §2.5.198.41).
+        rgce = _volatile ? [0x19, 0x01, 0, 0, .. _rgce] : [.. _rgce];
         rgcb = [.. _rgcb];
         return true;
     }
@@ -79,7 +100,7 @@ internal sealed class PtgEncoder
         W((int)(v >> 16));
     }
 
-    private void Emit(FormulaNode n)
+    private void Emit(FormulaNode n, Wanted wanted, bool array)
     {
         switch (n)
         {
@@ -114,15 +135,20 @@ internal sealed class PtgEncoder
                 B(x.Value ? 1 : 0);
                 break;
             case ErrorNode x:
-                EmitError(x);
+                EmitError(x, FormulaClasses.Operand(wanted, array));
                 break;
             case MissingNode:
                 B(0x16);
                 break;
             case CellReferenceNode x:
+                if (x.Row.Index > 0x10000 || x.Column.Index > 0x100)
+                {
+                    throw new NotSupportedException("A reference lies outside the 65,536 x 256 grid of BIFF8.");
+                }
+
                 if (x.Prefix is null && RelativeTo is { } bse && (!x.Row.Absolute || !x.Column.Absolute))
                 {
-                    B(0x2C);
+                    B(0x0C | FormulaClasses.Operand(wanted, array));
                     W(x.Row.Absolute ? x.Row.Index - 1 : (x.Row.Index - 1 - bse.Row) & 0xFFFF);
                     W((x.Column.Absolute ? x.Column.Index - 1 : (x.Column.Index - 1 - bse.Column) & 0x3FFF) | (x.Column.Absolute ? 0 : 0x4000) | (x.Row.Absolute ? 0 : 0x8000));
                     break;
@@ -130,11 +156,11 @@ internal sealed class PtgEncoder
 
                 if (x.Prefix is null)
                 {
-                    B(0x24);
+                    B(0x04 | FormulaClasses.Operand(wanted, array));
                 }
                 else
                 {
-                    B(0x3A);
+                    B(0x1A | FormulaClasses.Operand(wanted, array));
                     W(Ixti(x.Prefix));
                 }
 
@@ -142,37 +168,96 @@ internal sealed class PtgEncoder
                 W(ColWord(x.Column, x.Row));
                 break;
             case AreaReferenceNode x:
-                EmitArea(x);
+                EmitArea(x, FormulaClasses.Operand(wanted, array));
                 break;
             case NameNode x:
-                EmitName(x);
+                EmitName(x, FormulaClasses.Operand(wanted, array));
                 break;
             case FunctionCallNode x:
-                EmitCall(x);
+                _calls++;
+                EmitCall(x, wanted, array);
+                _calls--;
+                break;
+            case UnaryNode { Operator: '@' } x:
+                EmitNewerOperator("_xlfn.SINGLE", x.Operand, wanted, array);
+                break;
+            case SpillNode x:
+                EmitNewerOperator("_xlfn.ANCHORARRAY", x.Operand, wanted, array);
                 break;
             case UnaryNode x when x.Operator is '-' or '+':
-                Emit(x.Operand);
+                Emit(x.Operand, Wanted.Value, array);
                 B(x.Operator == '-' ? 0x13 : 0x12);
                 break;
             case PercentNode x:
-                Emit(x.Operand);
+                Emit(x.Operand, Wanted.Value, array);
                 B(0x14);
                 break;
             case ParenNode x:
-                Emit(x.Inner);
+                Emit(x.Inner, wanted, array);
                 B(0x15);
                 break;
+            case BinaryNode x when !_inReference && ReferenceCache.IsReferenceOperator(x.Operator):
+                EmitReference(x, wanted, array);
+                break;
             case BinaryNode x:
-                Emit(x.Left);
-                Emit(x.Right);
+                Wanted side = x.Operator is BinaryOperator.Range or BinaryOperator.Intersect or BinaryOperator.Union ? Wanted.Reference : Wanted.Value;
+                Emit(x.Left, side, array);
+                Emit(x.Right, side, array);
                 B(BinaryToken(x.Operator));
                 break;
             case ArrayConstantNode x:
-                EmitArray(x);
+                EmitArray(x, wanted == Wanted.Value && !array && _calls == 0 ? FormulaClasses.Value : FormulaClasses.Array);
                 break;
             default:
                 throw new NotSupportedException("A " + n.Kind + " node has no BIFF8 token.");
         }
+    }
+
+    // The spill operator and implicit intersection are calls of functions newer than the format.
+    private void EmitNewerOperator(string function, FormulaNode operand, Wanted wanted, bool array)
+    {
+        _calls++;
+        EmitCall(new FunctionCallNode(function, [operand]), wanted, array);
+        _calls--;
+    }
+
+    // A union, an intersection or a range: the token that says what it covers, then the expression ([MS-XLS] §2.5.198.69 to §2.5.198.71).
+    private void EmitReference(BinaryNode x, Wanted wanted, bool array)
+    {
+        int cls = FormulaClasses.Operand(wanted, array);
+        int token = ReferenceCache.Classify(x, RelativeTo is null && !NameFormula, cls == FormulaClasses.Reference, 0xFFFF, 0xFF, out var areas, out int error);
+        B(token | cls);
+        if (token == ReferenceCache.Area)
+        {
+            D(0);
+            AddExtra(areas.Count);
+            foreach ((int r1, int r2, int c1, int c2) in areas)
+            {
+                AddExtra(r1);
+                AddExtra(r2);
+                AddExtra(c1);
+                AddExtra(c2);
+            }
+        }
+        else if (token == ReferenceCache.Error)
+        {
+            D((uint)error);
+        }
+
+        int length = _rgce.Count;
+        W(0);
+        _inReference = true;
+        Emit(x, wanted, array);
+        _inReference = false;
+        int cce = _rgce.Count - length - 2;
+        _rgce[length] = (byte)cce;
+        _rgce[length + 1] = (byte)(cce >> 8);
+    }
+
+    private void AddExtra(int v)
+    {
+        _rgcb.Add((byte)v);
+        _rgcb.Add((byte)(v >> 8));
     }
 
     private static int BinaryToken(BinaryOperator op) => op switch
@@ -222,11 +307,11 @@ internal sealed class PtgEncoder
     private static int ColWord(RefCoord col, RefCoord row) =>
         ((col.Index - 1) & 0x3FFF) | (col.Absolute ? 0 : 0x4000) | (row.Absolute ? 0 : 0x8000);
 
-    private void EmitError(ErrorNode x)
+    private void EmitError(ErrorNode x, int cls)
     {
         if (x.Error == CalcError.Ref && x.Prefix is not null)
         {
-            B(0x3C);
+            B(0x1C | cls);
             W(Ixti(x.Prefix));
             D(0);
             return;
@@ -247,15 +332,15 @@ internal sealed class PtgEncoder
         });
     }
 
-    private void EmitArea(AreaReferenceNode x)
+    private void EmitArea(AreaReferenceNode x, int cls)
     {
         if (x.Prefix is null)
         {
-            B(0x25);
+            B(0x05 | cls);
         }
         else
         {
-            B(0x3B);
+            B(0x1B | cls);
             W(Ixti(x.Prefix));
         }
 
@@ -284,7 +369,7 @@ internal sealed class PtgEncoder
 
         if (x.Prefix is null && RelativeTo is { } bse && x.AreaKind == AreaKind.Cells && (!x.Row1.Absolute || !x.Column1.Absolute || !x.Row2.Absolute || !x.Column2.Absolute))
         {
-            _rgce[^1] = 0x2D;
+            _rgce[^1] = (byte)(0x0D | cls);
             W(x.Row1.Absolute ? r1 : (r1 - bse.Row) & 0xFFFF);
             W(x.Row2.Absolute ? r2 : (r2 - bse.Row) & 0xFFFF);
             W((x.Column1.Absolute ? c1 : (c1 - bse.Column) & 0x3FFF) | (x.Column1.Absolute ? 0 : 0x4000) | (x.Row1.Absolute ? 0 : 0x8000));
@@ -298,15 +383,26 @@ internal sealed class PtgEncoder
         W((c2 & 0x3FFF) | (x.Column2.Absolute ? 0 : 0x4000) | (x.Row2.Absolute ? 0 : 0x8000));
     }
 
-    private void EmitName(NameNode x)
+    private void EmitName(NameNode x, int cls)
     {
+        // Excel turns a formula of an .xls file that passes a function by its name into #VALUE!, in the files it saves itself too.
+        if (x.Prefix is null && x.Name.StartsWith("_xleta.", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotSupportedException("Excel cannot read a function passed by its name from BIFF8.");
+        }
+
         int index = NameIndex(x.Name, x.Prefix?.Sheet);
         if (index < 0)
         {
             throw new NotSupportedException("The name " + x.Name + " is not defined in the workbook's name table.");
         }
 
-        B(0x23);
+        if (_ctx.Unwritten.Contains(index))
+        {
+            throw new NotSupportedException("The name " + x.Name + " could not be written.");
+        }
+
+        B(0x03 | cls);
         W(index);
         W(0);
     }
@@ -357,40 +453,75 @@ internal sealed class PtgEncoder
         return at;
     }
 
-    private void EmitCall(FunctionCallNode x)
+    private void EmitCall(FunctionCallNode x, Wanted wanted, bool array)
     {
-        int tab = FunctionTable.IndexOf(x.Name);
-        int fixedArgs = tab >= 0 ? FunctionTable.FixedArgs(tab) : -1;
-        if (tab >= 0 && x.RawName.Length == x.Name.Length)
+        string name = x.Name;
+        int id = XlsbFunctionTable.TryGetId(name, out int found) ? found : -1;
+        bool bare = x.RawName.Length == name.Length;
+        if (FormulaClasses.IsVolatile(name))
         {
-            foreach (FormulaNode a in x.Arguments)
-            {
-                Emit(a);
-            }
+            _volatile = true;
+        }
 
-            if (fixedArgs == x.Arguments.Count)
+        // As Excel stores them: the Thai functions and those of Excel 2007 go by their _xlfn. name, the former add-in functions
+        // (numbers 384 to 476) by a name of the add-in book.
+        bool thai = id is >= 368 and <= 378;
+        bool builtIn = id >= 0 && id < 380 && !thai && bare;
+        bool addIn = id is >= 384 and <= 476;
+        if (!builtIn)
+        {
+            // Function 255 takes the name as its first argument.
+            if (addIn)
             {
-                B(0x21);
-                W(tab);
+                AddInName(name);
             }
             else
             {
-                if (x.Arguments.Count > 127)
-                {
-                    throw new NotSupportedException("A call has more than 127 arguments.");
-                }
-
-                B(0x22);
-                B(x.Arguments.Count);
-                W(tab);
+                string prefix = thai || id >= 380 ? "_xlfn." : FormulaClasses.BinaryPrefix(name);
+                FunctionName(bare && prefix.Length > 0 ? prefix + name : x.RawName);
             }
-
-            return;
         }
 
-        // A user-defined or newer function: its name is the first argument of function 255.
-        // The workbook file stores such a function as a hidden name with the _xlfn. prefix and calls it through function 255.
-        string stored = x.RawName.StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ? x.RawName : "_xlfn." + x.Name;
+        bool outer = _inReference;
+        _inReference = false;
+        FormulaNode[] arguments = FileFormulas.NamedFunctions(name, [.. x.Arguments], []);
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            (Wanted w, bool arr) = FormulaClasses.Argument(name, i, x.Arguments.Count, array, ArrayFormula);
+            Emit(arguments[i], w, arr);
+        }
+
+        _inReference = outer;
+
+        int cls = FormulaClasses.Call(name, wanted, array);
+        int count = x.Arguments.Count + (builtIn ? 0 : 1);
+        if (count > 127)
+        {
+            throw new NotSupportedException("A call has more than 127 arguments.");
+        }
+
+        if (builtIn && id == 4 && count == 1)
+        {
+            // SUM of one argument is PtgAttrSum ([MS-XLS] §2.5.198.42).
+            B(0x19);
+            B(0x10);
+            W(0);
+        }
+        else if (builtIn && FunctionTable.FixedArgs(id) == count)
+        {
+            B(0x01 | cls);
+            W(id);
+        }
+        else
+        {
+            B(0x02 | cls);
+            B(count);
+            W(builtIn ? id : 255);
+        }
+    }
+
+    private void FunctionName(string stored)
+    {
         int idx = NameIndex(stored, null);
         if (idx < 0)
         {
@@ -398,20 +529,47 @@ internal sealed class PtgEncoder
             idx = _ctx.Names.Count;
         }
 
-        B(0x23);
-        W(idx);
-        W(0);
-        foreach (FormulaNode a in x.Arguments)
+        if (_ctx.Unwritten.Contains(idx))
         {
-            Emit(a);
+            throw new NotSupportedException("The name " + stored + " could not be written.");
         }
 
-        B(0x22);
-        B(x.Arguments.Count + 1);
-        W(255);
+        B(0x03 | FormulaClasses.Reference);
+        W(idx);
+        W(0);
     }
 
-    private void EmitArray(ArrayConstantNode x)
+    // PtgNameX ([MS-XLS] §2.5.198.77) into the add-in book: its EXTERNSHEET entry names no sheet.
+    private void AddInName(string name)
+    {
+        int book = _ctx.Books.FindIndex(b => b.IsAddIn);
+        if (book < 0)
+        {
+            _ctx.Books.Add(new SupBook { IsAddIn = true });
+            book = _ctx.Books.Count - 1;
+        }
+
+        List<string> names = _ctx.Books[book].ExternNames;
+        int at = names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+        {
+            names.Add(name.ToUpperInvariant());
+            at = names.Count - 1;
+        }
+
+        int xti = _ctx.Xti.FindIndex(t => t.Book == book);
+        if (xti < 0)
+        {
+            _ctx.Xti.Add((book, -2, -2));
+            xti = _ctx.Xti.Count - 1;
+        }
+
+        B(0x19 | FormulaClasses.Reference);
+        W(xti);
+        D((uint)(at + 1));
+    }
+
+    private void EmitArray(ArrayConstantNode x, int cls)
     {
         CalcArray a = x.Value;
         if (a.Columns > 256 || a.Rows > 65536)
@@ -419,7 +577,8 @@ internal sealed class PtgEncoder
             throw new NotSupportedException("An array constant is larger than BIFF8 allows.");
         }
 
-        B(0x20);
+        // An array constant is a value only where one value is asked for.
+        B(cls);
         for (int i = 0; i < 7; i++)
         {
             B(0);

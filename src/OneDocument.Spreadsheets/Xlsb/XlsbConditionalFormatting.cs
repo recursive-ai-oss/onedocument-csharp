@@ -535,10 +535,21 @@ internal static class XlsbConditionalFormatting
             flags |= 0x02;
         }
 
+        // The formulas of the rule, and those of its value points.
+        IEnumerable<string> formulas = rule.Elements("formula").Take(3).Select(static f => f.InnerText).Concat(
+            rule.ChildElements.SelectMany(static c => c.Elements("cfvo")).Where(static v => v.Str("type", "num") is not ("min" or "max"))
+                .Select(static v => v.Str("val")));
+        if (formulas.Select(f => fw.RuleRefusal(f, false)).FirstOrDefault(static r => r is not null) is { } refused)
+        {
+            loss.Report("loss.xlsb-conditional-format-rule", "conditional formatting rule Excel cannot hold", 1,
+                "A conditional formatting rule Excel does not open in an .xlsb file, such as one with " + refused + ", is left out.");
+            return false;
+        }
+
         var rgces = new List<(byte[] Rgce, byte[] Rgcb)>();
         foreach (MarkupNode f in rule.Elements("formula").Take(3))
         {
-            if (!fw.TryEncode(f.InnerText, row, col, "a conditional formatting rule", out byte[] rgce, out byte[] rgcb))
+            if (!fw.TryEncode(f.InnerText, row, col, "a conditional formatting rule", out byte[] rgce, out byte[] rgcb, conditionalFormat: true))
             {
                 return false;
             }
@@ -652,12 +663,12 @@ internal static class XlsbConditionalFormatting
         bool hasFormula = false;
         if (vt == 7)
         {
-            hasFormula = fw.TryEncode(val, row, col, "a conditional formatting value", out rgce, out rgcb);
+            hasFormula = fw.TryEncode(val, row, col, "a conditional formatting value", out rgce, out rgcb, conditionalFormat: true);
         }
         else if (vt is 1 or 4 or 5 && val.Length > 0 && !double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out num))
         {
             // A formula where a number is expected (Excel writes these as formulas with a numeric type).
-            hasFormula = fw.TryEncode(val, row, col, "a conditional formatting value", out rgce, out rgcb);
+            hasFormula = fw.TryEncode(val, row, col, "a conditional formatting value", out rgce, out rgcb, conditionalFormat: true);
         }
 
         d.Number(num);

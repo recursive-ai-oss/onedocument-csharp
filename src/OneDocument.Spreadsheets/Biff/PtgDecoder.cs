@@ -21,6 +21,9 @@ internal sealed class FormulaContext
     /// <summary>BIFF5 EXTERNSHEET entries: the sheet name inside this workbook, or null for an external one.</summary>
     public List<string?> Biff5Externs { get; init; } = [];
 
+    // One-based positions of names the writer could not write; formulas using them are not written either.
+    public HashSet<int> Unwritten { get; } = [];
+
     /// <summary>Names (NAME records) in file order, the target of PtgName.</summary>
     public List<DefinedNameInfo> Names { get; init; } = [];
 

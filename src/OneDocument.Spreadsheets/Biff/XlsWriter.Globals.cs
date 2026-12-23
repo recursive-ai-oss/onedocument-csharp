@@ -120,15 +120,31 @@ internal sealed partial class XlsWriter
     {
         foreach (SupBook sb in _fctx.Books)
         {
-            if (!sb.IsInternal)
-            {
-                continue;
-            }
-
             var b = new BiffBuffer();
-            b.U16(_sheets.Count);
-            b.U16(0x0401);
-            _s.Record(0x01AE, b);
+            if (sb.IsInternal)
+            {
+                b.U16(_sheets.Count);
+                b.U16(0x0401);
+                _s.Record(0x01AE, b);
+            }
+            else if (sb.IsAddIn)
+            {
+                b.U16(1);
+                b.U16(0x3A01);
+                _s.Record(0x01AE, b);
+                foreach (string name in sb.ExternNames)
+                {
+                    // ExternName ([MS-XLS] §2.4.105) with an AddinUdf: the name and a #REF! formula.
+                    var e = new BiffBuffer();
+                    e.U16(0);
+                    e.U32(0);
+                    e.String8(name);
+                    e.U16(2);
+                    e.U8(0x1C);
+                    e.U8(0x17);
+                    _s.Record(0x0023, e);
+                }
+            }
         }
 
         if (_fctx.Xti.Count > 0)
@@ -169,7 +185,9 @@ internal sealed partial class XlsWriter
             b.U16(0);
             b.U16(n.SheetScope + 1);
             b.U8(0);
-            b.U8(n.Comment.Length > 255 ? 255 : n.Comment.Length);
+            // A comment is left out where the formula has extra data, so that where that data ends needs no counting.
+            string comment = n.Rgcb.Length > 0 ? string.Empty : n.Comment.Length > 255 ? n.Comment[..255] : n.Comment;
+            b.U8(comment.Length);
             b.U8(0);
             b.U8(0);
             if (n.IsBuiltIn)
@@ -183,10 +201,10 @@ internal sealed partial class XlsWriter
             }
 
             b.Bytes(n.Rgce);
-            if (n.Comment.Length > 0)
+            b.Bytes(n.Rgcb);
+            if (comment.Length > 0)
             {
-                string c = n.Comment.Length > 255 ? n.Comment[..255] : n.Comment;
-                b.StringNoCount(c);
+                b.StringNoCount(comment);
             }
 
             _s.Record(0x0018, b);

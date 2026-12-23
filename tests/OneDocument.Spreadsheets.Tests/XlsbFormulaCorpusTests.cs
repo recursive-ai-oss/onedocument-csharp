@@ -9,8 +9,8 @@ namespace RecursiveAI.OneDocument.Spreadsheets.Tests;
 /// <summary>Formula token round trips over every function of the binary function table and over the calc grids' formulas.</summary>
 public partial class XlsbFormulaCorpusTests
 {
-    // The file form spells newer functions with the _xlfn. prefix; the parser accepts both, so compare without it.
-    private static string Canon(FormulaNode n) => FormulaPrinter.Print(n, new FormulaPrintOptions { Form = FormulaForm.Display }).Replace("_xlfn.", string.Empty).Replace("_xlpm.", string.Empty).Replace("_xlws.", string.Empty);
+    // The file form spells newer functions, parameters and functions passed by name with prefixes; the parser accepts both, so compare without them.
+    private static string Canon(FormulaNode n) => FormulaPrinter.Print(n, new FormulaPrintOptions { Form = FormulaForm.Display }).Replace("_xlfn.", string.Empty).Replace("_xlpm.", string.Empty).Replace("_xlws.", string.Empty).Replace("_xleta.", string.Empty);
 
     // Number literals compare through the token bytes (the printer shows 15 digits); the text comparison sees their position only.
     private static string Shape(string canon) => NumberLiteral().Replace(canon, "#");

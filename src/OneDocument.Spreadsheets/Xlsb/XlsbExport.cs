@@ -218,6 +218,7 @@ internal static class XlsbExport
             }
         }
 
+        Func<IReadOnlyList<string>> sharedStrings = XlsbSheetWriter.SharedStringTexts(src.Parts, context);
         OpcPackage opc = OpcPackage.Create(wb.Limits);
         var done = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (string order in new[] { "sheet", "strings", "comments", "table", "styles", "workbook" })
@@ -233,7 +234,7 @@ internal static class XlsbExport
                 ReadOnlyMemory<byte> bytes = p.GetBytes();
                 done[p.Name] = kind switch
                 {
-                    "sheet" => XlsbSheetWriter.FromXml(bytes, context, p.Name, cx, fonts, loss),
+                    "sheet" => XlsbSheetWriter.FromXml(bytes, context, p.Name, cx, fonts, loss, sharedStrings),
                     "strings" => XlsbSharedStringsPart.FromXml(bytes, context, p.Name, fonts),
                     "comments" => XlsbCommentsPart.FromXml(bytes, context, p.Name, fonts),
                     "table" => XlsbTablePart.FromXml(bytes, context, p.Name, cx, loss),

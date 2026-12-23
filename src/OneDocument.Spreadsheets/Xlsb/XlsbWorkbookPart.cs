@@ -219,6 +219,24 @@ internal static class XlsbWorkbookPart
 
     private static string Display(RawName n) => (n.Flags & (1 << 5)) != 0 ? "_xlnm." + n.Name : n.Name;
 
+    // A name that stands for something newer than the format ([MS-XLSB] §2.4.720 BrtName), with the flags Excel gives it: hidden, future
+    // function and procedure, and for a function (_xlfn.) also "function". Its formula is #NAME?. A procedure has four more strings after the
+    // comment. Without these flags Excel does not know a function passed by its name (_xleta.).
+    private static void FutureName(XlsbRecordData d, string name, int sheet)
+    {
+        d.U32(name.StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ? 0x0002000Bu : 0x00020009u);
+        d.U8(0);
+        d.I32(sheet);
+        d.WideString(name);
+        d.U32(2);
+        d.Bytes([0x1C, 0x1D]);
+        d.U32(0);
+        for (int i = 0; i < 5; i++)
+        {
+            d.NullableWideString(null);
+        }
+    }
+
     private static RawName ReadName(ReadOnlySpan<byte> d)
     {
         var f = new XlsbRecordFields(d);
@@ -704,14 +722,7 @@ internal static class XlsbWorkbookPart
             }
             else if (n.Is("futureName") && n.NamespaceUri == XlsbMarkup.Namespace)
             {
-                d.U32(1u << 17);
-                d.U8(0);
-                d.I32(-1);
-                d.WideString(n.Str("name"));
-                d.U32(2);
-                d.Bytes([0x1C, 0x1D]);
-                d.U32(0);
-                d.NullableWideString(null);
+                FutureName(d, n.Str("name"), -1);
             }
             else
             {
@@ -727,14 +738,21 @@ internal static class XlsbWorkbookPart
         {
             XlsbDefinedName n = cx.Names[i];
             var d = new XlsbRecordData();
-            d.U32(n.IsFutureFunction ? 1u << 17 : 0u);
-            d.U8(0);
-            d.I32(n.SheetIndex);
-            d.WideString(n.Name);
-            d.U32(2);
-            d.Bytes([0x1C, 0x1D]);
-            d.U32(0);
-            d.NullableWideString(null);
+            if (n.IsFutureFunction)
+            {
+                FutureName(d, n.Name, n.SheetIndex);
+            }
+            else
+            {
+                d.U32(0);
+                d.U8(0);
+                d.I32(n.SheetIndex);
+                d.WideString(n.Name);
+                d.U32(2);
+                d.Bytes([0x1C, 0x1D]);
+                d.U32(0);
+                d.NullableWideString(null);
+            }
             nameRecords.Add(d.Span.ToArray());
         }
 

@@ -496,7 +496,7 @@ internal sealed class XlsbBook : IDisposable
             PartInfo info = _byHub[hubName];
             byte[] bin = kind switch
             {
-                Kind.Worksheet => XlsbSheetWriter.FromXml(hp.GetBytes(), _context, hubName, cx, fonts, loss),
+                Kind.Worksheet => XlsbSheetWriter.FromXml(hp.GetBytes(), _context, hubName, cx, fonts, loss, XlsbSheetWriter.SharedStringTexts(Hub.Parts, _context)),
                 Kind.SharedStrings => XlsbSharedStringsPart.FromXml(hp.GetBytes(), _context, hubName, fonts),
                 Kind.Comments => XlsbCommentsPart.FromXml(hp.GetBytes(), _context, hubName, fonts),
                 Kind.Table => XlsbTablePart.FromXml(hp.GetBytes(), _context, hubName, cx, loss),
@@ -600,7 +600,7 @@ internal sealed class XlsbBook : IDisposable
             kind = Kind.Worksheet;
             sourceName = SourceNameOf(hubName);
             sourceType = SheetBinType;
-            bytes = XlsbSheetWriter.FromXml(hp.GetBytes(), _context, hubName, cx, fonts, loss);
+            bytes = XlsbSheetWriter.FromXml(hp.GetBytes(), _context, hubName, cx, fonts, loss, XlsbSheetWriter.SharedStringTexts(Hub.Parts, _context));
         }
         else if (string.Equals(type, StylesXmlType, StringComparison.OrdinalIgnoreCase) || string.Equals(type, SharedStringsXmlType, StringComparison.OrdinalIgnoreCase))
         {

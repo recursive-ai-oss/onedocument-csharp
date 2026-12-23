@@ -425,8 +425,16 @@ internal sealed class XlsbFeatureWriter(XlsbRecordWriter w, XlsbRecordData d, Op
         return null;
     }
 
+    /// <summary>
+    /// What Excel does not take in the formula of a conditional format or a validation, or null (also for text that does not parse,
+    /// which the encoding reports). <paramref name="list"/> is true for the source of a validation list.
+    /// </summary>
+    internal string? RuleRefusal(string text, bool list) =>
+        text.Length > 0 && FormulaParser.TryParse(text, out FormulaNode? node, out _, new FormulaParserOptions { Limits = context.Limits }) && node is not null
+            ? Spreadsheets.Biff.RuleFormulas.Refusal(node, list, biff8: false) : null;
+
     /// <summary>Encodes a formula (reference offsets are relative to the given cell); false when it cannot be parsed.</summary>
-    internal bool TryEncode(string text, int originRow, int originColumn, string what, out byte[] rgce, out byte[] rgcb)
+    internal bool TryEncode(string text, int originRow, int originColumn, string what, out byte[] rgce, out byte[] rgcb, bool givesReference = false, bool conditionalFormat = false)
     {
         rgce = [];
         rgcb = [];
@@ -436,7 +444,7 @@ internal sealed class XlsbFeatureWriter(XlsbRecordWriter w, XlsbRecordData d, Op
             return false;
         }
 
-        if (!XlsbFormula.TryEncode(node, cx, XlsbFormulaKind.Name, originRow, originColumn, out rgce, out rgcb, out string? problem))
+        if (!XlsbFormula.TryEncodeRule(node, cx, givesReference, originRow, originColumn, out rgce, out rgcb, out string? problem, conditionalFormat))
         {
             loss.Report("loss.xlsb-formula-approximated", "formula written approximately", 1, "A formula could not be encoded exactly: " + problem);
         }
@@ -445,7 +453,7 @@ internal sealed class XlsbFeatureWriter(XlsbRecordWriter w, XlsbRecordData d, Op
     }
 
     /// <summary>Writes <c>cce, rgce, cb, rgcb</c> for a formula; false when it cannot be parsed.</summary>
-    internal bool WriteFormula(string text, int originRow, int originColumn, string what, XlsbRecordData target)
+    internal bool WriteFormula(string text, int originRow, int originColumn, string what, XlsbRecordData target, bool givesReference = false)
     {
         if (text.Length == 0)
         {
@@ -454,7 +462,7 @@ internal sealed class XlsbFeatureWriter(XlsbRecordWriter w, XlsbRecordData d, Op
             return true;
         }
 
-        if (!TryEncode(text, originRow, originColumn, what, out byte[] rgce, out byte[] rgcb))
+        if (!TryEncode(text, originRow, originColumn, what, out byte[] rgce, out byte[] rgcb, givesReference))
         {
             return false;
         }
@@ -529,8 +537,17 @@ internal sealed class XlsbFeatureWriter(XlsbRecordWriter w, XlsbRecordData d, Op
             rec.NullableWideString(v.GetAttribute("promptTitle"));
             rec.NullableWideString(v.GetAttribute("prompt"));
             string what = "a data validation on " + v.Str("sqref");
-            if (!WriteFormula(v.Element("formula1").IsNull ? string.Empty : v.Element("formula1").InnerText, row, col, what, rec)
-                || !WriteFormula(v.Element("formula2").IsNull ? string.Empty : v.Element("formula2").InnerText, row, col, what, rec))
+            string formula1 = v.Element("formula1").IsNull ? string.Empty : v.Element("formula1").InnerText;
+            string formula2 = v.Element("formula2").IsNull ? string.Empty : v.Element("formula2").InnerText;
+            bool list = v.Str("type") == "list";
+            if ((RuleRefusal(formula1, list) ?? RuleRefusal(formula2, false)) is { } refused)
+            {
+                loss.Report("loss.xlsb-validation-dropped", "data validation Excel cannot hold", 1,
+                    "A data validation Excel does not open in an .xlsb file, such as one with " + refused + ", is not written.");
+                continue;
+            }
+
+            if (!WriteFormula(formula1, row, col, what, rec, list) || !WriteFormula(formula2, row, col, what, rec))
             {
                 continue;
             }

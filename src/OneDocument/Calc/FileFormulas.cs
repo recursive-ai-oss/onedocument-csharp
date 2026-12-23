@@ -123,6 +123,21 @@ internal static class FileFormulas
         };
     }
 
+    // The arguments of a call as a file holds them, where one of them is a built-in function passed by its name. For the binary
+    // formats, which write tokens and not text.
+    public static FormulaNode[] NamedFunctions(string function, FormulaNode[] arguments, IEnumerable<string> bound)
+    {
+        int slot = FunctionSlot(function, arguments.Length);
+        if (slot < 0 || slot >= arguments.Length || ByName(arguments[slot], new HashSet<string>(bound, StringComparer.OrdinalIgnoreCase)) is not { } named)
+        {
+            return arguments;
+        }
+
+        FormulaNode[] args = [.. arguments];
+        args[slot] = named;
+        return args;
+    }
+
     // The argument of these functions that takes a function, or -1.
     private static int FunctionSlot(string function, int count) => function.ToUpperInvariant() switch
     {

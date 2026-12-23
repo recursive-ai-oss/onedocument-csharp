@@ -1,8 +1,10 @@
+using RecursiveAI.OneDocument.Packaging;
 using System.Globalization;
 using System.Linq;
 using RecursiveAI.OneDocument.Calc;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Markup;
+using RecursiveAI.OneDocument.Spreadsheets;
 
 namespace RecursiveAI.OneDocument.Xlsb;
 
@@ -11,20 +13,41 @@ internal static class XlsbSheetWriter
 {
     private static readonly string[] Panes = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
 
-    public static byte[] FromXml(ReadOnlyMemory<byte> xml, OpenContext context, string partName, XlsbFormulaContext cx, XlsbFontTable fonts, ILossSink loss)
+    /// <summary>The plain text of each shared string among the parts, read when first asked for.</summary>
+    public static Func<IReadOnlyList<string>> SharedStringTexts(IEnumerable<IPackagePart> parts, OpenContext context)
+    {
+        List<string>? texts = null;
+        return () =>
+        {
+            if (texts is null)
+            {
+                IPackagePart? p = parts.FirstOrDefault(x => string.Equals(x.ContentType, XlsbBook.SharedStringsXmlType, StringComparison.OrdinalIgnoreCase));
+                texts = p is null ? [] : [.. MarkupDocument.Parse(p.GetBytes(), context, p.Name).Root.Elements("si").Select(SheetWriter.StringItem)];
+            }
+
+            return texts;
+        };
+    }
+
+    public static byte[] FromXml(ReadOnlyMemory<byte> xml, OpenContext context, string partName, XlsbFormulaContext cx, XlsbFontTable fonts, ILossSink loss, Func<IReadOnlyList<string>> sharedStrings)
     {
         MarkupDocument doc = MarkupDocument.Parse(xml, context, partName);
         using var ms = new MemoryStream();
-        var w = new SheetWriter(ms, context, partName, cx, fonts, loss, doc.Root);
+        var w = new SheetWriter(ms, context, partName, cx, fonts, loss, doc.Root, sharedStrings);
         w.Run();
         return ms.ToArray();
     }
 
-    private sealed class SheetWriter(Stream sink, OpenContext context, string partName, XlsbFormulaContext cx, XlsbFontTable fonts, ILossSink loss, MarkupNode root)
+    private sealed record ArrayFormula(int R1, int R2, int C1, int C2, byte[] Rgce, byte[] Rgcb);
+
+    private sealed class SheetWriter(Stream sink, OpenContext context, string partName, XlsbFormulaContext cx, XlsbFontTable fonts, ILossSink loss, MarkupNode root, Func<IReadOnlyList<string>> sharedStrings)
     {
         private readonly XlsbRecordWriter _w = new(sink);
         private readonly XlsbRecordData _d = new();
-        private readonly List<(int R1, int R2, int C1, int C2)> _arrays = [];
+        // The array formulas written as such, by the cells they cover, and the style of the covered cell being written that the sheet does not hold.
+        private readonly RangeCover<ArrayFormula> _arrays = new(context.Limits);
+        private readonly List<(int First, int Last, int Style)> _columnStyles = [];
+        private int _unheldStyle;
         private readonly Dictionary<int, (FormulaNode Node, int Row, int Column)> _shared = [];
         private double _defaultRowHeight = 15;
         private XlsbFeatureWriter? _featuresField;
@@ -35,13 +58,10 @@ internal static class XlsbSheetWriter
             _w.Write(XlsbRecordType.BeginSheet);
             MarkupNode sheetPr = root.Element("sheetPr");
             WriteSheetPr(sheetPr);
-            foreach (MarkupNode f in root.Element("sheetData").Elements("row").SelectMany(r => r.Elements("c")))
+            CoverArrays(root.Element("sheetData"));
+            foreach (MarkupNode col in root.Element("cols").Elements("col"))
             {
-                MarkupNode fn = f.Element("f");
-                if (!fn.IsNull && fn.Str("t") == "array" && XlsbAddress.TryParseRange(fn.Str("ref"), out int r1, out int r2, out int c1, out int c2))
-                {
-                    _arrays.Add((r1, r2, c1, c2));
-                }
+                _columnStyles.Add((col.Int("min", 1) - 1, col.Int("max", col.Int("min", 1)) - 1, col.Int("style")));
             }
 
             _defaultRowHeight = root.Element("sheetFormatPr").Dbl("defaultRowHeight", 15);
@@ -69,6 +89,18 @@ internal static class XlsbSheetWriter
                     case "dimension":
                         if (XlsbAddress.TryParseRange(c.Str("ref"), out int a, out int b, out int cc1, out int cc2))
                         {
+                            // The used range includes every cell an array covers.
+                            foreach (int row in _arrays.Rows)
+                            {
+                                a = Math.Min(a, row);
+                                b = Math.Max(b, row);
+                                foreach (int column in _arrays.Columns(row, []))
+                                {
+                                    cc1 = Math.Min(cc1, column);
+                                    cc2 = Math.Max(cc2, column);
+                                }
+                            }
+
                             _d.I32(a);
                             _d.I32(b);
                             _d.I32(cc1);
@@ -408,38 +440,25 @@ internal static class XlsbSheetWriter
                 }
             }
 
-            int nextRow = 0;
-            foreach (MarkupNode row in sheetData.Elements("row"))
+            // Rows that only an array reaches, written in order among those of the sheet.
+            var unheld = new Queue<int>(_arrays.Rows);
+            foreach ((int r, MarkupNode row) in Rows(sheetData))
             {
-                int r = row.GetAttribute("r") is not null ? row.Int("r") - 1 : nextRow;
-                nextRow = r + 1;
-                var cells = new List<(int Col, MarkupNode Node)>();
-                int nextCol = 0;
-                foreach (MarkupNode c in row.Elements("c"))
+                while (unheld.TryPeek(out int u) && u <= r)
                 {
-                    int col = nextCol;
-                    if (c.GetAttribute("r") is { } addr && XlsbAddress.TryCell(addr, out _, out int ac))
+                    unheld.Dequeue();
+                    if (u < r)
                     {
-                        col = ac;
-                    }
-
-                    cells.Add((col, c));
-                    nextCol = col + 1;
-                }
-
-                WriteRowHeader(row, r, cells);
-                foreach ((int col, MarkupNode node) in cells)
-                {
-                    WriteCell(r, col, node);
-                }
-
-                foreach (MarkupNode extra in row.ChildElements)
-                {
-                    if (extra.TryRaw(out int t, out byte[] data))
-                    {
-                        _w.Write(t, data);
+                        WriteRow(u, default);
                     }
                 }
+
+                WriteRow(r, row);
+            }
+
+            while (unheld.TryDequeue(out int u))
+            {
+                WriteRow(u, default);
             }
 
             foreach (MarkupNode m in root.ChildElements)
@@ -451,6 +470,102 @@ internal static class XlsbSheetWriter
             }
 
             _w.Write(XlsbRecordType.EndSheetData);
+        }
+
+        private static IEnumerable<(int Row, MarkupNode Node)> Rows(MarkupNode sheetData)
+        {
+            int next = 0;
+            foreach (MarkupNode row in sheetData.Elements("row"))
+            {
+                int r = row.GetAttribute("r") is not null ? row.Int("r") - 1 : next;
+                next = r + 1;
+                yield return (r, row);
+            }
+        }
+
+        private static List<(int Col, MarkupNode Node)> Cells(MarkupNode row)
+        {
+            var cells = new List<(int Col, MarkupNode Node)>();
+            int next = 0;
+            foreach (MarkupNode c in row.Elements("c"))
+            {
+                int col = next;
+                if (c.GetAttribute("r") is { } address && XlsbAddress.TryCell(address, out _, out int ac))
+                {
+                    col = ac;
+                }
+
+                cells.Add((col, c));
+                next = col + 1;
+            }
+
+            return cells;
+        }
+
+        // The arrays whose formula is on the first cell of the range and can be encoded. Any other is written as an ordinary formula, so no
+        // cell ever points at an array record that is not there.
+        private void CoverArrays(MarkupNode sheetData)
+        {
+            foreach ((int r, MarkupNode row) in Rows(sheetData))
+            {
+                foreach ((int col, MarkupNode c) in Cells(row))
+                {
+                    MarkupNode f = c.Element("f");
+                    if (f.IsNull || f.Str("t") != "array" || !XlsbAddress.TryParseRange(f.Str("ref"), out int r1, out int r2, out int c1, out int c2)
+                        || r1 != r || c1 != col || Parse(f.InnerText, r, col) is not { } node || CallsPython(node))
+                    {
+                        continue;
+                    }
+
+                    bool exact = XlsbFormula.TryEncode(node, cx, XlsbFormulaKind.Array, r, col, out byte[] rgce, out byte[] rgcb, out string? problem);
+                    if (rgce.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    if (!exact)
+                    {
+                        loss.Report("loss.xlsb-formula-approximated", "formula written approximately", 1, "A formula could not be encoded exactly: " + problem);
+                    }
+
+                    _arrays.Add(r1, r2, c1, c2, new ArrayFormula(r1, r2, c1, c2, rgce, rgcb));
+                }
+            }
+        }
+
+        private void WriteRow(int r, MarkupNode row)
+        {
+            List<(int Col, MarkupNode Node)> cells = Cells(row);
+            if (_arrays.HasRow(r))
+            {
+                var held = new Dictionary<int, MarkupNode>();
+                foreach ((int col, MarkupNode node) in cells)
+                {
+                    held[col] = node;
+                }
+
+                cells = [.. _arrays.Columns(r, held.Keys).Select(col => (col, held.GetValueOrDefault(col)))];
+            }
+
+            WriteRowHeader(row, r, cells);
+            foreach ((int col, MarkupNode node) in cells)
+            {
+                if (node.IsNull)
+                {
+                    _unheldStyle = row.Bool("customFormat") ? row.Int("s") : _columnStyles.Find(x => col >= x.First && col <= x.Last).Style;
+                }
+
+                WriteCell(r, col, node);
+            }
+
+            foreach (MarkupNode extra in row.ChildElements)
+            {
+                if (extra.TryRaw(out int t, out byte[] data))
+                {
+                    _w.Write(t, data);
+                    _w.Write(t, data);
+                }
+            }
         }
 
         private void WriteRowHeader(MarkupNode row, int r, List<(int Col, MarkupNode Node)> cells)
@@ -485,7 +600,7 @@ internal static class XlsbSheetWriter
         private void CellHead(int col, MarkupNode c)
         {
             _d.I32(col);
-            _d.I32(c.Int("s") & 0xFFFFFF);
+            _d.I32((c.IsNull ? _unheldStyle : c.Int("s")) & 0xFFFFFF);
         }
 
         private void WriteCell(int row, int col, MarkupNode c)
@@ -494,24 +609,33 @@ internal static class XlsbSheetWriter
             MarkupNode v = c.Element("v");
             string type = c.Str("t", "n");
             string text = v.IsNull ? string.Empty : v.InnerText;
-            bool inArrayFollower = false;
-            (int Row, int Col) arrayMaster = default;
-            if (f.IsNull)
+            ArrayFormula? array = _arrays.Find(row, col);
+            if (array is not null && !f.IsNull && (array.R1 != row || array.C1 != col))
             {
-                foreach ((int r1, int r2, int c1, int c2) in _arrays)
-                {
-                    if (row >= r1 && row <= r2 && col >= c1 && col <= c2)
-                    {
-                        inArrayFollower = true;
-                        arrayMaster = (r1, c1);
-                        break;
-                    }
-                }
+                array = null;
             }
 
-            if (!f.IsNull || inArrayFollower)
+            if (!f.IsNull || array is not null)
             {
-                WriteFormulaCell(row, col, c, f, type, text, !v.IsNull, inArrayFollower, arrayMaster);
+                bool hasValue = !v.IsNull;
+                // A formula cell holds its text itself; the other cells of an array are read as constants and may hold it elsewhere.
+                if (type is "s" or "inlineStr" or "d")
+                {
+                    if (type == "s")
+                    {
+                        IReadOnlyList<string> strings = sharedStrings();
+                        text = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int at) && at >= 0 && at < strings.Count ? strings[at] : string.Empty;
+                    }
+                    else if (type == "inlineStr")
+                    {
+                        text = StringItem(c.Element("is"));
+                        hasValue = true;
+                    }
+
+                    type = "str";
+                }
+
+                WriteFormulaCell(row, col, c, f, type, text, hasValue, array);
                 return;
             }
 
@@ -575,6 +699,25 @@ internal static class XlsbSheetWriter
                 _d.Number(number);
                 _w.Write(XlsbRecordType.CellReal, _d);
             }
+        }
+
+        // The text of a string item without its formatting and phonetic runs (ECMA-376 Part 1 §18.4.8).
+        internal static string StringItem(MarkupNode item)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (MarkupNode child in item.ChildElements)
+            {
+                if (child.Is("t"))
+                {
+                    text.Append(XlsbSharedStringsPart.Decode(child.InnerText));
+                }
+                else if (child.Is("r"))
+                {
+                    text.Append(XlsbSharedStringsPart.Decode(child.Element("t").InnerText));
+                }
+            }
+
+            return text.ToString();
         }
 
         private void InlineString(int col, MarkupNode c)
@@ -655,27 +798,19 @@ internal static class XlsbSheetWriter
             return null;
         }
 
-        private void WriteFormulaCell(int row, int col, MarkupNode c, MarkupNode f, string type, string text, bool hasValue, bool arrayFollower, (int Row, int Col) master)
+        private void WriteFormulaCell(int row, int col, MarkupNode c, MarkupNode f, string type, string text, bool hasValue, ArrayFormula? array)
         {
             string ft = f.IsNull ? string.Empty : f.Str("t");
             byte[] rgce = [];
             byte[] rgcb = [];
-            bool arrayMaster = ft == "array";
             FormulaNode? node = null;
-            if (arrayFollower)
+            if (array is not null)
             {
+                // Every cell of an array points at its first cell ([MS-XLSB] §2.5.98.40 PtgExp).
                 rgce = new byte[5];
                 rgce[0] = 0x01;
-                BitConverter.TryWriteBytes(rgce.AsSpan(1), master.Row);
-                rgcb = BitConverter.GetBytes(master.Col);
-            }
-            else if (arrayMaster)
-            {
-                rgce = new byte[5];
-                rgce[0] = 0x01;
-                BitConverter.TryWriteBytes(rgce.AsSpan(1), row);
-                rgcb = BitConverter.GetBytes(col);
-                node = Parse(f.InnerText, row, col);
+                BitConverter.TryWriteBytes(rgce.AsSpan(1), array.R1);
+                rgcb = BitConverter.GetBytes(array.C1);
             }
             else if (ft == "shared")
             {
@@ -704,7 +839,13 @@ internal static class XlsbSheetWriter
                 node = Parse(f.InnerText, row, col);
             }
 
-            if (node is not null && !arrayMaster)
+            if (node is not null && CallsPython(node))
+            {
+                loss.Report("loss.xlsb-formula-python", "Python formulas", 1, "A formula that calls PY is written as its cached value: Excel does not open an .xlsb file that holds it.");
+                node = null;
+            }
+
+            if (node is not null)
             {
                 if (!XlsbFormula.TryEncode(node, cx, XlsbFormulaKind.Cell, row, col, out rgce, out rgcb, out string? problem))
                 {
@@ -738,27 +879,31 @@ internal static class XlsbSheetWriter
             _d.U32((uint)rgcb.Length);
             _d.Bytes(rgcb);
             _w.Write(type2, _d);
-            if (arrayMaster && node is not null)
+            if (array is not null && array.R1 == row && array.C1 == col)
             {
-                if (XlsbAddress.TryParseRange(f.Str("ref"), out int r1, out int r2, out int c1, out int c2))
-                {
-                    if (!XlsbFormula.TryEncode(node, cx, XlsbFormulaKind.Array, row, col, out byte[] arce, out byte[] arcb, out string? problem))
-                    {
-                        loss.Report("loss.xlsb-formula-approximated", "formula written approximately", 1, "A formula could not be encoded exactly: " + problem);
-                    }
-
-                    _d.I32(r1);
-                    _d.I32(r2);
-                    _d.I32(c1);
-                    _d.I32(c2);
-                    _d.U8(f.Bool("ca") ? 1 : 0);
-                    _d.U32((uint)arce.Length);
-                    _d.Bytes(arce);
-                    _d.U32((uint)arcb.Length);
-                    _d.Bytes(arcb);
-                    _w.Write(XlsbRecordType.ArrFmla, _d);
-                }
+                _d.I32(array.R1);
+                _d.I32(array.R2);
+                _d.I32(array.C1);
+                _d.I32(array.C2);
+                _d.U8(f.Bool("ca") ? 1 : 0);
+                _d.U32((uint)array.Rgce.Length);
+                _d.Bytes(array.Rgce);
+                _d.U32((uint)array.Rgcb.Length);
+                _d.Bytes(array.Rgcb);
+                _w.Write(XlsbRecordType.ArrFmla, _d);
             }
+        }
+
+        private static bool CallsPython(FormulaNode node)
+        {
+            bool found = false;
+            FormulaRewriter.Rewrite(node, n =>
+            {
+                found |= n is FunctionCallNode call && call.Name.EndsWith("PY", StringComparison.OrdinalIgnoreCase)
+                    && FunctionCallNode.StripPrefix(call.Name).Equals("PY", StringComparison.OrdinalIgnoreCase);
+                return null;
+            });
+            return found;
         }
 
         private void WriteValueOnly(int row, int col, MarkupNode c, string type, string text)
