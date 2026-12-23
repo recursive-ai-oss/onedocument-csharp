@@ -11,7 +11,7 @@ namespace RecursiveAI.OneDocument.Spreadsheets.Biff;
 internal sealed partial class XlsImporter
 {
     /// <summary>One Obj record of a sheet: its type (<c>ot</c>), identifier, and the embedding storage it names, if any.</summary>
-    private readonly record struct ObjInfo(int Type, int Id, string? Storage);
+    private readonly record struct ObjInfo(int Type, int Id, string? Storage, int Flags, int DrawingAt);
 
     /// <summary>An embedded object ready to be written: its storage, what the storage says about it, the preview picture and the cell anchor of its shape.</summary>
     private sealed record OleOut(OleStorageImage Storage, OleObjectInfo Info, Blip? Preview, int[] Anchor, int ObjIndex);
@@ -50,7 +50,7 @@ internal sealed partial class XlsImporter
         }
 
         byte[] stream = f.Drawing.SelectMany(x => x).ToArray();
-        var pictures = new List<(int Blip, int[] Anchor, int Obj)>();
+        var pictures = new List<(int Blip, int[] Anchor, int Obj, int Offset)>();
         int clientShapes = 0;
         CollectPictures(stream, 0, stream.Length, pictures, 0, ref clientShapes);
         if (clientShapes != f.Objects.Count)
@@ -62,7 +62,7 @@ internal sealed partial class XlsImporter
         }
 
         List<Blip?> blips = Blips();
-        foreach ((int blipIndex, int[] anchor, int obj) in pictures)
+        foreach ((int blipIndex, int[] anchor, int obj, int _) in pictures)
         {
             if (obj < 0 || f.Objects[obj].Storage is not { } name)
             {

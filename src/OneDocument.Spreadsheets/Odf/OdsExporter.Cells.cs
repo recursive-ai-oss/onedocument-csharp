@@ -121,8 +121,33 @@ internal sealed partial class OdsExporter
         sb.Append("</table:table>");
     }
 
+    // Drawn shapes are named with their places, in one report at the end of the export; pictures and charts are reported with the parts.
+    private readonly List<string> _lostShapes = [];
+    private long _lostShapeCount;
+
+    private void ReportShapePlaces()
+    {
+        if (_lostShapeCount > 0)
+        {
+            long more = _lostShapeCount - _lostShapes.Count;
+            Lost("loss.drawing-shapes", "drawing shapes", "Not written: " + string.Join("; ", _lostShapes) + (more > 0 ? "; and " + more.ToString(CultureInfo.InvariantCulture) + " more" : string.Empty) + ".", _lostShapeCount);
+        }
+    }
+
     private void ReportSheetLosses(Worksheet ws)
     {
+        foreach (DrawingObject o in DrawingObjects.Read(_wb, ws))
+        {
+            if (o.Kind is not ("picture" or "chart"))
+            {
+                _lostShapeCount++;
+                if (_lostShapes.Count < 20)
+                {
+                    _lostShapes.Add(o.Kind + " at " + o.Place);
+                }
+            }
+        }
+
         foreach (string local in new[] { "drawing", "legacyDrawingHF", "picture", "oleObjects", "controls", "tableParts" })
         {
             if (!FrameChild(ws, local).IsNull)

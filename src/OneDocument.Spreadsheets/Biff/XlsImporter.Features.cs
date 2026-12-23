@@ -72,8 +72,10 @@ internal sealed partial class XlsImporter
         public readonly List<ObjInfo> Objects = [];
         public List<OleOut>? Ole;
         public readonly HashSet<int> OleTaken = [];
-        public long Shapes;
-        public long Controls;
+        public readonly Dictionary<int, TextInfo> Texts = [];
+        public readonly List<long> RowStarts = [];
+        public long[]? ColumnStarts;
+        public int DrawingLength;
     }
 
     private SheetFeatureData _sheetFeatures = new();
@@ -216,7 +218,9 @@ internal sealed partial class XlsImporter
                 {
                     RecordReader rd = RecordReader.Open(_rs, i, withContinues: true, out int last);
                     i = last;
-                    f.Drawing.Add(rd.RestJoined());
+                    byte[] part = rd.RestJoined();
+                    f.Drawing.Add(part);
+                    f.DrawingLength += part.Length;
                     break;
                 }
 
@@ -419,6 +423,7 @@ internal sealed partial class XlsImporter
         int id = -1;
         int pictFlags = -1;
         int pictFmla = -1;
+        int flags = 0;
         while (p + 4 <= r.Length)
         {
             int ft = U16(r, p);
@@ -429,15 +434,7 @@ internal sealed partial class XlsImporter
                 id = U16(r, p + 6);
                 f.LastObjectType = type;
                 f.LastObjectId = id;
-                // ot: 0x08 picture, 0x19 note, 0x14 drop-down (filter and validation arrows), 0x06 chart; the rest are drawn shapes or controls.
-                if (type is 0x01 or 0x02 or 0x03 or 0x04 or 0x05 or 0x09 or 0x0E or 0x1E or 0x00)
-                {
-                    f.Shapes++;
-                }
-                else if (type is not (0x08 or 0x19 or 0x14 or 0x06))
-                {
-                    f.Controls++;
-                }
+                flags = cb >= 6 ? U16(r, p + 8) : 0; // FtCmo: fLocked 0x0001, fPrint 0x0010
             }
             else if (ft == 0x08 && cb >= 2)
             {
@@ -456,7 +453,7 @@ internal sealed partial class XlsImporter
             p += 4 + cb;
         }
 
-        f.Objects.Add(new ObjInfo(type, id, EmbeddingStorage(r, type, pictFlags, pictFmla)));
+        f.Objects.Add(new ObjInfo(type, id, EmbeddingStorage(r, type, pictFlags, pictFmla), flags, f.DrawingLength));
     }
 
     // [MS-XLS] §2.5.150 FtPictFmla: an embedded OLE object (ot 8, fDde and fPrstm clear) names its embedding storage "MBD" and the eight hex
@@ -477,27 +474,6 @@ internal sealed partial class XlsImporter
         }
 
         return "MBD" + U32(r, pos).ToString("X8", CultureInfo.InvariantCulture);
-    }
-
-    // [MS-XLS] §2.4.329 TxO: the text of a text box or note is in the CONTINUE records after it, led by a flag byte.
-    private void TextObject(BiffRecord r, ref int i)
-    {
-        SheetFeatureData f = _sheetFeatures;
-        int cchText = U16(r, 10);
-        RecordReader rd = RecordReader.Open(_rs, i, withContinues: true, out int last);
-        i = last;
-        if (cchText == 0 || rd.RemainingInPart == rd.Remaining)
-        {
-            return;
-        }
-
-        rd.Skip(rd.RemainingInPart);
-        byte flag = rd.U8();
-        string text = rd.Chars(cchText, (flag & 1) != 0, Encoding.Latin1);
-        if (f.LastObjectType == 0x19 && f.LastObjectId >= 0)
-        {
-            f.ObjectTexts[f.LastObjectId] = text;
-        }
     }
 
     // ---- data validation ----
@@ -1140,23 +1116,11 @@ internal sealed partial class XlsImporter
 
         WriteComments(sc, rels, RelId);
         WriteDrawing(sc, rels, RelId);
-        if (f.Shapes > 0 && !_drawingConverted)
-        {
-            _lossCounts["loss.drawing-shapes"] = _lossCounts.GetValueOrDefault("loss.drawing-shapes") + f.Shapes;
-        }
-
-        if (f.Controls > 0)
-        {
-            _lossCounts["loss.form-controls"] = _lossCounts.GetValueOrDefault("loss.form-controls") + f.Controls;
-        }
-
         if (ws.PartName is { } pn && rels.Count > 0)
         {
             _wb.Package.SetRelationships(pn, rels);
         }
     }
-
-    private bool _drawingConverted;
 
     // ---- comments ----
 

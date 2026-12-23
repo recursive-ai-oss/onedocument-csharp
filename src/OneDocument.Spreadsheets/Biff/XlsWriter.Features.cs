@@ -581,7 +581,6 @@ internal sealed partial class XlsWriter
                     MarkupDocument d = MarkupDocument.Parse(part.GetBytes(), _wb.OpenContext, part.Name);
                     long pics = 0;
                     long charts = 0;
-                    long shapes = 0;
                     foreach (MarkupNode n in All(d.Root))
                     {
                         switch (n.LocalNameString)
@@ -591,10 +590,6 @@ internal sealed partial class XlsWriter
                                 break;
                             case "graphicFrame":
                                 charts++;
-                                break;
-                            case "sp":
-                            case "cxnSp":
-                                shapes++;
                                 break;
                         }
                     }
@@ -608,15 +603,10 @@ internal sealed partial class XlsWriter
                     {
                         _loss.Report("loss.charts", "charts", charts, "Charts are not written.");
                     }
-
-                    if (shapes > 0)
-                    {
-                        _loss.Report("loss.drawing-shapes", "drawing shapes", shapes, "Drawing shapes are not written.");
-                    }
                 }
                 catch (OfficeException)
                 {
-                    _loss.Report("loss.drawing-shapes", "drawing shapes", 1, "A drawing that could not be read was not written.");
+                    // Reported with the shapes of the drawing.
                 }
             }
         }

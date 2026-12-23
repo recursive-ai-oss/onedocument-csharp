@@ -100,7 +100,9 @@ internal sealed partial class XlsWriter
         return sb.ToString();
     }
 
-    private int TotalNotes() => Enumerable.Range(0, _sheets.Count).Sum(i => Notes(i).Count);
+    private int ShapeCount(int si) => Notes(si).Count + Boxes(si).Count;
+
+    private int TotalShapes() => Enumerable.Range(0, _sheets.Count).Sum(ShapeCount);
 
     private static void Escher(BiffBuffer b, int ver, int inst, int type, int length)
     {
@@ -109,13 +111,13 @@ internal sealed partial class XlsWriter
         b.U32((uint)length);
     }
 
-    // The drawing of a sheet with notes gets the number 1, 2, ... in order; its shapes are numbered from drawing*1024.
+    // The drawing of a sheet with notes or text shapes gets the number 1, 2, ... in order; its shapes are numbered from drawing*1024.
     private int DrawingNumber(int si)
     {
         int n = 0;
         for (int i = 0; i <= si; i++)
         {
-            if (Notes(i).Count > 0)
+            if (ShapeCount(i) > 0)
             {
                 n++;
             }
@@ -130,9 +132,9 @@ internal sealed partial class XlsWriter
         var clusters = new List<(int Drawing, int Shapes)>();
         for (int i = 0; i < _sheets.Count; i++)
         {
-            if (Notes(i).Count > 0)
+            if (ShapeCount(i) > 0)
             {
-                clusters.Add((DrawingNumber(i), Notes(i).Count));
+                clusters.Add((DrawingNumber(i), ShapeCount(i)));
             }
         }
 
@@ -206,7 +208,9 @@ internal sealed partial class XlsWriter
     {
         _ = ws;
         List<NoteOut> notes = Notes(si);
-        if (notes.Count == 0)
+        List<BoxOut> boxes = Boxes(si);
+        int count = boxes.Count + notes.Count;
+        if (count == 0)
         {
             return;
         }
@@ -214,12 +218,17 @@ internal sealed partial class XlsWriter
         int drawing = DrawingNumber(si);
         int baseId = drawing * 1024;
         var shapes = new List<byte[]>();
+        for (int k = 0; k < boxes.Count; k++)
+        {
+            shapes.Add(BoxShape(boxes[k], baseId + 1 + k));
+        }
+
         for (int k = 0; k < notes.Count; k++)
         {
             NoteOut n = notes[k];
             var sp = new BiffBuffer();
             Escher(sp, 2, 202, 0xF00A, 8);
-            sp.U32((uint)(baseId + 1 + k));
+            sp.U32((uint)(baseId + 1 + boxes.Count + k));
             sp.U32(0x00000A00);
             var opt = new BiffBuffer();
             foreach ((int id, uint value) in NoteProperties)
@@ -265,27 +274,42 @@ internal sealed partial class XlsWriter
         var head = new BiffBuffer();
         Escher(head, 0xF, 0, 0xF002, drawingLength);
         Escher(head, 0, drawing, 0xF008, 8);
-        head.U32((uint)(notes.Count + 1));
-        head.U32((uint)(baseId + notes.Count));
+        head.U32((uint)(count + 1));
+        head.U32((uint)(baseId + count));
         Escher(head, 0xF, 0, 0xF003, groupLength);
         Escher(head, 0xF, 0, 0xF004, patriarch.Length);
         head.Bytes(patriarch.Span);
         head.Bytes(shapes[0]);
         _s.Record(0x00EC, head);
-        for (int k = 0; k < notes.Count; k++)
+        for (int k = 0; k < count; k++)
         {
             if (k > 0)
             {
                 _s.Record(0x00EC, shapes[k]);
             }
 
-            WriteNoteObject(k + 1);
-            // [MS-XLS] §2.4.178 (MsoDrawing) and [MS-ODRAW] OfficeArtClientTextbox: the text box marker of a note is a record of its own
+            if (k < boxes.Count)
+            {
+                WriteShapeObject(boxes[k], k + 1);
+            }
+            else
+            {
+                WriteNoteObject(k + 1);
+            }
+
+            // [MS-XLS] §2.4.178 (MsoDrawing) and [MS-ODRAW] OfficeArtClientTextbox: the text box marker of a shape is a record of its own
             // between the Obj and the TxO, while the lengths of its shape container and of the containers above it count it.
             var textbox = new BiffBuffer();
             Escher(textbox, 0, 0, 0xF00D, 0);
             _s.Record(0x00EC, textbox);
-            WriteTextObject(notes[k].Text);
+            if (k < boxes.Count)
+            {
+                WriteShapeText(boxes[k]);
+            }
+            else
+            {
+                WriteTextObject(notes[k - boxes.Count].Text);
+            }
         }
 
         for (int k = 0; k < notes.Count; k++)
@@ -295,7 +319,7 @@ internal sealed partial class XlsWriter
             b.U16(n.Row);
             b.U16(n.Col);
             b.U16(0);
-            b.U16(k + 1);
+            b.U16(boxes.Count + k + 1);
             string author = n.Author.Length > 54 ? n.Author[..54] : n.Author;
             b.String16(author);
             b.U8(0);
@@ -323,15 +347,17 @@ internal sealed partial class XlsWriter
         _s.Record(0x005D, b);
     }
 
+    private void WriteTextObject(string text) => WriteTextObject(text, 0x0012, 0, [(0, 0)]);
+
     // [MS-XLS] §2.4.329 TxO: the text and its formatting runs follow in CONTINUE records, each text part led by a flag byte.
-    private void WriteTextObject(string text)
+    private void WriteTextObject(string text, int flags, int rotation, IReadOnlyList<(int Start, int Font)> formats)
     {
         var b = new BiffBuffer();
-        b.U16(0x0012);
-        b.U16(0);
+        b.U16(flags);
+        b.U16(rotation);
         b.Zeros(6);
         b.U16(text.Length);
-        b.U16(text.Length > 0 ? 16 : 0);
+        b.U16(text.Length > 0 ? (formats.Count + 1) * 8 : 0);
         b.U16(0);
         b.U16(0);
         _s.Record(0x01B6, b);
@@ -353,9 +379,13 @@ internal sealed partial class XlsWriter
         }
 
         var runs = new BiffBuffer();
-        runs.U16(0);
-        runs.U16(0);
-        runs.U32(0);
+        foreach ((int start, int font) in formats)
+        {
+            runs.U16(start);
+            runs.U16(font);
+            runs.U32(0);
+        }
+
         runs.U16(text.Length);
         runs.U16(0);
         runs.U32(0);

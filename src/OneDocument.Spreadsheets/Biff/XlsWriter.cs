@@ -112,6 +112,7 @@ internal sealed partial class XlsWriter
             }
         }
 
+        CollectShapes();
         _styles.Freeze();
         _fctx = new FormulaContext { Version = 8, SheetNames = [.. _sheets.Select(s => s.Name)] };
         PrepareNames();

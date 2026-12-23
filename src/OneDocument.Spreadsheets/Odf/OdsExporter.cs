@@ -96,6 +96,8 @@ internal sealed partial class OdsExporter
             WriteSheet(body, _sheets[i], i);
         }
 
+        ReportShapePlaces();
+
         string content = BuildContent(body.ToString());
         _out.SetEntry(OdfPackage.ContentName, Encoding.UTF8.GetBytes(content), "text/xml");
         _out.SetEntry(OdfPackage.StylesName, Encoding.UTF8.GetBytes(BuildStyles()), "text/xml");

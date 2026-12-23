@@ -105,7 +105,7 @@ internal sealed partial class XlsWriter
         country.U16(1);
         _s.Record(0x008C, country);
         WriteSupBooksAndNames();
-        if (TotalNotes() > 0)
+        if (TotalShapes() > 0)
         {
             WriteDrawingGroup();
         }

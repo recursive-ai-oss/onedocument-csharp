@@ -189,19 +189,19 @@ internal sealed partial class XlsImporter
     private void WriteDrawing(SheetCtx sc, List<Relationship> rels, Func<string> relId)
     {
         SheetFeatureData f = _sheetFeatures;
-        _drawingConverted = false;
-        if (f.Drawing.Count == 0)
+        if (f.Drawing.Count == 0 && f.Objects.Count == 0)
         {
             return;
         }
 
         byte[] stream = f.Drawing.SelectMany(x => x).ToArray();
-        var pictures = new List<(int Blip, int[] Anchor, int Obj)>();
+        var pictures = new List<(int Blip, int[] Anchor, int Obj, int Offset)>();
         int clientShapes = 0;
         CollectPictures(stream, 0, stream.Length, pictures, 0, ref clientShapes);
         PrepareOle();
         pictures.RemoveAll(x => x.Obj >= 0 && f.OleTaken.Contains(x.Obj));
-        if (pictures.Count == 0)
+        List<(int Offset, SheetShape Shape, TextInfo? Text)> shapes = PlanShapes(stream);
+        if (pictures.Count == 0 && shapes.Count == 0)
         {
             return;
         }
@@ -210,9 +210,26 @@ internal sealed partial class XlsImporter
         var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<xdr:wsDr xmlns:xdr=\"" + DrawingNs + "\" xmlns:a=\"" + MainDrawingNs + "\" xmlns:r=\"" + RelNs + "\">");
         var drawingRels = new List<Relationship>();
         int id = 1;
+        int nextShape = 0;
         long skipped = 0;
-        foreach ((int blipIndex, int[] a, int _) in pictures)
+
+        // Pictures and shapes keep their order in the drawing, which is their stacking order.
+        void ShapesBefore(int offset)
         {
+            while (nextShape < shapes.Count && shapes[nextShape].Offset < offset)
+            {
+                (int _, SheetShape shape, TextInfo? text) = shapes[nextShape++];
+                AppendShape(xml, ++id, shape, text);
+                if (text is { Linked: true })
+                {
+                    Approximate("link of the text to a cell dropped", shape.Anchor);
+                }
+            }
+        }
+
+        foreach ((int blipIndex, int[] a, int _, int offset) in pictures)
+        {
+            ShapesBefore(offset);
             if (blipIndex < 1 || blipIndex > blips.Count || blips[blipIndex - 1] is not { } blip)
             {
                 skipped++;
@@ -227,15 +244,20 @@ internal sealed partial class XlsImporter
             xml.Append("<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>").Append(I(a[0])).Append("</xdr:col><xdr:colOff>").Append(I(a[1] * 9525 * 64 / 1024)).Append("</xdr:colOff><xdr:row>").Append(I(a[2]))
                 .Append("</xdr:row><xdr:rowOff>").Append(I(a[3] * 9525 * 20 / 256)).Append("</xdr:rowOff></xdr:from><xdr:to><xdr:col>").Append(I(a[4])).Append("</xdr:col><xdr:colOff>").Append(I(a[5] * 9525 * 64 / 1024))
                 .Append("</xdr:colOff><xdr:row>").Append(I(a[6])).Append("</xdr:row><xdr:rowOff>").Append(I(a[7] * 9525 * 20 / 256)).Append("</xdr:rowOff></xdr:to>")
-                .Append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"").Append(I(id)).Append("\" name=\"Picture ").Append(I(id - 1)).Append("\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>")
+                .Append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"").Append(I(id)).Append("\" name=\"Picture ").Append(I(drawingRels.Count)).Append("\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>")
                 .Append("<xdr:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(L(Extent(a, 0, 1, 4, 5, 64))).Append("\" cy=\"").Append(L(Extent(a, 2, 3, 6, 7, 20))).Append("\"/></a:xfrm>")
                 .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>");
         }
 
+        ShapesBefore(int.MaxValue);
         xml.Append("</xdr:wsDr>");
-        if (drawingRels.Count == 0)
+        if (skipped > 0)
         {
             _lossCounts["loss.pictures"] = _lossCounts.GetValueOrDefault("loss.pictures") + skipped;
+        }
+
+        if (id == 1)
+        {
             return;
         }
 
@@ -246,11 +268,6 @@ internal sealed partial class XlsImporter
         string did = relId();
         rels.Add(new Relationship(did, RelBase + "drawing", "../drawings/drawing" + I(n) + ".xml"));
         sc.Sheet.InsertFrameElement("drawing", "<drawing xmlns:r=\"" + RelNs + "\" r:id=\"" + did + "\"/>");
-        _drawingConverted = true;
-        if (skipped > 0)
-        {
-            _lossCounts["loss.pictures"] = _lossCounts.GetValueOrDefault("loss.pictures") + skipped;
-        }
     }
 
     private static string L(long v) => v.ToString(CultureInfo.InvariantCulture);
@@ -264,7 +281,7 @@ internal sealed partial class XlsImporter
     }
 
     // Finds the shapes that name a picture (the pib property, [MS-ODRAW] §2.3.23.1) and take their cell anchor.
-    private static void CollectPictures(byte[] d, int start, int end, List<(int, int[], int)> into, int depth, ref int clientShapes)
+    private static void CollectPictures(byte[] d, int start, int end, List<(int, int[], int, int)> into, int depth, ref int clientShapes)
     {
         if (depth > 16)
         {
@@ -308,7 +325,7 @@ internal sealed partial class XlsImporter
                 int obj = clientData ? clientShapes++ : -1;
                 if (pib > 0 && anchor is not null)
                 {
-                    into.Add((pib, anchor, obj));
+                    into.Add((pib, anchor, obj, r.Offset));
                 }
             }
             else if (r.IsContainer)

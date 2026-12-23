@@ -732,6 +732,7 @@ internal sealed partial class XlsImporter
 
     private void ReportFinalLosses()
     {
+        ReportPlacedLosses();
         foreach ((string code, long n) in _lossCounts)
         {
             string feature = code["loss.".Length..].Replace('-', ' ');

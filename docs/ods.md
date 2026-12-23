@@ -58,7 +58,7 @@ Styles are written as automatic styles, de-duplicated; number formats become `nu
 printed as OpenFormula with `of:=`; the cached value is written beside every formula (`office:value`, `office:string-value`,
 `calcext:value-type="error"` on error cells).
 
-Reported as losses (`ExportLoss`): `charts`, `pictures`, `drawings`, `pivot-tables`, `vba`, `external-links`, `tables` (the table definition; its
+Reported as losses (`ExportLoss`): `charts`, `pictures`, `drawings`, `drawing-shapes` (each drawn shape or text box, with its sheet and anchor cell), `pivot-tables`, `vba`, `external-links`, `tables` (the table definition; its
 cells and styles are kept), `validation` (a rule ODF cannot express), `formulas` (dynamic arrays and spill, `LAMBDA`, structured references,
 data tables: the cached value is written), and `function-not-portable` (a function LibreOffice does not know is written anyway, and other readers
 show `#NAME?` after recalculating).

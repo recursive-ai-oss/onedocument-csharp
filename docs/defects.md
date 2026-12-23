@@ -417,6 +417,7 @@ Located by stream path and record offset (`Record` locations) unless the kind sa
 | `biff.formula-pivot-name`, `biff.formula-macro-function` | dropped | A pivot-table name or macro-command function is replaced by an error value. Kind `Formula`. |
 | `biff.formula-too-long` | dropped | A formula is longer than `OfficeLimits.MaxFormulaLength`. Kind `Formula`. |
 | `biff.formula-text-invalid` | dropped | A formula holds a character XML cannot carry (a control character in a text constant); the cell keeps its cached value. Kind `Formula`. |
+| `biff.text-object-damaged` | repaired | The text of a drawn object (`TxO` and its `CONTINUE` records) is cut off or its formatting runs are out of order; what can be read is kept. |
 | `biff.cf-length` | dropped | A conditional-format rule is shorter than its parts. |
 | `biff.name-rejected` | dropped | A defined name is invalid in the hub and is dropped. Kind `Reference`. |
 | `biff.object-count-mismatch` | repaired | The shapes with object records in a sheet's drawing and the sheet's `Obj` records differ in number, so the embedded objects cannot be matched to their shapes; they stay pictures and are counted in `loss.ole-objects`. |

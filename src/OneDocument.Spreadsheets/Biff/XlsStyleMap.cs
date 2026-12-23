@@ -29,6 +29,9 @@ internal sealed class XlsStyleMap
     private readonly List<(int Id, string Code)> _customFormats = [];
     private readonly Dictionary<string, int> _formatIds = new(StringComparer.Ordinal);
     private readonly List<byte[]> _fonts = [];
+    private readonly List<CellFont> _textFonts = [];
+    private readonly Dictionary<CellFont, int> _textFontNumbers = [];
+    private int _firstTextFont;
     private readonly List<byte[]> _xfs = [];
     private readonly List<byte[]> _styleRecords = [];
     private int _styleXfBase;
@@ -222,6 +225,27 @@ internal sealed class XlsStyleMap
 
     // ---- fonts ----
 
+    /// <summary>Adds a font of drawn text, before <see cref="Freeze"/>; the result names it to <see cref="TextFont"/>.</summary>
+    public int AddTextFont(CellFont font)
+    {
+        if (!_textFontNumbers.TryGetValue(font, out int number))
+        {
+            number = _textFonts.Count;
+            _textFonts.Add(font);
+            _textFontNumbers[font] = number;
+            Register(font.Color);
+        }
+
+        return number;
+    }
+
+    /// <summary>The number a text run names its font by (number 4 is never used); 0 when the workbook has too many fonts.</summary>
+    public int TextFont(int number)
+    {
+        int at = _firstTextFont + number;
+        return at >= _fonts.Count ? 0 : at < 4 ? at : at + 1;
+    }
+
     private void BuildFonts()
     {
         // The records are numbered 0 to 3 and then 5 upward: number 4 is never stored, so there is no record for it.
@@ -235,6 +259,18 @@ internal sealed class XlsStyleMap
             }
 
             _fonts.Add(EncodeFont(i < count ? _styles.GetFont(i) : new CellFont("Arial", 10)));
+        }
+
+        _firstTextFont = _fonts.Count;
+        foreach (CellFont font in _textFonts)
+        {
+            if (_fonts.Count >= MaxFonts)
+            {
+                _loss.Report("loss.fonts", "fonts", 1, "A workbook holds at most 510 fonts; text using the others takes the first font.");
+                break;
+            }
+
+            _fonts.Add(EncodeFont(font));
         }
     }
 
