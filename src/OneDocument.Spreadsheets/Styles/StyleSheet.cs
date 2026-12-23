@@ -267,7 +267,7 @@ public sealed class StyleSheet
             {
                 case "font": font = CellFont.Read(c); break;
                 case "numFmt": code = c.GetAttribute("formatCode"); break;
-                case "fill": fill = CellFill.Read(c); break;
+                case "fill": fill = CellFill.Read(c).AsDifferential(); break;
                 case "border": border = CellBorder.Read(c); break;
                 case "alignment": al = CellAlignment.Read(c); break;
                 case "protection": pr = CellProtection.Read(c); break;
@@ -696,7 +696,7 @@ public sealed class StyleSheet
         var sb = new StringBuilder("<").Append(_pc).Append("dxf>");
         if (format.Font is { } f) sb.Append(f.ToXml(_pc));
         if (format.NumberFormatCode is { } code) sb.Append('<').Append(_pc).Append("numFmt numFmtId=\"").Append(GetOrAddNumberFormat(code).ToString(CultureInfo.InvariantCulture)).Append("\" formatCode=\"").Append(Xl.Esc(code)).Append("\"/>");
-        if (format.Fill is { } fl) sb.Append(fl.ToXml(_pc));
+        if (format.Fill is { } fl) sb.Append(fl.ToDifferentialXml(_pc));
         if (format.Alignment is { } al) sb.Append(al.ToXml(_pc));
         if (format.Border is { } b) sb.Append(b.ToXml(_pc));
         if (format.Protection is { } p) sb.Append(p.ToXml(_pc));

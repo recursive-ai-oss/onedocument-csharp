@@ -176,9 +176,10 @@ internal static class XlsbTablePart
                     {
                         x.Attr("totalsRowCount", totals);
                     }
-                    else if ((bits & 1) != 0)
+                    else if ((bits & 1) == 0)
                     {
-                        x.Attr("totalsRowShown", 1);
+                        // The bit says a totals row has been shown at some time, which is also what a missing attribute says.
+                        x.Attr("totalsRowShown", 0);
                     }
 
                     if ((bits & 2) != 0)
@@ -395,7 +396,8 @@ internal static class XlsbTablePart
         d.U32((uint)t.Int("id", 1));
         d.I32(header != 0 ? 1 : 0);
         d.I32(totals != 0 ? 1 : 0);
-        d.U32((t.Bool("totalsRowShown") ? 1u : 0) | (t.GetAttribute("insertRow") is "0" or "false" ? 2u : 0) | (t.Bool("insertRowShift") ? 4u : 0) | (t.Bool("published") ? 16u : 0));
+        // [MS-XLSB] §2.4.100 fShownTotalRow: a totals row has been shown. Excel does not open a table with a totals row that says never.
+        d.U32((totals != 0 || t.Bool("totalsRowShown", true) ? 1u : 0) | (t.GetAttribute("insertRow") is "0" or "false" ? 2u : 0) | (t.Bool("insertRowShift") ? 4u : 0) | (t.Bool("published") ? 16u : 0));
         d.U32(DxfOf(t, "headerRowDxfId"));
         d.U32(DxfOf(t, "dataDxfId"));
         d.U32(DxfOf(t, "totalsRowDxfId"));
@@ -403,7 +405,7 @@ internal static class XlsbTablePart
         d.U32(DxfOf(t, "headerRowBorderDxfId"));
         d.U32(DxfOf(t, "totalsRowBorderDxfId"));
         d.U32((uint)t.Int("connectionId"));
-        d.NullableWideString(name == display ? null : name);
+        d.NullableWideString(name);
         d.NullableWideString(display);
         d.NullableWideString(t.GetAttribute("comment") ?? string.Empty);
         d.NullableWideString(t.GetAttribute("headerRowCellStyle"));

@@ -587,7 +587,7 @@ internal sealed partial class OdsExporter
         if (d.Fill is { } fill)
         {
             // A solid fill in a differential format shows its background colour.
-            string rgb = RgbOf(fill.Background.Kind != ColorKind.None ? fill.Background : fill.Foreground);
+            string rgb = RgbOf(fill.Background.Kind is not (ColorKind.None or ColorKind.Auto) ? fill.Background : fill.Foreground);
             if (rgb.Length > 0)
             {
                 cell.Append(" fo:background-color=\"").Append(rgb).Append('"');

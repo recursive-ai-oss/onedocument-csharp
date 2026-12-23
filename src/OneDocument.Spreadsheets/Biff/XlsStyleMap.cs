@@ -681,12 +681,14 @@ internal sealed class XlsStyleMap
         int ts = (f.Italic ? 0x02 : 0) | (f.Strike ? 0x80 : 0);
         BitConverter.TryWriteBytes(rec.AsSpan(68, 4), ts);
         BitConverter.TryWriteBytes(rec.AsSpan(72, 2), (short)(f.Bold ? 700 : 400));
+        short script = f.VerticalAlignment switch { FontVerticalAlignment.Superscript => 1, FontVerticalAlignment.Subscript => 2, _ => 0 };
+        BitConverter.TryWriteBytes(rec.AsSpan(74, 2), script); // [MS-XLS] §2.5.248 Stxp.sss
         rec[76] = (byte)(f.Underline switch { FontUnderline.Straight => 1, FontUnderline.Doubled => 2, FontUnderline.SingleAccounting => 0x21, FontUnderline.DoubleAccounting => 0x22, _ => 0 });
         int icv = f.Color.Kind is ColorKind.None or ColorKind.Auto ? -1 : Icv(f.Color, 0x7FFF);
         BitConverter.TryWriteBytes(rec.AsSpan(80, 4), icv);
         // tsNinch: italic and strikeout are always stated; the other style bits are ignored.
         BitConverter.TryWriteBytes(rec.AsSpan(88, 4), 0x7Du);
-        BitConverter.TryWriteBytes(rec.AsSpan(92, 4), 1); // fSssNinch
+        BitConverter.TryWriteBytes(rec.AsSpan(92, 4), script == 0 ? 1 : 0); // fSssNinch
         BitConverter.TryWriteBytes(rec.AsSpan(96, 4), 0); // fUlsNinch: the underline is stated
         BitConverter.TryWriteBytes(rec.AsSpan(100, 4), 0); // fBlsNinch: the weight is stated
         BitConverter.TryWriteBytes(rec.AsSpan(108, 4), -1);

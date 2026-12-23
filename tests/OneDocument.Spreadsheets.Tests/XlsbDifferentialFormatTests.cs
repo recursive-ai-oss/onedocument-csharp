@@ -50,7 +50,8 @@ public class XlsbDifferentialFormatTests
 
         // The record Excel 16.0.20625 writes for the same format.
         Assert.Equal("0080000001000200" + "0C00" + "05FF0000FF99CCFF", Convert.ToHexString(Assert.Single(Records(file))));
-        Assert.Equal(StyleColor.FromRgb(0xFF99CC), Reopen(file).Fill!.Background);
+        StyleColor colour = StyleColor.FromRgb(0xFF99CC);
+        Assert.Equal(new CellFill(FillPattern.Solid, colour, colour), Reopen(file).Fill);
     }
 
     [Fact]

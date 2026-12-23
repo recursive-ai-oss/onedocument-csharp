@@ -700,6 +700,11 @@ internal sealed partial class XlsImporter
                 font.Append(Color("color", icv));
             }
 
+            if (f[92] == 0 && f[74] is 1 or 2)
+            {
+                font.Append(f[74] == 1 ? "<vertAlign val=\"superscript\"/>" : "<vertAlign val=\"subscript\"/>");
+            }
+
             p += 118;
         }
 

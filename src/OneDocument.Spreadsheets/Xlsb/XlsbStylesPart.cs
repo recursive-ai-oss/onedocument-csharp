@@ -1000,7 +1000,18 @@ internal static class XlsbStylesPart
             x.Raw(numFmt.Memory.Span);
         }
 
-        if (pattern >= 0 || fore is not null || back is not null)
+        static bool Shows(XlsbColor? c) => c is { Type: 1, Index: not (64 or 65) } or { Type: 2 or 3 };
+
+        if (pattern is -1 or 0 or 1 && (Shows(back) || Shows(fore)))
+        {
+            // A solid differential fill in the form Excel writes to SpreadsheetML: the colour as the background alone. Older files of
+            // ours have it in the foreground.
+            fill.Raw("<fill><patternFill>");
+            ColorElement(fill, "bgColor", (Shows(back) ? back : fore)!.Value);
+            fill.Raw("</patternFill></fill>");
+            x.Raw(fill.Memory.Span);
+        }
+        else if (pattern >= 0 || fore is not null || back is not null)
         {
             fill.Raw("<fill><patternFill");
             if (pattern >= 0 && pattern < PatternNames.Length)

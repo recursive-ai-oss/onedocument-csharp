@@ -82,6 +82,16 @@ public sealed class Table
 
     private MarkupNode Root => _doc.Root;
 
+    // ECMA-376 Part 1 §18.5.1.2: totalsRowShown="0" says a totals row has never been shown. Excel does not open a workbook that says so
+    // of a table with one. Without the attribute, which is also how Excel leaves it once the row is taken away again, it opens.
+    internal void SettleTotalsRowShown()
+    {
+        if (TotalsRowCount > 0 && Root.GetAttribute("totalsRowShown") is "0" or "false")
+        {
+            Root.RemoveAttribute("totalsRowShown");
+        }
+    }
+
     /// <summary>Gets the table's id, unique among the tables of the workbook.</summary>
     public int Id => Xl.Int(Root.GetAttribute("id"));
 
@@ -643,6 +653,8 @@ public sealed class TableCollection : IEnumerable<Table>
         {
             if (t.IsModified && _sheet.Workbook.Package.FindPart(t.PartName) is { } part)
             {
+                t.SettleTotalsRowShown();
+
                 part.SetBytes(t.ToBytes());
             }
         }

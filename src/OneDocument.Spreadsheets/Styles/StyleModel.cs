@@ -359,6 +359,23 @@ public sealed record CellFill(FillPattern Pattern = FillPattern.None, StyleColor
         return new CellFill();
     }
 
+    // In a differential format (ECMA-376 Part 1 §18.8.14 dxf) Excel shows the background colour of a solid fill, or of one that names no
+    // pattern; in a cell's fill it shows the foreground colour. Some writers put the colour in the foreground all the same.
+    private StyleColor DifferentialColor => Shows(Background) ? Background : Foreground;
+
+    private bool IsDifferentialSolid => Gradient is null && Pattern is FillPattern.None or FillPattern.Solid && Shows(DifferentialColor);
+
+    private static bool Shows(StyleColor c) => c.Kind is not (ColorKind.None or ColorKind.Auto) && !(c.Kind == ColorKind.Indexed && c.Value is 64 or 65);
+
+    // A differential fill as the API gives it: a solid one has its colour as foreground and as background, whichever slot the file used.
+    internal CellFill AsDifferential() => IsDifferentialSolid
+        ? this with { Pattern = FillPattern.Solid, Foreground = Shows(Foreground) ? Foreground : DifferentialColor, Background = Shows(Background) ? Background : DifferentialColor }
+        : this;
+
+    internal string ToDifferentialXml(string pc) => IsDifferentialSolid
+        ? "<" + pc + "fill><" + pc + "patternFill><" + pc + "bgColor " + DifferentialColor.ToAttributes() + "/></" + pc + "patternFill></" + pc + "fill>"
+        : ToXml(pc);
+
     internal string ToXml(string pc)
     {
         var sb = new StringBuilder("<").Append(pc).Append("fill>");
