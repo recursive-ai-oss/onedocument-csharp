@@ -57,9 +57,11 @@ internal static class LambdaHelpers
             }
 
             scalar = res.Array[0, 0];
+            ev.ChargeText(scalar);
             return true;
         }
 
+        ev.ChargeText(res);
         scalar = res;
         return res.Kind != ValueKind.Lambda;
     }

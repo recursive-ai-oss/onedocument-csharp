@@ -1029,6 +1029,60 @@ internal sealed partial class CalcEngine
         }
     }
 
+    // The most cells a range named by the file may have to be filled: what a stored cell costs, against the allocation limit.
+    private bool CanFill(Worksheet ws, int row, int column, long cells)
+    {
+        if (cells <= _wb.Limits.MaxAllocationBytes / 64)
+        {
+            return true;
+        }
+
+        _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
+            "The formula's range is too large to fill.", DefectLocation.InCell(ws.Name, new CellAddress(row, column).ToString())));
+        return false;
+    }
+
+    // The addresses of an area that may hold something. A spill's earlier range can come from the file and cover the whole sheet,
+    // so a large one is read from the cells that exist.
+    private static IEnumerable<(int Row, int Column)> CellsOf(CellStore store, CellArea area)
+    {
+        if ((long)area.Rows * area.Columns <= 1 << 16)
+        {
+            for (int r = area.Row1; r <= area.Row2; r++)
+            {
+                for (int c = area.Column1; c <= area.Column2; c++)
+                {
+                    yield return (r, c);
+                }
+            }
+
+            yield break;
+        }
+
+        var found = new List<(int, int)>();
+        foreach (RowData row in store.Rows)
+        {
+            if (row.Row < area.Row1 || row.Row > area.Row2)
+            {
+                continue;
+            }
+
+            for (int i = 0; i < row.Count; i++)
+            {
+                int column = row.Cols[i] + 1;
+                if (column >= area.Column1 && column <= area.Column2)
+                {
+                    found.Add((row.Row, column));
+                }
+            }
+        }
+
+        foreach ((int, int) cell in found)
+        {
+            yield return cell;
+        }
+    }
+
     private void CommitLegacyArray(Worksheet ws, int sheet, int row, int column, CalcArray arr)
     {
         // A legacy array formula fills the block its range names; a smaller result pads with #N/A (ECMA-376 Part 1 §18.3.1.2).
@@ -1039,6 +1093,12 @@ internal sealed partial class CalcEngine
         {
             r2 = cr.BottomRight.Row;
             c2 = cr.BottomRight.Column;
+        }
+
+        if (!CanFill(ws, row, column, (r2 - row + 1L) * (c2 - column + 1L)))
+        {
+            WriteScalar(ws, row, column, CalcValue.FromError(CalcError.Value));
+            return;
         }
 
         for (int i = 0; i <= r2 - row; i++)
@@ -1099,31 +1159,28 @@ internal sealed partial class CalcEngine
         WriteScalar(ws, row, column, anchor);
 
         // Cells the earlier result covered and this one does not become empty.
-        for (int r = own.Row1; r <= own.Row2; r++)
+        foreach ((int r, int c) in CellsOf(store, own))
         {
-            for (int c = own.Column1; c <= own.Column2; c++)
+            if ((r == row && c == column) || target.Contains(r, c))
             {
-                if ((r == row && c == column) || target.Contains(r, c))
+                continue;
+            }
+
+            if (store.TryGetCellWithFormula(r, c, out CellValue v, out bool hasFormula) && !hasFormula)
+            {
+                store.TryGetCell(r, c, out _, out int style);
+                if (style == 0)
                 {
-                    continue;
+                    store.RemoveCell(r, c);
+                }
+                else
+                {
+                    store.SetValue(r, c, default);
                 }
 
-                if (store.TryGetCellWithFormula(r, c, out CellValue v, out bool hasFormula) && !hasFormula)
+                if (!v.IsEmpty)
                 {
-                    store.TryGetCell(r, c, out _, out int style);
-                    if (style == 0)
-                    {
-                        store.RemoveCell(r, c);
-                    }
-                    else
-                    {
-                        store.SetValue(r, c, default);
-                    }
-
-                    if (!v.IsEmpty)
-                    {
-                        _spillChanged.Add((sheet, r, c));
-                    }
+                    _spillChanged.Add((sheet, r, c));
                 }
             }
         }

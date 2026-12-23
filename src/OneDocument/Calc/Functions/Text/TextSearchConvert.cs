@@ -96,6 +96,11 @@ internal static partial class TextFunctions
             }
 
             pos = i + oldT.Length;
+            if (sb.Length > MaxLength)
+            {
+                return Fx.Err(CalcError.Value);
+            }
+
             if (inst != 0 && count == inst)
             {
                 break;

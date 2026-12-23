@@ -218,6 +218,10 @@ internal static class SeedFunctions
                         }
 
                         sb.Append(CalcConvert.ToText(x));
+                        if (sb.Length > TextFunctions.MaxLength)
+                        {
+                            return Err(CalcError.Value);
+                        }
                     }
                 }
             }

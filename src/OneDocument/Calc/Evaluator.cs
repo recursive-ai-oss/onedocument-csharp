@@ -60,6 +60,7 @@ public sealed class Evaluator
     private Scope? _scope;
     private int _lambdaDepth;
     private long _steps;
+    private long _textBytes;
     private ulong _randomState;
     private FormulaNode? _snapRoot;
 
@@ -112,6 +113,7 @@ public sealed class Evaluator
         _sp = 0;
         _lambdaDepth = 0;
         _steps = 0;
+        _textBytes = 0;
         UsedVolatile = false;
         RecursionLimitHit = false;
         // Excel snaps a sum or difference that is almost zero to zero only when it is the last operation of the formula (not inside parentheses).
@@ -207,6 +209,20 @@ public sealed class Evaluator
         if (_steps > _options.MaxSteps)
         {
             throw new OfficeLimitException("MaxEvaluationSteps", _options.MaxSteps, _steps);
+        }
+    }
+
+    // NewCells bounds an array's cells but not the texts they hold, and a lifted formula can make a long one for every cell. Short
+    // texts are left out: they are mostly shared with the cells they were read from.
+    internal void ChargeText(in CalcValue v)
+    {
+        if (v.Kind == ValueKind.Text && v.Text.Length > 256)
+        {
+            _textBytes += 2L * v.Text.Length;
+            if (_textBytes > _limits.MaxAllocationBytes)
+            {
+                throw new OfficeLimitException(nameof(OfficeLimits.MaxAllocationBytes), _limits.MaxAllocationBytes, _textBytes);
+            }
         }
     }
 
@@ -660,7 +676,9 @@ public sealed class Evaluator
                 CalcValue res = err ?? def.Eager!(this, scalars);
                 // Lifting runs a function once per element, so each call is a step and a call that returns a block is charged for it.
                 ChargeSteps(1 + ResultSize(res));
-                cells[(r * cols) + c] = ToScalar(res);
+                CalcValue one = ToScalar(res);
+                ChargeText(one);
+                cells[(r * cols) + c] = one;
             }
         }
 
@@ -1035,7 +1053,9 @@ public sealed class Evaluator
             for (int c = 0; c < cols; c++)
             {
                 Step();
-                cells[(r * cols) + c] = Apply(op, aa.Broadcasting(r, c), ba.Broadcasting(r, c));
+                CalcValue one = Apply(op, aa.Broadcasting(r, c), ba.Broadcasting(r, c));
+                ChargeText(one);
+                cells[(r * cols) + c] = one;
             }
         }
 
@@ -1062,7 +1082,12 @@ public sealed class Evaluator
         switch (op)
         {
             case BinaryOperator.Concat:
-                return CalcValue.FromText(string.Concat(CalcConvert.ToText(a), CalcConvert.ToText(b)));
+                // A cell holds at most 32,767 characters and Excel gives #VALUE! past that, at every step of a formula.
+                string left = CalcConvert.ToText(a);
+                string right = CalcConvert.ToText(b);
+                return (long)left.Length + right.Length > TextFunctions.MaxLength
+                    ? CalcValue.FromError(CalcError.Value)
+                    : CalcValue.FromText(string.Concat(left, right));
             case BinaryOperator.Equal:
                 return CalcValue.FromBoolean(Compare(a, b) == 0);
             case BinaryOperator.NotEqual:

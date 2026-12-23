@@ -192,7 +192,7 @@ internal sealed partial class CalcEngine
         {
             _cancel.ThrowIfCancellationRequested();
             DataTableSpec? spec = ReadDataTable(sheet, f);
-            if (spec is not null)
+            if (spec is not null && CanFill(Book.Sheets[sheet], spec.Range.TopLeft.Row, spec.Range.TopLeft.Column, (long)spec.Range.RowCount * spec.Range.ColumnCount))
             {
                 CalculateDataTable(spec, worker);
             }

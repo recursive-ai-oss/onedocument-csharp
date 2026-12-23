@@ -200,6 +200,10 @@ internal static partial class TextFunctions
         foreach (CalcValue v in a)
         {
             sb.Append(Str(v));
+            if (sb.Length > MaxLength)
+            {
+                return Fx.Err(CalcError.Value);
+            }
         }
 
         return sb.Length > MaxLength ? Fx.Err(CalcError.Value) : CalcValue.FromText(sb.ToString());

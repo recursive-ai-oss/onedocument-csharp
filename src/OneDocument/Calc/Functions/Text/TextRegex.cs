@@ -333,12 +333,26 @@ internal static partial class TextFunctions
 
         string text = Str(a[0]);
         string repl = Str(a[2]);
+        // One expansion can be as long as the text for every $ in the replacement, so it is bounded before it is made.
+        if ((long)repl.AsSpan().Count('$') * text.Length > 1 << 24)
+        {
+            return Fx.Err(CalcError.Value);
+        }
+
         try
         {
             if (occ == 0)
             {
-                string all = re.Replace(text, repl);
-                return all.Length > MaxLength ? Fx.Err(CalcError.Value) : CalcValue.FromText(all);
+                var all = new StringBuilder();
+                int last = 0;
+                for (Match each = re.Match(text); each.Success && all.Length <= MaxLength; each = each.NextMatch())
+                {
+                    all.Append(text, last, each.Index - last).Append(each.Result(repl));
+                    last = each.Index + each.Length;
+                }
+
+                all.Append(text, last, text.Length - last);
+                return all.Length > MaxLength ? Fx.Err(CalcError.Value) : CalcValue.FromText(all.ToString());
             }
 
             MatchCollection ms = re.Matches(text);
