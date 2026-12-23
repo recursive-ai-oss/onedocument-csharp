@@ -196,11 +196,9 @@ public class BinaryReferenceFormulaTests
     }
 
     [Theory]
-    [InlineData("_xlfn.UNIQUE($A$2:$A$4)")]
     [InlineData("{1,2,3}")]
     [InlineData("($A$2,$A$3)")]
-    [InlineData("$A$2+1")]
-    public void AListSourceThatIsNotAReferenceIsLeftOutAndReported(string source)
+    public void AListSourceExcelCannotOpenIsLeftOutAndReported(string source)
     {
         using Workbook wb = Numbers();
         Worksheet ws = wb.Sheets[0];
@@ -212,6 +210,29 @@ public class BinaryReferenceFormulaTests
             Assert.Single(loss.Items, i => i.Code.EndsWith("validation-dropped", StringComparison.Ordinal) || i.Code == "loss.data-validation");
             using Workbook again = Workbook.Open(new MemoryStream(ms.ToArray()));
             Assert.Empty(again.Sheets[0].Validations);
+        }
+    }
+
+    // Excel refuses some of these when typed, but opens and keeps a file that holds them.
+    [Theory]
+    [InlineData("_xlfn.UNIQUE($A$2:$A$4)")]
+    [InlineData("_xlfn._xlws.SORT($A$2:$A$4)")]
+    [InlineData("_xlfn._xlws.FILTER($A$2:$A$4,$A$2:$A$4>2)")]
+    [InlineData("_xlfn.IFNA($A$2,0)")]
+    [InlineData("MAX($A$2:$A$4)")]
+    [InlineData("SUM($A$2:$A$4)")]
+    [InlineData("$A$2+1")]
+    public void AListSourceThatIsAFormulaIsWritten(string source)
+    {
+        using Workbook wb = Numbers();
+        wb.Sheets[0].Validations.Add(CellRange.Parse("F1"), DataValidationSpec.ListFromRange(source));
+        foreach (OfficeFormat format in new[] { OfficeFormat.Xls, OfficeFormat.Xlsb })
+        {
+            using var ms = new MemoryStream();
+            LossReport loss = SaveReporting(wb, ms, format);
+            Assert.DoesNotContain(loss.Items, i => i.Code.EndsWith("validation-dropped", StringComparison.Ordinal) || i.Code is "loss.data-validation" or "loss.formulas");
+            using Workbook again = Workbook.Open(new MemoryStream(ms.ToArray()));
+            Assert.Single(again.Sheets[0].Validations);
         }
     }
 

@@ -62,7 +62,11 @@ public sealed class XlsbDefinedName
 /// <summary>What a structured reference needs to know about a table.</summary>
 /// <param name="Name">The table name.</param>
 /// <param name="Columns">The column names in order.</param>
-public sealed record XlsbTableInfo(string Name, IReadOnlyList<string> Columns);
+public sealed record XlsbTableInfo(string Name, IReadOnlyList<string> Columns)
+{
+    // The position of the sheet that holds the table; -1 when not known.
+    internal int Sheet { get; init; } = -1;
+}
 
 /// <summary>
 /// The workbook-wide facts a binary formula refers to by index: sheet names, the extern-sheet table, defined names and tables.
@@ -88,6 +92,9 @@ public sealed class XlsbFormulaContext
 
     /// <summary>Gets or sets the lookup of a table's numeric id by name.</summary>
     public Func<string, int>? TableIdByName { get; set; }
+
+    // Whether the workbook holds the part with its Python scripts, without which Excel does not open a PY formula.
+    internal bool HasPythonScripts { get; set; }
 
     /// <summary>Gets a value indicating whether the extern-sheet table or the name list grew while encoding.</summary>
     public bool Grew { get; internal set; }
@@ -209,6 +216,9 @@ public sealed class XlsbFormulaContext
         string last = x.LastSheet < names.Count ? names[x.LastSheet] : "#REF";
         return new SheetPrefix(first, last, workbook);
     }
+
+    internal bool IsOwnBook(int ixti) =>
+        (uint)ixti < (uint)Xtis.Count && (uint)Xtis[ixti].SupBook < (uint)SupBooks.Count && SupBooks[Xtis[ixti].SupBook].Kind is XlsbSupBookKind.Same or XlsbSupBookKind.Self;
 
     internal int XtiOf(SheetPrefix? prefix)
     {

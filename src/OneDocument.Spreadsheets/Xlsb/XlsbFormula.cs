@@ -407,7 +407,8 @@ public static class XlsbFormula
                 return;
             }
 
-            SheetPrefix? prefix = cx.PrefixOf(ixti, out _);
+            // A table of this workbook is named without its sheet, whichever sheet (or all of them) ixti stands for.
+            SheetPrefix? prefix = cx.IsOwnBook(ixti) ? null : cx.PrefixOf(ixti, out _);
             var items = new List<string>();
             switch (rowType)
             {
@@ -1272,7 +1273,10 @@ public static class XlsbFormula
                 rowType = 0x06;
             }
 
-            int ixti = cx.XtiOf(x.Prefix);
+            // [MS-XLSB] §2.5.98.52: ixti says where the table is. Excel does not load a file in which it names the whole workbook.
+            int ixti = info.Sheet >= 0 && x.Prefix?.Workbook is null
+                ? cx.EnsureXti(new XlsbXti(cx.EnsureSelfSupBook(), info.Sheet, info.Sheet))
+                : cx.XtiOf(x.Prefix);
             Byte(0x18);
             Byte(0x19);
             U16(ixti);

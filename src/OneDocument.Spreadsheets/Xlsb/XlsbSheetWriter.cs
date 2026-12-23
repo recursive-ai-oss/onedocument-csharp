@@ -839,9 +839,9 @@ internal static class XlsbSheetWriter
                 node = Parse(f.InnerText, row, col);
             }
 
-            if (node is not null && CallsPython(node))
+            if (node is not null && !cx.HasPythonScripts && CallsPython(node))
             {
-                loss.Report("loss.xlsb-formula-python", "Python formulas", 1, "A formula that calls PY is written as its cached value: Excel does not open an .xlsb file that holds it.");
+                loss.Report("loss.xlsb-formula-python", "Python formulas", 1, "A formula that calls PY is written as its cached value: Excel does not open an .xlsb file that holds it without the workbook's script part.");
                 node = null;
             }
 

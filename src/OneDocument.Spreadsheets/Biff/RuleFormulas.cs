@@ -10,9 +10,6 @@ namespace RecursiveAI.OneDocument.Spreadsheets.Biff;
 /// </summary>
 internal static class RuleFormulas
 {
-    // What can give the source of a validation list: these pass a reference on.
-    private static readonly string[] ReferenceFunctions = ["CHOOSE", "DROP", "IF", "IFERROR", "IFNA", "IFS", "INDEX", "INDIRECT", "OFFSET", "SWITCH", "TAKE", "XLOOKUP"];
-
     /// <summary>
     /// Returns what Excel does not take in <paramref name="formula"/>, or null. <paramref name="list"/> is true for the source of a
     /// validation list, <paramref name="biff8"/> for .xls.
@@ -25,17 +22,7 @@ internal static class RuleFormulas
             root = paren.Inner;
         }
 
-        if (list)
-        {
-            bool reference = root is TextNode or CellReferenceNode or AreaReferenceNode or NameNode or SpillNode or ErrorNode
-                or BinaryNode { Operator: BinaryOperator.Range or BinaryOperator.Union or BinaryOperator.Intersect }
-                || (root is FunctionCallNode call && ReferenceFunctions.Contains(call.Name, StringComparer.OrdinalIgnoreCase));
-            if (!reference)
-            {
-                return "a list source that is not a reference";
-            }
-        }
-        else if (root is AreaReferenceNode)
+        if (!list && root is AreaReferenceNode)
         {
             return "a range and nothing else";
         }

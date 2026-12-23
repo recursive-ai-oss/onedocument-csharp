@@ -163,8 +163,9 @@ internal static class XlsbExport
 
         Func<string, List<string>?> noExternal = _ => null;
         MarkupDocument wbDoc = MarkupDocument.Parse(src.FindPart(main)!.GetBytes(), context, main);
-        XlsbFormulaContext cx = XlsbWorkbookPart.ContextFromXml(wbDoc.Root, noExternal, out _);
-        XlsbBook.TablesFromHub(src.Parts, context, cx);
+        XlsbFormulaContext cx = XlsbWorkbookPart.ContextFromXml(wbDoc.Root, noExternal, out List<XlsbSheetEntry> sheets);
+        XlsbBook.TablesFromHub(src, main, sheets, context, cx);
+        cx.HasPythonScripts = src.FindPart(XlsbBook.PythonPartName) is not null;
         var fonts = new XlsbFontTable();
         string? stylesName = src.Parts.FirstOrDefault(p => string.Equals(p.ContentType, XlsbBook.StylesXmlType, StringComparison.OrdinalIgnoreCase))?.Name;
         if (stylesName is not null)

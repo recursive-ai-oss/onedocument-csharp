@@ -323,16 +323,43 @@ internal sealed class XlsbBook : IDisposable
     }
 
     /// <summary>The table identifiers by name, from the SpreadsheetML tables of the hub (formulas that are written use them).</summary>
-    internal static void TablesFromHub(IEnumerable<IPackagePart> parts, OpenContext context, XlsbFormulaContext cx)
+    internal const string PythonPartName = "/xl/python.xml";
+
+    internal static void TablesFromHub(IOpcPackage package, string workbookName, IReadOnlyList<XlsbSheetEntry> sheets, OpenContext context, XlsbFormulaContext cx)
     {
+        // The sheet of each table part, by the sheet's place in the workbook.
+        var sheetOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var targets = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Relationship r in package.GetRelationships(workbookName))
+        {
+            if (r.TargetMode == RelationshipTargetMode.Internal && OpcPackage.TryResolveTarget(workbookName, r, out PartUri target))
+            {
+                targets[r.Id] = target.Value;
+            }
+        }
+
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            if (sheets[i].RelationshipId is { } id && targets.TryGetValue(id, out string? sheet))
+            {
+                foreach (Relationship r in package.GetRelationships(sheet))
+                {
+                    if (r.TargetMode == RelationshipTargetMode.Internal && OpcPackage.TryResolveTarget(sheet, r, out PartUri table))
+                    {
+                        sheetOf[table.Value] = i;
+                    }
+                }
+            }
+        }
+
         var byId = new Dictionary<int, XlsbTableInfo>();
         var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (IPackagePart part in parts.Where(p => string.Equals(p.ContentType, TableXmlType, StringComparison.OrdinalIgnoreCase)))
+        foreach (IPackagePart part in package.Parts.Where(p => string.Equals(p.ContentType, TableXmlType, StringComparison.OrdinalIgnoreCase)))
         {
             MarkupDocument doc = MarkupDocument.Parse(part.GetBytes(), context, part.Name);
             if (XlsbTablePart.InfoFromXml(doc.Root) is { } t)
             {
-                byId[t.Id] = t.Info;
+                byId[t.Id] = t.Info with { Sheet = sheetOf.GetValueOrDefault(part.Name, -1) };
                 byName[t.Info.Name] = t.Id;
             }
         }
@@ -445,7 +472,8 @@ internal sealed class XlsbBook : IDisposable
                 case Kind.SharedStrings:
                 case Kind.Comments:
                 case Kind.Table:
-                    if (HubChanged(info.HubName))
+                    // The column formulas of a table refer to sheets by place, as cells do.
+                    if (HubChanged(info.HubName) || (structural && info.Kind == Kind.Table))
                     {
                         regenerate.Add((info.HubName, info.Kind));
                     }
@@ -476,7 +504,8 @@ internal sealed class XlsbBook : IDisposable
         // Styles and strings are written last: writing sheets and strings can add fonts, and sheets can add names and extern-sheet entries.
         Formulas.Grew = false;
         XlsbFormulaContext cx = now;
-        TablesFromHub(Hub.Parts, _context, cx);
+        TablesFromHub(Hub, HubMainName, nowSheets, _context, cx);
+        cx.HasPythonScripts = Hub.FindPart(PythonPartName) is not null;
         var fonts = new XlsbFontTable();
         string? stylesHub = _byHub.Values.FirstOrDefault(i => i.Kind == Kind.Styles)?.HubName;
         if (stylesHub is not null && Hub.FindPart(stylesHub) is { } sp)

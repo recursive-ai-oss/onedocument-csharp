@@ -37,7 +37,7 @@ public sealed partial class Workbook
         _trimForms = null;
     }
 
-    private void WriteTrimReferencesAsFunctions()
+    private void WriteTrimReferencesAsFunctions(bool thisRowOnly = false)
     {
         foreach (IPackagePart part in Package.Parts.ToList())
         {
@@ -47,13 +47,13 @@ public sealed partial class Workbook
             }
 
             ReadOnlyMemory<byte> bytes = part.GetBytes();
-            if (!FileFormulas.MayNeedChange(bytes.Span))
+            if (thisRowOnly ? bytes.Span.IndexOf("[@"u8) < 0 : !FileFormulas.MayNeedChange(bytes.Span))
             {
                 continue;
             }
 
             byte[] typed = bytes.ToArray();
-            if (InFileForm(part, typed) is { } written)
+            if (InFileForm(part, typed, thisRowOnly) is { } written)
             {
                 part.SetBytes(written);
                 (_trimForms ??= []).Add((part.Name, typed, written));
@@ -63,12 +63,17 @@ public sealed partial class Workbook
 
     // The part with its formulas as a file holds them, or null when nothing has to change. The cells of a sheet can be very many, so
     // they are read one after another and replaced in the bytes; only what is around them is parsed as a tree.
-    private byte[]? InFileForm(IPackagePart part, byte[] typed)
+    private byte[]? InFileForm(IPackagePart part, byte[] typed, bool thisRowOnly)
     {
         HashSet<(string, string?, string)>? original = null;
         Worksheet? sheet = _sheets.FirstOrDefault(s => string.Equals(s.PartName, part.Name, StringComparison.OrdinalIgnoreCase));
         string? Stored(string element, string? owner, string text, MarkupNode? node)
         {
+            if (thisRowOnly && !FileFormulas.MayNeedTable(text))
+            {
+                return null;
+            }
+
             string? table = FileFormulas.MayNeedTable(text) ? TableAround(sheet, owner, node) : null;
             string written = FileFormulas.ToFileForm(text, Limits, table);
             if (written == text)

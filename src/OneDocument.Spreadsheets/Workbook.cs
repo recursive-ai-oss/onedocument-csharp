@@ -542,6 +542,11 @@ public sealed partial class Workbook : OfficeFile
         {
             WriteTrimReferencesAsFunctions();
         }
+        else if (target == ExcelTarget.Xlsb)
+        {
+            // The binary writer works from these parts and needs the table's name, which [@Column] leaves out.
+            WriteTrimReferencesAsFunctions(thisRowOnly: true);
+        }
     }
 
     private void SettleFormulas(ExcelTarget target)
