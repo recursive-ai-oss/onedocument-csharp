@@ -697,8 +697,13 @@ internal sealed partial class HtmlExporter
     // The address to write, or null when there is to be no link: the text stays and the loss report says so.
     private string? SafeHref(string target)
     {
-        string? safe = SafeUrl.Link(target, file: false);
-        if (safe is null && target.Trim().Length > 0)
+        // Document HTML has never linked a backslash before the first colon, which a browser reads as part of a path, nor an address of
+        // spaces alone. The other writers have, so this is not part of the shared rule.
+        string trimmed = target.Trim();
+        int delimiter = trimmed.AsSpan().IndexOfAny(":/?#");
+        bool backslash = delimiter >= 0 && trimmed[delimiter] == ':' && trimmed.AsSpan(0, delimiter).Contains('\\');
+        string? safe = backslash || trimmed.Length == 0 ? null : SafeUrl.Link(target, file: false);
+        if (safe is null && trimmed.Length > 0)
         {
             _loss.Report("loss.html-unsafe-link", "unsafe links", 1, "A link that is not http, https, mailto, tel, ftp or a relative address is written as plain text.");
         }

@@ -115,4 +115,24 @@ public sealed class SvgEscapingTests
         list.Validate();
         Assert.DoesNotContain("<a ", SvgWriter.ToSvg(list, new SvgOptions { Width = 10, Height = 10 }), StringComparison.Ordinal);
     }
+
+    private sealed class UntypedImage : ISvgImageSource
+    {
+        public bool TryGetImage(ImageHandle handle, out SvgImageData data)
+        {
+            data = new SvgImageData([1, 2, 3], null!, 1, 1);
+            return true;
+        }
+    }
+
+    [Fact]
+    public void A_picture_without_a_media_type_is_written_with_an_empty_one()
+    {
+        var list = new DisplayList();
+        var box = new OneRender.Painting.RectF(0, 0, 1, 1);
+        list.DrawImage(ItemId.Of(1), new ImageHandle(1), OneRender.Painting.RectF.Empty, box);
+        list.Validate();
+        string svg = SvgWriter.ToSvg(list, new SvgOptions { Width = 10, Height = 10, Images = new UntypedImage() });
+        Assert.Contains("data:;base64,AQID", svg, StringComparison.Ordinal);
+    }
 }

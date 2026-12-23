@@ -100,6 +100,26 @@ public class LinkSchemeTests
         Assert.Equal(markdown, converted.Contains("<a href=\"", StringComparison.Ordinal));
     }
 
+    // A backslash before the first colon, or nothing but spaces: document HTML linked neither, the other writers both.
+    [Theory]
+    [InlineData(@"\\srv\d:x", true)]
+    [InlineData(@"javascript\:alert(1)", true)]
+    [InlineData(@"x\y:z", true)]
+    [InlineData(@"\javascript:x", true)]
+    [InlineData(@"ab\:c", true)]
+    [InlineData("\u00a0\\a:b", true)]
+    [InlineData("\u00a0", false)]
+    public void Document_html_refuses_what_it_refused_before(string url, bool markdown)
+    {
+        using Document d = Docx("<w:p><w:hyperlink r:id=\"rId7\">" + Run("label") + "</w:hyperlink></w:p>", [new Relationship("rId7", Rel + "hyperlink", url, RelationshipTargetMode.External)]);
+        Assert.DoesNotContain("<a ", d.ToHtml(), StringComparison.Ordinal);
+        if (markdown)
+        {
+            Assert.StartsWith("[label](", d.ToMarkdown(), StringComparison.Ordinal);
+            Assert.Contains("<a href=\"", RtfHtmlConverter.Convert(Encoding.ASCII.GetBytes(Rtf(url))).Html, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Rtf_to_html_writes_only_known_addresses()
     {

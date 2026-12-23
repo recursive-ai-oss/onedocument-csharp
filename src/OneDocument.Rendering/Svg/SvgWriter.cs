@@ -879,7 +879,7 @@ public static class SvgWriter
             _images[(handle.Value, pixelated)] = id;
             string style = pixelated ? " image-rendering=\"optimizeSpeed\" style=\"image-rendering:pixelated\"" : string.Empty;
             _w.WriteLine("<defs><image id=\"" + id + "\" width=\"" + w.ToString(CultureInfo.InvariantCulture) + "\" height=\"" + h.ToString(CultureInfo.InvariantCulture)
-                + "\" preserveAspectRatio=\"none\"" + style + " xlink:href=\"data:" + Esc(data.MediaType) + ";base64," + Convert.ToBase64String(data.Bytes) + "\"/></defs>");
+                + "\" preserveAspectRatio=\"none\"" + style + " xlink:href=\"data:" + Esc(data.MediaType ?? string.Empty) + ";base64," + Convert.ToBase64String(data.Bytes) + "\"/></defs>");
             return id;
         }
 

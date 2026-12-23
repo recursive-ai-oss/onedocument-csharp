@@ -27,6 +27,11 @@ Compared with 1.0.2, you may notice:
 - A bare `http://`, `https://`, `ftp://` or `www.` address that runs straight into an escape or code is written as `http\://` or `www\.`, so GitHub Flavored Markdown shows it as text instead of linking it.
 - A footnote that is only an unsafe address, or starts with a code block, is written on the lines below its label. `!` or `^` before a link is escaped.
 - A `$` in Markdown output is written as `\$` where a reader with dollar math could pair it across code, a link or a picture, and so is a `$$` that starts a line when a later code block has a line ending in `$$`.
+- Links written `/\host` or `\/host` are written as plain text.
+- A no-break space at the end of a link address is kept in HTML from a document; earlier versions trimmed it.
+- SVG output quotes a font family name that CSS would not read as that name unquoted, such as `Exo 2`.
+- Quotes, `&` and `\` in font names are escaped in HTML from a document and from RTF, instead of being removed or left to change the name.
+
 
 ### Known issues
 
