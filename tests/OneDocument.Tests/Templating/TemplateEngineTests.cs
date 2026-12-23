@@ -600,4 +600,15 @@ public class TemplateEngineTests
         Assert.Equal("0.3 1234567 12.5 TRUE", Render("{{ a }} {{ b }} {{ c }} {{ d }}", d));
         Assert.Equal("1,234,567.00", Render("{{ TEXT(b, \"#,##0.00\") }}", d));
     }
+
+    [Fact]
+    public void A_template_join_keeps_text_longer_than_a_cell_holds()
+    {
+        var data = new Dictionary<string, object?> { ["s"] = new string('a', 30000) };
+        Assert.Equal(60001, Render("{{ s & s & \"z\" }}", data).Length);
+        TemplateResult refused = TemplateEngine.Render(TemplateSource.FromText("{{ CONCATENATE(s, s) }}"), TemplateData.From(data));
+        Assert.Contains(refused.Defects, d => d.Code == "template.expression-error");
+        var options = new TemplateOptions { Limits = new OfficeLimits { MaxAllocationBytes = 100_000 } };
+        Assert.Throws<OfficeLimitException>(() => Render("{{ s & s }}", data, options));
+    }
 }

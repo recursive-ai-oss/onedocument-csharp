@@ -27,7 +27,7 @@ The syntax is Liquid/Jinja-style blocks around Excel-formula expressions. It is 
 
 ## Expressions: Excel formulas plus two extensions
 
-Expressions are Excel formulas parsed by the calc parser and evaluated by the calc evaluator with the full function library, so `TEXT`, `SUM`, `IF`, `LET`, `LAMBDA`, `FILTER`, `SEQUENCE` and the number-format language behave as in a cell. Functions registered with `FunctionRegistry.AddCustom` (`TemplateOptions.Functions`) are the only extension point; the engine compiles no code and uses no reflection.
+Expressions are Excel formulas parsed by the calc parser and evaluated by the calc evaluator with the full function library, so `TEXT`, `SUM`, `IF`, `LET`, `LAMBDA`, `FILTER`, `SEQUENCE` and the number-format language behave as in a cell. Functions registered with `FunctionRegistry.AddCustom` (`TemplateOptions.Functions`) are the only extension point; the engine compiles no code and uses no reflection. One difference from a cell: `&` keeps all of a text longer than 32,767 characters, up to `OfficeLimits.MaxAllocationBytes`, where a cell keeps the first 32,767; `CONCATENATE` past that length is `#VALUE!` here, so that nothing is cut unsaid.
 
 These are **our extensions to Excel formula syntax**, not Excel behaviour:
 

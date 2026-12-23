@@ -433,7 +433,7 @@ internal static class XlsbStylesPart
                 }
 
                 case XlsbRecordType.DXF:
-                    DxfXml(dxfs, d);
+                    DxfXml(dxfs, d, fmts);
                     dxfCount++;
                     break;
                 case XlsbRecordType.BeginTableStyles:
@@ -812,7 +812,7 @@ internal static class XlsbStylesPart
         x.Raw("</xf>");
     }
 
-    private static void DxfXml(XmlSink x, ReadOnlySpan<byte> d)
+    private static void DxfXml(XmlSink x, ReadOnlySpan<byte> d, List<(int Id, string Code)> fmts)
     {
         var f = new XlsbRecordFields(d);
         f.U16();
@@ -865,7 +865,8 @@ internal static class XlsbStylesPart
             var p = new XlsbRecordFields(f.Bytes(cb - 4));
             switch (type)
             {
-                case 0x00: pattern = p.U16(); break;
+                // The specification gives no size for a FillPattern here: one or two bytes are read.
+                case 0x00: pattern = p.Remaining > 1 ? p.U16() : p.U8(); break;
                 case 0x01: fore = ReadPropColor(ref p); break;
                 case 0x02: back = ReadPropColor(ref p); break;
                 case 0x05: textColor = ReadPropColor(ref p); break;
@@ -905,9 +906,16 @@ internal static class XlsbStylesPart
                 case 0x24: size = (int)p.U32(); break;
                 case 0x26:
                 {
-                    // [MS-XLS] §2.5.126: a number format given as text; the id is the next property or assigned by the reader.
+                    // A number format given as text: the count of characters, then the characters. [MS-XLS] §2.5.283 XFProp has a
+                    // byte between them that says whether they take two bytes, so that form is read too, told apart by its length.
                     int cch = p.U16();
-                    numFmtCode = System.Text.Encoding.Unicode.GetString(p.Bytes(cch * 2));
+                    bool wide = true;
+                    if (p.Remaining == cch + 1 || p.Remaining == (cch * 2) + 1)
+                    {
+                        wide = (p.U8() & 1) != 0;
+                    }
+
+                    numFmtCode = wide ? System.Text.Encoding.Unicode.GetString(p.Bytes(cch * 2)) : System.Text.Encoding.Latin1.GetString(p.Bytes(cch));
                     break;
                 }
 
@@ -986,6 +994,7 @@ internal static class XlsbStylesPart
 
         if (numFmtId >= 0 || numFmtCode is not null)
         {
+            numFmtCode ??= fmts.Find(f => f.Id == numFmtId).Code;
             numFmt.Raw("<numFmt").Attr("numFmtId", numFmtId >= 0 ? numFmtId : 164);
             numFmt.Attr("formatCode", numFmtCode ?? string.Empty).Raw("/>");
             x.Raw(numFmt.Memory.Span);
@@ -1133,7 +1142,7 @@ internal static class XlsbStylesPart
     private static void WritePropColor(XlsbRecordData b, XlsbColor c)
     {
         b.U8((c.Type << 1) | (c.Type == 2 ? 1 : 0));
-        b.U8(c.Index);
+        b.U8(c.Type == 2 ? 0xFF : c.Index); // Not used for an RGB colour; Excel writes 0xFF.
         b.U16((ushort)c.Tint);
         b.U8((int)((c.Argb >> 16) & 0xFF));
         b.U8((int)((c.Argb >> 8) & 0xFF));
@@ -1460,20 +1469,39 @@ internal static class XlsbStylesPart
             MarkupNode pf = fill.Element("patternFill");
             if (!pf.IsNull)
             {
-                if (pf.GetAttribute("patternType") is { } pt)
+                string? pt = pf.GetAttribute("patternType");
+                MarkupNode fg = pf.Element("fgColor");
+                MarkupNode bg = pf.Element("bgColor");
+                bool fore = !fg.IsNull && !fg.Bool("auto");
+                bool back = !bg.IsNull && !bg.Bool("auto");
+                if (pt is null or "none" or "solid" && (fore || back))
                 {
-                    int idx = Array.IndexOf(PatternNames, pt);
-                    Add(0x00, b => b.U16(Math.Max(idx, 0)));
-                }
+                    // A differential format's solid fill shows its background colour: Excel writes that property alone,
+                    // and a colour put in the foreground with an automatic background does not show.
+                    if (fore && back)
+                    {
+                        Color(0x01, fg);
+                    }
 
-                if (!pf.Element("fgColor").IsNull)
-                {
-                    Color(0x01, pf.Element("fgColor"));
+                    Color(0x02, back ? bg : fg);
                 }
-
-                if (!pf.Element("bgColor").IsNull)
+                else
                 {
-                    Color(0x02, pf.Element("bgColor"));
+                    if (pt is not null)
+                    {
+                        int idx = Array.IndexOf(PatternNames, pt);
+                        Add(0x00, b => b.U8(Math.Max(idx, 0)));
+                    }
+
+                    if (!fg.IsNull)
+                    {
+                        Color(0x01, fg);
+                    }
+
+                    if (!bg.IsNull)
+                    {
+                        Color(0x02, bg);
+                    }
                 }
             }
             else
@@ -1495,8 +1523,8 @@ internal static class XlsbStylesPart
                 {
                     case "name": { string nm = c.Str("val"); Add(0x18, b => { b.U16(nm.Length); b.Bytes(System.Text.Encoding.Unicode.GetBytes(nm)); }); break; }
                     case "b": { bool on = c.Switch(); Add(0x19, b => b.U16(on ? 0x2BC : 0x190)); break; }
-                    case "u": { int u = c.Str("val", "single") switch { "double" => 2, "singleAccounting" => 0x21, "doubleAccounting" => 0x22, "none" => 0, _ => 1 }; Add(0x1A, b => b.U8(u)); break; }
-                    case "vertAlign": { int s = c.Str("val") == "superscript" ? 1 : c.Str("val") == "subscript" ? 2 : 0; Add(0x1B, b => b.U8(s)); break; }
+                    case "u": { int u = c.Str("val", "single") switch { "double" => 2, "singleAccounting" => 0x21, "doubleAccounting" => 0x22, "none" => 0, _ => 1 }; Add(0x1A, b => b.U16(u)); break; }
+                    case "vertAlign": { int s = c.Str("val") == "superscript" ? 1 : c.Str("val") == "subscript" ? 2 : 0; Add(0x1B, b => b.U16(s)); break; }
                     case "i": { bool on = c.Switch(); Add(0x1C, b => b.U8(on ? 1 : 0)); break; }
                     case "strike": { bool on = c.Switch(); Add(0x1D, b => b.U8(on ? 1 : 0)); break; }
                     case "outline": { bool on = c.Switch(); Add(0x1E, b => b.U8(on ? 1 : 0)); break; }
@@ -1592,6 +1620,15 @@ internal static class XlsbStylesPart
         if (!nf.IsNull)
         {
             int id = nf.Int("numFmtId");
+            if (nf.GetAttribute("formatCode") is { } code)
+            {
+                Add(0x26, b =>
+                {
+                    b.U16(code.Length);
+                    b.Bytes(System.Text.Encoding.Unicode.GetBytes(code));
+                });
+            }
+
             Add(0x29, b => b.U16(id));
         }
 

@@ -77,6 +77,7 @@ See `defects.md`: `xlsb.record-truncated`, `xlsb.record-short`, `xlsb.row-invali
 
 ## Deviations and open questions for Excel
 
+- Differential formats (`BrtDXF`): a solid fill is written as the background colour alone, as Excel stores it. The specification gives no size for a few properties; a fill pattern is written in one byte, underline and superscript or subscript in two, and a number format's text without the byte that [MS-XLS] puts before the characters (both forms are read). Only the fill has been seen in Excel. A gradient fill is neither written (`loss.xlsb-dxf-gradient`) nor read.
 - Shared formulas are expanded to one formula per cell when a sheet is written again (Excel stores one master and `PtgExp` followers).
 - `fAnd` of a custom filter: the specification's text says 0 means AND and 1 means OR, against the field's name; we follow the text (LibreOffice reads our file the same way).
 - Icon-set `fReverse`: the specification's description of the bit is the opposite of its name; we write the bit as set for `reverse="1"`.

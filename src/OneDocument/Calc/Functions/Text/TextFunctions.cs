@@ -199,14 +199,24 @@ internal static partial class TextFunctions
         var sb = new StringBuilder();
         foreach (CalcValue v in a)
         {
-            sb.Append(Str(v));
-            if (sb.Length > MaxLength)
+            string s = Str(v);
+            int room = MaxLength - sb.Length;
+            if (s.Length > room)
             {
-                return Fx.Err(CalcError.Value);
+                // Excel keeps the first 32,767 characters. A template's text is refused instead, so that none is lost unsaid.
+                if (ev.KeepsLongText)
+                {
+                    return Fx.Err(CalcError.Value);
+                }
+
+                sb.Append(s, 0, room);
+                break;
             }
+
+            sb.Append(s);
         }
 
-        return sb.Length > MaxLength ? Fx.Err(CalcError.Value) : CalcValue.FromText(sb.ToString());
+        return CalcValue.FromText(sb.ToString());
     }
 
     // TEXTJOIN(delimiter, ignore_empty, text1, ...): the delimiter may be a range, used in turn; with ignore_empty empty strings and blanks are left out.
@@ -278,7 +288,7 @@ internal static partial class TextFunctions
             used++;
             if (sb.Length > MaxLength)
             {
-                return Fx.Err(CalcError.Value);
+                return Fx.Err(CalcError.Calc);
             }
         }
 

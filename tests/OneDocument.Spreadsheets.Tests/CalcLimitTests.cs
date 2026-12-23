@@ -24,15 +24,47 @@ public class CalcLimitTests
     [InlineData("LEN(REPT(\"a\",16000)&REPT(\"a\",16000))", 32000)]
     public void Text_up_to_the_cell_limit_is_joined(string formula, double length) => Assert.Equal(length, Calculate(formula).Number);
 
+    // Excel 16.0.20625: & and CONCATENATE keep the first 32,767 characters at every step.
     [Theory]
-    [InlineData("REPT(\"a\",32767)&\"a\"")]
-    [InlineData("LEN(REDUCE(\"a\",SEQUENCE(1000),LAMBDA(s,i,s&s)))")]
+    [InlineData("LEN(REPT(\"a\",32767)&\"a\")", 32767)]
+    [InlineData("LEN(CONCATENATE(REPT(\"a\",20000),REPT(\"b\",20000)))", 32767)]
+    [InlineData("LEN(1&REPT(\"a\",32767)&\"z\")", 32767)]
+    [InlineData("LEN(REDUCE(\"a\",SEQUENCE(1000),LAMBDA(s,i,s&s)))", 32767)]
+    public void Text_past_the_cell_limit_is_cut(string formula, double length) => Assert.Equal(length, Calculate(formula).Number);
+
+    [Theory]
+    [InlineData("RIGHT(REPT(\"a\",20000)&REPT(\"b\",20000)&\"c\",2)", "bb")]
+    [InlineData("RIGHT(CONCATENATE(REPT(\"a\",32766),\"xy\",\"z\"),2)", "ax")]
+    public void The_first_characters_are_the_ones_kept(string formula, string end) => Assert.True(Calculate($"EXACT({formula},\"{end}\")").Boolean);
+
+    [Theory]
     [InlineData("CONCAT(REPT(\"a\",32767),\"a\")")]
-    [InlineData("CONCATENATE(REPT(\"a\",32767),\"a\")")]
+    [InlineData("LEN(CONCAT(REPT(\"a\",20000),REPT(\"b\",20000)))")]
+    [InlineData("TEXTJOIN(\",\",TRUE,REPT(\"a\",32767),\"b\")")]
+    public void CONCAT_and_TEXTJOIN_past_the_limit_are_a_calc_error(string formula) => Assert.Equal(CellError.Calc, Calculate(formula).Error);
+
+    [Theory]
+    [InlineData("REPT(\"a\",32768)")]
+    [InlineData("REPLACE(REPT(\"a\",32767),1,0,\"b\")")]
     [InlineData("SUBSTITUTE(REPT(\"a\",32767),\"a\",REPT(\"b\",32767))")]
     [InlineData("REGEXREPLACE(REPT(\"a\",32767),\"a\",REPT(\"b\",32767))")]
     [InlineData("REGEXREPLACE(REPT(\"a\",32767),\"a+\",REPT(\"$0\",16000))")]
     public void Text_past_the_cell_limit_is_a_value_error(string formula) => Assert.Equal(CellError.Value, Calculate(formula).Error);
+
+    [Fact]
+    public void A_cut_through_a_surrogate_pair_can_still_be_saved()
+    {
+        using var made = new MemoryStream();
+        using (Workbook wb = Workbook.Create())
+        {
+            wb.Sheets[0]["A1"].Formula = "REPT(\"a\",32766)&UNICHAR(128512)";
+            wb.RecalculateAll();
+            wb.SaveAs(made, OfficeFormat.Xlsx);
+        }
+
+        using Workbook opened = Workbook.Open(new MemoryStream(made.ToArray()), new OpenContext(), leaveOpen: false);
+        Assert.Equal(32767, opened.Sheets[0]["A1"].Text.Length);
+    }
 
     [Fact]
     public void Long_texts_in_an_array_count_against_the_allocation_limit()

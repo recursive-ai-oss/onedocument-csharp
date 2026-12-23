@@ -220,7 +220,7 @@ internal static class SeedFunctions
                         sb.Append(CalcConvert.ToText(x));
                         if (sb.Length > TextFunctions.MaxLength)
                         {
-                            return Err(CalcError.Value);
+                            return Err(CalcError.Calc);
                         }
                     }
                 }
@@ -236,10 +236,14 @@ internal static class SeedFunctions
             else
             {
                 sb.Append(CalcConvert.ToText(v));
+                if (sb.Length > TextFunctions.MaxLength)
+                {
+                    return Err(CalcError.Calc);
+                }
             }
         }
 
-        return sb.Length > 32767 ? Err(CalcError.Value) : CalcValue.FromText(sb.ToString());
+        return CalcValue.FromText(sb.ToString());
     }
 
     private static CalcValue Extent(Evaluator ev, CalcValue v, bool rows)

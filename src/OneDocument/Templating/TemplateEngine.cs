@@ -150,7 +150,7 @@ internal sealed class RenderState
         Limits = options.Limits ?? OfficeLimits.Default;
         Resolver = new TemplateResolver(this);
         var ev = new EvaluatorOptions { Clock = options.Clock, RandomSeed = options.RandomSeed };
-        Evaluator = new Evaluator(Resolver, options.Functions ?? TemplateSyntax.DefaultRegistry, Limits, ev);
+        Evaluator = new Evaluator(Resolver, options.Functions ?? TemplateSyntax.DefaultRegistry, Limits, ev) { KeepsLongText = true };
     }
 
     public TemplateOptions Options { get; }

@@ -94,6 +94,9 @@ public sealed class Evaluator
     /// <summary>The cell being evaluated (valid inside a function call).</summary>
     public CalcCell Origin => _origin;
 
+    // Set for template expressions, whose text must not be cut at a cell's limit without a word.
+    internal bool KeepsLongText { get; set; }
+
     /// <summary>True when the last <see cref="Evaluate(FormulaNode, CalcCell)"/> called a function flagged <see cref="FunctionTraits.Volatile"/>.</summary>
     public bool UsedVolatile { get; private set; }
 
@@ -982,7 +985,7 @@ public sealed class Evaluator
         CalcValue b = Operand(n.Right);
         if (a.IsScalar && b.IsScalar)
         {
-            CalcValue r = Apply(op, a, b);
+            CalcValue r = Operate(op, a, b);
             if (ReferenceEquals(n, _snapRoot) && r.Kind == ValueKind.Number)
             {
                 r = Snap(a, b, r);
@@ -1026,6 +1029,25 @@ public sealed class Evaluator
         return IsNearZeroResult(a, b, r) ? 0 : r;
     }
 
+    // Apply, except that a template's text is not a cell's: there & keeps all of it, up to the allocation limit.
+    private CalcValue Operate(BinaryOperator op, in CalcValue a, in CalcValue b)
+    {
+        if (!KeepsLongText || op != BinaryOperator.Concat || a.IsError || b.IsError)
+        {
+            return Apply(op, a, b);
+        }
+
+        string left = CalcConvert.ToText(a);
+        string right = CalcConvert.ToText(b);
+        long bytes = 2L * ((long)left.Length + right.Length);
+        if (bytes > Math.Min(_limits.MaxAllocationBytes, int.MaxValue))
+        {
+            throw new OfficeLimitException(nameof(OfficeLimits.MaxAllocationBytes), _limits.MaxAllocationBytes, bytes);
+        }
+
+        return CalcValue.FromText(string.Concat(left, right));
+    }
+
     private CalcValue LiftBinary(BinaryOperator op, CalcValue a, CalcValue b)
     {
         if (a.IsError)
@@ -1053,7 +1075,7 @@ public sealed class Evaluator
             for (int c = 0; c < cols; c++)
             {
                 Step();
-                CalcValue one = Apply(op, aa.Broadcasting(r, c), ba.Broadcasting(r, c));
+                CalcValue one = Operate(op, aa.Broadcasting(r, c), ba.Broadcasting(r, c));
                 ChargeText(one);
                 cells[(r * cols) + c] = one;
             }
@@ -1082,12 +1104,15 @@ public sealed class Evaluator
         switch (op)
         {
             case BinaryOperator.Concat:
-                // A cell holds at most 32,767 characters and Excel gives #VALUE! past that, at every step of a formula.
+                // A cell holds at most 32,767 characters: Excel keeps the first 32,767 of a longer join, at every step of a formula.
                 string left = CalcConvert.ToText(a);
                 string right = CalcConvert.ToText(b);
-                return (long)left.Length + right.Length > TextFunctions.MaxLength
-                    ? CalcValue.FromError(CalcError.Value)
-                    : CalcValue.FromText(string.Concat(left, right));
+                if (left.Length >= TextFunctions.MaxLength)
+                {
+                    return CalcValue.FromText(left.Length == TextFunctions.MaxLength ? left : left[..TextFunctions.MaxLength]);
+                }
+
+                return CalcValue.FromText(string.Concat(left, right.AsSpan(0, Math.Min(right.Length, TextFunctions.MaxLength - left.Length))));
             case BinaryOperator.Equal:
                 return CalcValue.FromBoolean(Compare(a, b) == 0);
             case BinaryOperator.NotEqual:
