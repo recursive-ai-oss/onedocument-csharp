@@ -10,7 +10,8 @@ namespace RecursiveAI.OneDocument.Cli;
 /// <summary>
 /// The <c>onedocument</c> tool: a thin shell over the <see cref="Office"/> statics. Each command prints its result on standard output,
 /// the defects it met on standard error (with their locations), and exits 0 on success, 1 when the input could not be processed and
-/// 2 on a usage error. <c>--json</c> prints one JSON object instead.
+/// 2 on a usage error. <c>--json</c> prints one JSON object instead. An option that is unknown, repeated, has a value the command does
+/// not take or does not apply to the output is a usage error, and so is an output that would replace the input with another format.
 /// </summary>
 internal static class Program
 {
@@ -23,7 +24,28 @@ internal static class Program
         InspectCommand.Usage +
         RenderCommand.Usage;
 
-    private static int Main(string[] args)
+    private static int Main(string[] args) => Invoke(args, Console.Error);
+
+    /// <summary>Runs one command line, turning anything it throws into an <c>error:</c> line and an exit code.</summary>
+    internal static int Invoke(string[] args, TextWriter error)
+    {
+        try
+        {
+            return Dispatch(args, error);
+        }
+        catch (ArgumentException ex)
+        {
+            error.WriteLine("error: " + ex.Message);
+            return 2;
+        }
+        catch (Exception ex)
+        {
+            error.WriteLine("error: " + ex.Message);
+            return 1;
+        }
+    }
+
+    private static int Dispatch(string[] args, TextWriter error)
     {
         if (args is ["--version"] or ["-v"])
         {
@@ -35,57 +57,57 @@ internal static class Program
 
         if (args.Length >= 2 && args[0] == "detect")
         {
-            return Run(args, "detect", Detect);
+            return Run(args, "detect", Detect, error);
         }
 
         if (args.Length >= 2 && args[0] == "extract")
         {
-            return Run(args, "extract", Extract);
+            return Run(args, "extract", Extract, error);
         }
 
         if (args.Length >= 2 && args[0] == "recalc")
         {
-            return Run(args, "recalc", Recalc);
+            return Run(args, "recalc", Recalc, error);
         }
 
         if (args.Length >= 2 && args[0] == "inspect")
         {
-            return InspectCommand.Inspect(args[1..], Console.Error);
+            return InspectCommand.Inspect(args[1..], error);
         }
 
         if (args.Length >= 3 && args[0] == "sanitize")
         {
-            return InspectCommand.Sanitize(args[1..], Console.Error);
+            return InspectCommand.Sanitize(args[1..], error);
         }
 
         if (args.Length >= 2 && args[0] == "template")
         {
-            return TemplateCommand.Run(args[1..], Console.Error);
+            return TemplateCommand.Run(args[1..], error);
         }
 
         if (args.Length >= 2 && args[0] == "render")
         {
-            return RenderCommand.Run(args[1..], Console.Error);
+            return RenderCommand.Run(args[1..], error);
         }
 
         if (args.Length >= 2 && args[0] == "convert")
         {
-            return RenderCommand.Convert(args[1..], Console.Error);
+            return RenderCommand.Convert(args[1..], error);
         }
 
-        Console.Error.Write(Usage);
+        error.Write(Usage);
         return 2;
     }
 
     private sealed record Options(string File, string? Output, bool Json, bool Full = false, int Threads = 0);
 
-    private static int Run(string[] args, string command, Func<Options, DefectCollection, int> body)
+    private static int Run(string[] args, string command, Func<Options, DefectCollection, int> body, TextWriter error)
     {
         string? file = null;
         string? output = null;
         bool json = false;
         bool full = false;
-        int threads = 0;
+        int threads = -1;
         for (int i = 1; i < args.Length; i++)
         {
             switch (args[i])
@@ -93,20 +115,20 @@ internal static class Program
                 case "--json":
                     json = true;
                     break;
-                case "-o" or "--output" when command is "extract" or "recalc" && i + 1 < args.Length:
+                case "-o" or "--output" when command is "extract" or "recalc" && output is null && i + 1 < args.Length:
                     output = args[++i];
                     break;
                 case "--full" when command == "recalc":
                     full = true;
                     break;
-                case "--threads" when command == "recalc" && i + 1 < args.Length && int.TryParse(args[i + 1], out int n):
+                case "--threads" when command == "recalc" && threads < 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out int n) && n >= 0:
                     threads = n;
                     i++;
                     break;
                 default:
                     if (file is not null || args[i].StartsWith('-'))
                     {
-                        Console.Error.Write(Usage);
+                        error.Write(Usage);
                         return 2;
                     }
 
@@ -117,22 +139,41 @@ internal static class Program
 
         if (file is null)
         {
-            Console.Error.Write(Usage);
+            error.Write(Usage);
             return 2;
         }
 
-        var options = new Options(file, output, json, full, threads);
+        if (output is not null)
+        {
+            // extract writes plain text, so its input is never a place for it; recalc may rewrite its input in the same format.
+            if (command == "recalc" && !OutputFile.NamesFormat(output))
+            {
+                return OutputFile.UnknownExtension(error, output);
+            }
+
+            if (!OutputFile.HasDirectory(output))
+            {
+                return OutputFile.MissingDirectory(error, output);
+            }
+
+            if (OutputFile.IsSameFile(output, file) && (command == "extract" || !OutputFile.KeepsFormat(file, output)))
+            {
+                return OutputFile.WouldReplaceInput(error, output, file);
+            }
+        }
+
+        var options = new Options(file, output, json, full, Math.Max(threads, 0));
         var defects = new DefectCollection();
         try
         {
             int code = body(options, defects);
-            PrintDefects(defects);
+            PrintDefects(error, defects);
             return code;
         }
         catch (Exception ex) when (ex is OfficeException or IOException or UnauthorizedAccessException)
         {
-            PrintDefects(defects);
-            Failure(options, ex);
+            PrintDefects(error, defects);
+            Failure(error, options, ex);
             return 1;
         }
     }
@@ -241,20 +282,20 @@ internal static class Program
     private static void WriteFile(string path, string text) =>
         AtomicFile.Write(path, s => s.Write(new UTF8Encoding(false).GetBytes(text)));
 
-    private static void PrintDefects(DefectCollection defects)
+    private static void PrintDefects(TextWriter error, DefectCollection defects)
     {
         foreach (Defect d in defects)
         {
-            Console.Error.WriteLine($"{d.Severity.ToString().ToLowerInvariant()} {d.Code}{CliText.At(d.Location)}: {d.Message}");
+            error.WriteLine($"{d.Severity.ToString().ToLowerInvariant()} {d.Code}{CliText.At(d.Location)}: {d.Message}");
         }
 
         if (defects.Overflow > 0)
         {
-            Console.Error.WriteLine($"{defects.Overflow} more defects were not recorded.");
+            error.WriteLine($"{defects.Overflow} more defects were not recorded.");
         }
     }
 
-    private static void Failure(Options o, Exception ex)
+    private static void Failure(TextWriter error, Options o, Exception ex)
     {
         if (o.Json)
         {
@@ -275,11 +316,11 @@ internal static class Program
         }
         else if (ex is OfficeException oe)
         {
-            Console.Error.WriteLine($"error {oe.Defect.Code}{CliText.At(oe.Location)}: {ex.Message}");
+            error.WriteLine($"error {oe.Defect.Code}{CliText.At(oe.Location)}: {ex.Message}");
         }
         else
         {
-            Console.Error.WriteLine("error: " + ex.Message);
+            error.WriteLine("error: " + ex.Message);
         }
     }
 

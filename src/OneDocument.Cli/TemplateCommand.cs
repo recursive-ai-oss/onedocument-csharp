@@ -35,7 +35,7 @@ internal static class TemplateCommand
                 case "--validate":
                     validate = true;
                     break;
-                case "-o" or "--output" when i + 1 < args.Length:
+                case "-o" or "--output" when output is null && i + 1 < args.Length:
                     output = args[++i];
                     break;
                 default:
@@ -50,10 +50,32 @@ internal static class TemplateCommand
             }
         }
 
-        if (validate ? positional.Count != 1 : positional.Count != 2 || output is null)
+        if (validate ? positional.Count != 1 || output is not null || strict : positional.Count != 2 || output is null)
         {
             error.Write(Usage);
             return 2;
+        }
+
+        if (output is not null)
+        {
+            if (!OutputFile.NamesFormat(output))
+            {
+                return OutputFile.UnknownExtension(error, output);
+            }
+
+            if (!OutputFile.HasDirectory(output))
+            {
+                return OutputFile.MissingDirectory(error, output);
+            }
+
+            // The rendered file has lost the placeholders, so it replaces neither the template nor the data.
+            foreach (string input in positional)
+            {
+                if (OutputFile.IsSameFile(output, input))
+                {
+                    return OutputFile.WouldReplaceInput(error, output, input);
+                }
+            }
         }
 
         try

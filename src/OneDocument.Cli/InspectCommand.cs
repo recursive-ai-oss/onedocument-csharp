@@ -3,6 +3,7 @@ using System.Text.Json;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Formats;
 using RecursiveAI.OneDocument.Inspection;
+using RecursiveAI.OneDocument.IO;
 
 namespace RecursiveAI.OneDocument.Cli;
 
@@ -61,10 +62,28 @@ internal static class InspectCommand
         }
 
         SanitizeOptions options = only.Count > 0 ? SanitizeOptions.Only([.. only]) : (all ? SanitizeOptions.Everything : SanitizeOptions.Default).Without([.. keep]);
+        if (!OutputFile.HasDirectory(files[1]))
+        {
+            return OutputFile.MissingDirectory(error, files[1]);
+        }
+
         var defects = new DefectCollection();
         try
         {
-            SanitizeReport report = Sanitizer.Sanitize(files[0], files[1], options, new OpenContext(null, defects, password));
+            using var cleaned = new MemoryStream();
+            SanitizeReport report;
+            using (var source = new FileStream(files[0], FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                report = Sanitizer.Sanitize(source, cleaned, options, new OpenContext(null, defects, password));
+            }
+
+            // Sanitising a file in place is allowed, but not when it would leave another format under the old name.
+            if (report.OutputFormat != report.SourceFormat && OutputFile.IsSameFile(files[1], files[0]))
+            {
+                return OutputFile.WouldReplaceInput(error, files[1], files[0]);
+            }
+
+            AtomicFile.Write(files[1], cleaned.WriteTo);
             OfficeFormat named = OfficeFormats.FromExtension(files[1]);
             string? warning = named != OfficeFormat.Unknown && named != report.OutputFormat
                 ? $"the file was written as {report.OutputFormat} but is named like {named}; rename it to match"
@@ -159,7 +178,7 @@ internal static class InspectCommand
                 case "--all" when positionalCount == 2:
                     all = true;
                     break;
-                case "--password" when i + 1 < args.Length:
+                case "--password" when password is null && i + 1 < args.Length:
                     password = args[++i];
                     break;
                 case "--keep" or "--only" when positionalCount == 2 && i + 1 < args.Length:

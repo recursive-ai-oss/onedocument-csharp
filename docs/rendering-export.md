@@ -83,6 +83,17 @@ OneImage encodes one image per call, so each page is encoded as a TIFF of its ow
 ```
 onedocument render in.docx -o out.png|jpg|tif|webp|svg [--pages 1-3,5|all] [--dpi n] [--width px] [--height px]
                  [--quality n] [--svg-glyphs auto|text|outlines] [--transparent] [--no-tags]
+                 [--font-dir dir]... [--system-fonts]
+onedocument render in.docx -o out.pdf [--font-dir dir]... [--system-fonts] [--no-tags] [--profile ua|a2a]
+onedocument convert in out
 ```
+
+A PDF always holds every page: `--pages` with PDF output is a usage error, except `--pages all`. `--dpi`, `--width` and `--height` are for images (`--dpi` not together with the other two), `--quality` for JPEG, `--transparent` for PNG, TIFF, WebP and SVG, `--svg-glyphs` for SVG, `--no-tags` for PDF and SVG, and `--profile` for tagged PDF. A `--font-dir` that does not exist is warned about and the render goes on.
+
+### Exit codes and outputs, all commands
+
+Exit code 0 on success, 1 when a file cannot be read, processed or written (including a missing input or directory and denied access), 2 on a usage error: an unknown or repeated option (`--font-dir`, `--keep` and `--only` may repeat), an option or value that does not apply, an output extension that names no format, or an output that would replace the input. Errors are lines starting `error` on standard error; with `--json`, `detect`, `extract`, `recalc`, `inspect` and `sanitize` report a file they could not process as an `error` object.
+
+`extract` never writes over its input. `render`, `convert`, `recalc` and `sanitize` refuse an output that is the input file when the format written differs from the format it holds; rewriting a file in its own format is allowed. `template` writes over neither its template nor its data. The same file is recognised through relative paths, symbolic links and, where the file system ignores it, another letter case. An existing output is replaced only when the command succeeds.
 
 A TIFF holds every page asked for (all by default). Other formats write page 1, or the one page `--pages`/`--page` names; several pages give `out-1.png`, `out-2.png`, and so on. `convert` writes the first page (every page for TIFF).

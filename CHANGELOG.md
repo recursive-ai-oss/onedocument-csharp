@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- The `onedocument` tool could replace its input with something else: `extract a.docx -o a.docx` overwrote the document with its plain text. An output that is the input file (also by another path or through a symbolic link) is now refused when it would change the format, and `template` never writes over its template or data file.
+- `render --pages` was ignored for PDF output and every page was written. It is now a usage error (exit 2, nothing written); `--pages all` is accepted.
+- Options that had no effect were accepted: an unknown `--profile`, image options with PDF output, options that do not suit the image format, a repeated option, `template --validate` with `-o` or `--strict`, a negative `--threads`. Each is now a usage error.
+- A missing input or directory, an unknown output extension or a denied write could end the tool with a stack trace. Each now prints an `error:` line and exits 1, or 2 for the extension.
+- A `render` that failed could leave an output file partly written, or some of its page images replaced.
+
 ### Changed
 
 - Saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).

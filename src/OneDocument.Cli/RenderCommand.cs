@@ -1,6 +1,7 @@
 using System.Linq;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Documents;
+using RecursiveAI.OneDocument.IO;
 using RecursiveAI.OneDocument.Layout;
 using RecursiveAI.OneDocument.Presentations;
 using RecursiveAI.OneDocument.Rendering;
@@ -44,8 +45,18 @@ internal static class RenderCommand
         bool systemFonts = false;
         string? profile = null;
         var fontDirs = new List<string>();
+        var given = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
+            string name = args[i] switch { "--page" => "--pages", "--output" => "-o", string other => other };
+
+            // A second value would silently win over the first. Only --font-dir adds up.
+            if (name.StartsWith('-') && !given.Add(name) && name is "-o" or "--pages" or "--dpi" or "--width" or "--height" or "--quality" or "--svg-glyphs" or "--profile")
+            {
+                error.Write(Usage);
+                return 2;
+            }
+
             switch (args[i])
             {
                 case "-o" or "--output" when i + 1 < args.Length:
@@ -54,7 +65,7 @@ internal static class RenderCommand
                 case "--page" or "--pages" when i + 1 < args.Length:
                     pages = args[++i];
                     break;
-                case "--dpi" when i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && d > 0:
+                case "--dpi" when i + 1 < args.Length && double.TryParse(args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && d is >= 1 and <= 2400:
                     dpi = d;
                     i++;
                     break;
@@ -79,7 +90,7 @@ internal static class RenderCommand
                 case "--font-dir" when i + 1 < args.Length:
                     fontDirs.Add(args[++i]);
                     break;
-                case "--profile" when i + 1 < args.Length:
+                case "--profile" when i + 1 < args.Length && args[i + 1] is "ua" or "a2a":
                     profile = args[++i];
                     break;
                 case "--system-fonts":
@@ -106,12 +117,66 @@ internal static class RenderCommand
             return 2;
         }
 
+        bool image = PageExporter.TryGetFormat(output, out PageImageFormat imageFormat);
+        if (!image && !string.Equals(Path.GetExtension(output), ".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            error.WriteLine(OutputHint);
+            return 2;
+        }
+
+        foreach (string option in given)
+        {
+            if (!Applies(option, image ? imageFormat : null))
+            {
+                error.WriteLine($"error: {option} does not apply to {Path.GetExtension(output).ToLowerInvariant()} output.");
+                return 2;
+            }
+        }
+
+        if ((width ?? height) is not null && dpi is not null)
+        {
+            error.WriteLine("error: --dpi does not apply when --width or --height sets the size.");
+            return 2;
+        }
+
+        if (profile is not null && !tags)
+        {
+            error.WriteLine("error: --profile needs a tagged PDF and cannot be used with --no-tags.");
+            return 2;
+        }
+
+        if (!image && pages is not null)
+        {
+            // A PDF always holds every page; asking for all of them is the only selection that is true.
+            if (!PageSelection.TryParse(pages, out PageSelection asked) || asked.ToString() != PageSelection.All.ToString())
+            {
+                error.WriteLine("error: --pages is not available for PDF output, which holds every page; nothing was written.");
+                return 2;
+            }
+        }
+
+        if (!OutputFile.HasDirectory(output))
+        {
+            return OutputFile.MissingDirectory(error, output);
+        }
+
+        if (OutputFile.IsSameFile(output, input))
+        {
+            return OutputFile.WouldReplaceInput(error, output, input);
+        }
+
+        // A font directory that is not there does not stop the render; the fonts it was meant to hold are substituted.
+        foreach (string missing in fontDirs.Where(static d => !Directory.Exists(d)))
+        {
+            error.WriteLine($"warning: the font directory '{missing}' does not exist.");
+        }
+
         var defects = new DefectCollection();
         try
         {
             var context = new OpenContext(defects: defects);
             using OfficeFile opened = Office.Open(input, context);
-            if (PageExporter.TryGetFormat(output, out PageImageFormat imageFormat))
+            if (image)
             {
                 FontLibrary imageFonts = Fonts(fontDirs, systemFonts);
                 if (opened is Document imageDoc)
@@ -130,7 +195,7 @@ internal static class RenderCommand
                     SvgGlyphMode = glyphs,
                     SvgTags = tags,
                 };
-                return ExportImages(opened, output, imageFormat, pages, exportOptions, error);
+                return ExportImages(opened, input, output, imageFormat, pages, exportOptions, error);
             }
 
             if (opened is not Document doc)
@@ -141,31 +206,21 @@ internal static class RenderCommand
             FontLibrary fonts = Fonts(fontDirs, systemFonts);
             DocumentFonts.AddEmbeddedFonts(doc, fonts);
             var layoutOptions = new LayoutOptions { Fonts = fonts };
-            string ext = Path.GetExtension(output).ToLowerInvariant();
-            LayoutDocument layout;
-            if (ext == ".pdf")
+            var options = new PdfRenderOptions
             {
-                var options = new PdfRenderOptions
+                Layout = layoutOptions,
+                Tagged = tags,
+                Profile = profile switch
                 {
-                    Layout = layoutOptions,
-                    Tagged = tags,
-                    Profile = profile switch
-                    {
-                        "ua" => OneRender.Pdf.PdfProfile.PdfUA1,
-                        "a2a" => OneRender.Pdf.PdfProfile.PdfA2a,
-                        _ => OneRender.Pdf.PdfProfile.None,
-                    },
-                };
-                layout = LayoutEngine.Layout(doc, layoutOptions);
-                using var buffer = new MemoryStream();
-                DocumentRenderer.WritePdf(layout, doc, buffer, options);
-                File.WriteAllBytes(output, buffer.ToArray());
-            }
-            else
-            {
-                error.WriteLine(OutputHint);
-                return 2;
-            }
+                    "ua" => OneRender.Pdf.PdfProfile.PdfUA1,
+                    "a2a" => OneRender.Pdf.PdfProfile.PdfA2a,
+                    _ => OneRender.Pdf.PdfProfile.None,
+                },
+            };
+            LayoutDocument layout = LayoutEngine.Layout(doc, layoutOptions);
+            using var buffer = new MemoryStream();
+            DocumentRenderer.WritePdf(layout, doc, buffer, options);
+            AtomicFile.Write(output, buffer.WriteTo);
 
             foreach (FontSubstitutionNote note in layout.FontNotes)
             {
@@ -190,13 +245,6 @@ internal static class RenderCommand
     // A presentation or a workbook: the same PDF output through each kind's renderer.
     private static int RenderOther(OfficeFile file, string output, bool tags, string? profile, FontLibrary fonts, TextWriter error)
     {
-        string ext = Path.GetExtension(output).ToLowerInvariant();
-        if (ext != ".pdf")
-        {
-            error.WriteLine(OutputHint);
-            return 2;
-        }
-
         OneRender.Pdf.PdfProfile pdfProfile = profile switch
         {
             "ua" => OneRender.Pdf.PdfProfile.PdfUA1,
@@ -211,7 +259,7 @@ internal static class RenderCommand
                     var notes = new List<string>();
                     using var buffer = new MemoryStream();
                     PresentationRenderReport report = PresentationRenderer.WritePdf(deck, buffer, options);
-                    File.WriteAllBytes(output, buffer.ToArray());
+                    AtomicFile.Write(output, buffer.WriteTo);
                     notes.AddRange(report.FontNotes.Select(n => "warning font-substitution: " + n.Message));
                     notes.AddRange(report.Notes.Select(n => "warning " + n.Code + ": " + n.Message));
                     Console.WriteLine($"{report.Pages.Count} page(s) rendered; wrote {output}");
@@ -231,7 +279,7 @@ internal static class RenderCommand
                     SheetLayoutDocument layout = WorkbookRenderer.Layout(book, sheetOptions);
                     using var buffer = new MemoryStream();
                     WorkbookRenderer.WritePdf(layout, buffer, new PdfRenderOptions { Layout = layoutOptions, Tagged = tags, Profile = pdfProfile });
-                    File.WriteAllBytes(output, buffer.ToArray());
+                    AtomicFile.Write(output, buffer.WriteTo);
 
                     foreach (FontSubstitutionNote n in layout.FontNotes)
                     {
@@ -253,10 +301,22 @@ internal static class RenderCommand
         }
     }
 
+    // Whether an option changes anything in output of this kind; a null format is PDF.
+    private static bool Applies(string option, PageImageFormat? format) => option switch
+    {
+        "--dpi" or "--width" or "--height" => format is not null,
+        "--quality" => format is PageImageFormat.Jpeg,
+        "--transparent" => format is not (null or PageImageFormat.Jpeg),
+        "--svg-glyphs" => format is PageImageFormat.Svg,
+        "--no-tags" => format is null or PageImageFormat.Svg,
+        "--profile" => format is null,
+        _ => true,
+    };
+
     private const string OutputHint = "error: the output must end in .pdf, .png, .jpg, .tif, .webp or .svg.";
 
     // Pages as images: one file for page 1 (or the single page asked for), one numbered file per page for several, one TIFF for all.
-    private static int ExportImages(OfficeFile file, string output, PageImageFormat format, string? pagesText, PageExportOptions options, TextWriter error)
+    private static int ExportImages(OfficeFile file, string input, string output, PageImageFormat format, string? pagesText, PageExportOptions options, TextWriter error)
     {
         PageSelection? selection = null;
         if (pagesText is not null && !PageSelection.TryParse(pagesText, out selection!))
@@ -272,7 +332,7 @@ internal static class RenderCommand
                 options.Pages = selection ?? (format == PageImageFormat.Tiff ? PageSelection.All : PageSelection.Page(1));
                 using var buffer = new MemoryStream();
                 PageExportReport one = PageExporter.Export(file, buffer, format, options);
-                File.WriteAllBytes(output, buffer.ToArray());
+                AtomicFile.Write(output, buffer.WriteTo);
                 Notes(one, error);
                 Console.WriteLine($"{one.Exported.Count} of {one.PageCount} page(s) exported; wrote {output}");
                 return 0;
@@ -281,13 +341,48 @@ internal static class RenderCommand
             options.Pages = selection;
             string stem = Path.Combine(Path.GetDirectoryName(output) ?? string.Empty, Path.GetFileNameWithoutExtension(output));
             string ext = Path.GetExtension(output);
+            // Each page goes to a temporary file first, so a failure part way leaves the files already there as they were.
             var written = new List<string>();
-            PageExportReport report = PageExporter.ExportPages(file, format, page =>
+            var temporary = new List<string>();
+            PageExportReport report;
+            try
             {
-                string name = stem + "-" + page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + ext;
-                File.WriteAllBytes(name, page.Data);
-                written.Add(name);
-            }, options);
+                report = PageExporter.ExportPages(file, format, page =>
+                {
+                    string name = stem + "-" + page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + ext;
+                    string temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(name))!, "." + Path.GetFileName(name) + "." + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp");
+                    written.Add(name);
+                    temporary.Add(temp);
+                    File.WriteAllBytes(temp, page.Data);
+                }, options);
+
+                foreach (string name in written)
+                {
+                    if (Directory.Exists(name))
+                    {
+                        error.WriteLine($"error: '{name}' is a directory.");
+                        return 1;
+                    }
+
+                    if (OutputFile.IsSameFile(name, input))
+                    {
+                        return OutputFile.WouldReplaceInput(error, name, input);
+                    }
+                }
+
+                for (int i = 0; i < written.Count; i++)
+                {
+                    File.Move(temporary[i], written[i], overwrite: true);
+                }
+            }
+            finally
+            {
+                foreach (string temp in temporary)
+                {
+                    File.Delete(temp);
+                }
+            }
+
             Notes(report, error);
             Console.WriteLine($"{report.Exported.Count} of {report.PageCount} page(s) exported; wrote {string.Join(", ", written)}");
             return 0;
@@ -324,8 +419,23 @@ internal static class RenderCommand
             return 2;
         }
 
+        if (!OutputFile.NamesFormat(args[1]))
+        {
+            return OutputFile.UnknownExtension(error, args[1]);
+        }
+
+        if (!OutputFile.HasDirectory(args[1]))
+        {
+            return OutputFile.MissingDirectory(error, args[1]);
+        }
+
         try
         {
+            if (OutputFile.IsSameFile(args[1], args[0]) && !OutputFile.KeepsFormat(args[0], args[1]))
+            {
+                return OutputFile.WouldReplaceInput(error, args[1], args[0]);
+            }
+
             Office.Convert(args[0], args[1]);
             Console.WriteLine("wrote " + args[1]);
             return 0;

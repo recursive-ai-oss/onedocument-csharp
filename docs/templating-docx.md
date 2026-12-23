@@ -2,7 +2,7 @@
 
 Namespace `RecursiveAI.OneDocument.Documents.Templating` in the documents package. The engine, syntax, data model and defect codes are in `templating.md`; this page states how the document binder reads a document, what the blocks repeat, and what the data-fed tags insert.
 
-`Template.Render(templatePath, data, outputPath)` opens the file, finds the binder by its sniffed format, renders in place and saves in the format of the output extension. `Template.Render(Stream, data, Stream, OfficeFormat?)` does the same over streams, `Template.Render(OfficeFile, data)` renders an open file, and `Template.Validate(path)` returns the located errors without data. The CLI is `onedocument template <template> <data.json> -o <out> [--strict] [--validate]`. A `.dotx`/`.dotm` template renders like a `.docx`; saving to `.docx` writes the document content type.
+`Template.Render(templatePath, data, outputPath)` opens the file, finds the binder by its sniffed format, renders in place and saves in the format of the output extension. `Template.Render(Stream, data, Stream, OfficeFormat?)` does the same over streams, `Template.Render(OfficeFile, data)` renders an open file, and `Template.Validate(path)` returns the located errors without data. The CLI is `onedocument template <template> <data.json> -o <out> [--strict]`, or `onedocument template --validate <template>`. A `.dotx`/`.dotm` template renders like a `.docx`; saving to `.docx` writes the document content type.
 
 ## What is read as text
 
