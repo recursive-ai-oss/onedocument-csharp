@@ -33,13 +33,16 @@ internal static class TrimFunctions
             return formula;
         }
 
-        return FormulaPrinter.Print(FormulaRewriter.Rewrite(tree, static n => n switch
-        {
-            AreaReferenceNode { IsTrimmed: true } a => Call(a.Colon, new AreaReferenceNode(a.Prefix, a.AreaKind, a.Row1, a.Column1, a.Row2, a.Column2)),
-            BinaryNode { Operator: BinaryOperator.Range, OperatorText.Length: > 1 } b => Call(b.OperatorText, new BinaryNode(b.Operator, b.Left, b.Right, ":")),
-            _ => null,
-        }));
+        return FormulaPrinter.Print(FormulaRewriter.Rewrite(tree, Map));
     }
+
+    // The call that stands for a trim reference, or null for any other node.
+    public static FormulaNode? Map(FormulaNode node) => node switch
+    {
+        AreaReferenceNode { IsTrimmed: true } a => Call(a.Colon, new AreaReferenceNode(a.Prefix, a.AreaKind, a.Row1, a.Column1, a.Row2, a.Column2)),
+        BinaryNode { Operator: BinaryOperator.Range, OperatorText.Length: > 1 } b => Call(b.OperatorText, new BinaryNode(b.Operator, b.Left, b.Right, ":")),
+        _ => null,
+    };
 
     // True for a call of one of the functions that stand for a trim reference in a file.
     public static bool IsCall(FormulaNode node) => node is FunctionCallNode f && f.Name.StartsWith("_TRO_", StringComparison.OrdinalIgnoreCase);

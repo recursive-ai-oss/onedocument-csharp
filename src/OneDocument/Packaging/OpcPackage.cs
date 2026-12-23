@@ -685,6 +685,8 @@ public sealed class OpcPackage : IOpcPackage
         var e = new Entry(this, kind, name, zipName, contentType)
         {
             SourceIndex = sourceIndex,
+            OriginalIndex = sourceIndex,
+            OriginalContent = content,
             IsUntouched = true,
             IsDirectory = isDirectory,
             Modified = modified,
@@ -929,6 +931,8 @@ public sealed class OpcPackage : IOpcPackage
         for (int i = 0; i < written.Count; i++)
         {
             written[i].SourceIndex = i;
+            written[i].OriginalIndex = i;
+            written[i].OriginalContent = null;
             written[i].IsUntouched = true;
         }
 
@@ -1233,7 +1237,7 @@ public sealed class OpcPackage : IOpcPackage
         }
     }
 
-    private sealed class Entry : IPackagePart
+    private sealed class Entry : IPackagePart, IOriginalContent
     {
         private readonly OpcPackage _owner;
         private ReadOnlyMemory<byte>? _content;
@@ -1258,6 +1262,11 @@ public sealed class OpcPackage : IOpcPackage
 
         public int SourceIndex { get; set; } = -1;
 
+        // Where the content this part was read with is: an item of the source zip, or bytes that were never in one.
+        public int OriginalIndex { get; set; } = -1;
+
+        public ReadOnlyMemory<byte>? OriginalContent { get; set; }
+
         public bool IsDirectory { get; init; }
 
         public DateTimeOffset? Modified { get; init; }
@@ -1270,6 +1279,24 @@ public sealed class OpcPackage : IOpcPackage
         {
             _content = content;
             _length = content?.Length ?? length;
+        }
+
+        public bool TryGetOriginal(out ReadOnlyMemory<byte> content)
+        {
+            if (OriginalContent is { } kept)
+            {
+                content = kept;
+                return true;
+            }
+
+            if (OriginalIndex < 0)
+            {
+                content = default;
+                return false;
+            }
+
+            content = _owner.ReadEntry(new Entry(_owner, Kind, Name, ZipName, ContentType) { SourceIndex = OriginalIndex });
+            return true;
         }
 
         public bool TryGetCached(out ReadOnlyMemory<byte> bytes)

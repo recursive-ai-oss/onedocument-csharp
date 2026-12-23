@@ -83,6 +83,12 @@ public interface IPackagePart
     Stream OpenWrite();
 }
 
+// A part that can still give the content it was read with after it was changed. False for a part that was added since.
+internal interface IOriginalContent
+{
+    bool TryGetOriginal(out ReadOnlyMemory<byte> content);
+}
+
 /// <summary>
 /// A package of named parts over a container: the shape the packaging reader and the compound-file reader both present, so the
 /// layers above read and write parts without caring which container is below. Packages are not safe for concurrent mutation;

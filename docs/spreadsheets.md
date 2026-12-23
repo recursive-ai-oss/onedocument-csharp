@@ -79,6 +79,22 @@ A shared formula cell whose master is missing (never given, or removed while its
 
 Excel cannot open a file with a formula inside another cell's array formula or data table. Such a formula is accepted in memory, since a later edit may remove it or the array; saving as XLSX then throws `OfficeUnsupportedException` naming the cell and the range that holds it, and writes nothing. XLSB refuses it inside an array (a data table is stored as values there), and XLS writes the cell as part of the array or table. A file that already holds one opens, and saves unchanged when untouched; its sheet is not checked unless the formula is set again or the sheet is copied.
 
+### Formulas as Excel stores them
+
+Excel shows one text and stores another. XLSX output (and the macro-enabled, template, add-in, Flat OPC and streaming forms) writes the stored one, in cells, defined names, conditional formats, data validation and table columns:
+
+| Typed | Written |
+|---|---|
+| `XLOOKUP(…)`, `IFS(…)`, `STDEV.S(…)` and the other newer functions | `_xlfn.XLOOKUP(…)`, … |
+| `FILTER(…)`, `SORT(…)` | `_xlfn._xlws.FILTER(…)`, `_xlfn._xlws.SORT(…)` |
+| `LET(x,1,x)`, `LAMBDA(x,x)` | `_xlfn.LET(_xlpm.x,1,_xlpm.x)`, `_xlfn.LAMBDA(_xlpm.x,_xlpm.x)` |
+| `GROUPBY(a,b,SUM)`, `BYROW(a,SUM)` | `…(a,b,_xleta.SUM)`, `…(a,_xleta.SUM)` |
+| `A1#`, `@A1:A3` | `_xlfn.ANCHORARRAY(A1)`, `_xlfn.SINGLE(A1:A3)` |
+
+The list of newer functions is `FutureFunctions`. The workbook in memory keeps the text as given; a file opened again reads the stored form. A formula that already has its prefixes is written as it is, and so are a user's own functions and text that cannot be parsed. A formula that a file held when it was opened is not renamed, even without a prefix, because it may call a function of the user's own that has the name of a newer one.
+
+A function that returns several values (`FILTER`, `SORT`, `UNIQUE`, `SEQUENCE`) given through `Cell.Formula` stays an ordinary one-cell formula, which Excel shows with `@` and which takes one value from the result. Use `Cell.SetDynamicArrayFormula` to let it spill.
+
 ### Trim references
 
 SpreadsheetML files hold `A1.:B2`, `A1:.B2` and `A1.:.B2` as calls of `_xlfn._TRO_LEADING`, `_xlfn._TRO_TRAILING` and `_xlfn._TRO_ALL` around the plain range; Excel cannot open a file with the `:.` operator in a formula. XLSX output writes that form in every part that was edited, while the workbook in memory keeps the text as given. A file that holds the function form reads as written (it is not turned back into the operator), and calculation keeps the stored value of a formula that uses it, directly or through a defined name.

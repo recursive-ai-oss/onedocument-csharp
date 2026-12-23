@@ -464,7 +464,7 @@ public sealed class SheetStreamWriter
             formula = formula[1..];
         }
 
-        return TrimFunctions.MayHaveOperator(formula) ? TrimFunctions.ToFileForm(formula.ToString(), OfficeLimits.Default) : formula;
+        return FileFormulas.MayNeedChange(formula) ? FileFormulas.ToFileForm(formula.ToString(), OfficeLimits.Default) : formula;
     }
 
     private void FormulaBody(ReadOnlySpan<char> formula) => _w.Plain(formula);

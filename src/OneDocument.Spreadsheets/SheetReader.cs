@@ -796,7 +796,7 @@ internal static class SheetReader
         : t.SequenceEqual("str"u8) ? 4 : t.SequenceEqual("inlineStr"u8) ? 5 : t.SequenceEqual("d"u8) ? 6 : 7;
 
     /// <summary>Reads the text inside the current element up to its end tag into a reusable buffer, references decoded.</summary>
-    private static int ReadTextInto(MarkupReader reader, ref byte[] buffer)
+    internal static int ReadTextInto(MarkupReader reader, ref byte[] buffer)
     {
         int depth = reader.Depth;
         int len = 0;

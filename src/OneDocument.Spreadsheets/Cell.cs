@@ -105,6 +105,12 @@ public sealed partial class Cell : IEquatable<Cell>
     /// asks the workbook to recalculate when it is next opened in a calculating application (the file's <c>calcPr</c> gets
     /// <c>fullCalcOnLoad</c> unless calculation is manual); nothing is calculated here.
     /// </summary>
+    /// <remarks>
+    /// The text reads back as given. XLSX output writes it as Excel stores it: newer functions with their <c>_xlfn.</c> prefix, the
+    /// parameters of <c>LET</c> and <c>LAMBDA</c> with <c>_xlpm.</c>, a function passed by name with <c>_xleta.</c>, <c>@</c> and
+    /// <c>#</c> as calls, trim references as <c>_TRO_</c> calls. A function that returns several values does not spill from here; see
+    /// <see cref="SetDynamicArrayFormula"/>.
+    /// </remarks>
     /// <exception cref="OfficeLimitException">The formula is longer than <see cref="OfficeLimits.MaxFormulaLength"/>.</exception>
     public string? Formula
     {

@@ -30,13 +30,16 @@ internal static class LambdaHelpers
     {
         CalcValue v = ev.Evaluate(node);
         if (v is { Kind: ValueKind.Error, Error: CalcError.Name } && node is NameNode { Prefix: null } name &&
-            ev.Registry.TryGet(name.BareName, out FunctionDefinition? def) && def is { Eager: not null })
+            ev.Registry.TryGet(EtaName(name.BareName), out FunctionDefinition? def) && def is { Eager: not null })
         {
             return CalcValue.FromLambda(new LambdaValue(def));
         }
 
         return v;
     }
+
+    // A file stores a function passed by its name as _xleta.NAME.
+    private static string EtaName(string name) => name.StartsWith("_xleta.", StringComparison.OrdinalIgnoreCase) ? name[7..] : name;
 
     /// <summary>
     /// A lambda result in a place that holds one value: a 1 x 1 array unwraps. A larger array or a function makes the whole result

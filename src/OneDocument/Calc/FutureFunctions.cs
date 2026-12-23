@@ -45,6 +45,12 @@ public static class FutureFunctions
 
     private static readonly FrozenSet<string> XlfnWs = FrozenSet.ToFrozenSet(["FILTER", "SORT"], StringComparer.OrdinalIgnoreCase);
 
+    // True for a name, given without prefix, that a file stores with _xlfn. in front.
+    internal static bool IsNewer(ReadOnlySpan<char> name)
+    {
+        return Xlfn.GetAlternateLookup<ReadOnlySpan<char>>().Contains(name) || XlfnWs.GetAlternateLookup<ReadOnlySpan<char>>().Contains(name);
+    }
+
     /// <summary>The prefix a file stores in front of a function name.</summary>
     /// <param name="name">The function name without prefix.</param>
     /// <returns><c>_xlfn._xlws.</c>, <c>_xlfn.</c>, or the empty string for a function that has none.</returns>

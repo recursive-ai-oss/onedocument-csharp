@@ -523,8 +523,9 @@ public sealed partial class Workbook : OfficeFile
     /// The parts nobody edited are not touched, so the package copies them as stored. A stale calculation chain (one that lists a cell
     /// that no longer holds a formula, or a sheet that is gone) is removed, because Excel reports a damaged file for it.
     /// </summary>
-    /// <remarks>In SpreadsheetML output a trim reference is written the way Excel stores it, as a call of <c>_xlfn._TRO_LEADING</c>,
-    /// <c>_xlfn._TRO_TRAILING</c> or <c>_xlfn._TRO_ALL</c>; the workbook in memory keeps the text as it was given.</remarks>
+    /// <remarks>In SpreadsheetML output a formula is written the way Excel stores it (see <see cref="Cell.Formula"/>): a newer function
+    /// gets its prefix and a trim reference becomes a call of <c>_xlfn._TRO_LEADING</c>, <c>_xlfn._TRO_TRAILING</c> or
+    /// <c>_xlfn._TRO_ALL</c>; the workbook in memory keeps the text as it was given.</remarks>
     /// <exception cref="OfficeUnsupportedException">The workbook holds something Excel cannot open: a shared formula cell without a
     /// master (never given, or removed while its text could not be read), or a formula put inside an array formula or data table.
     /// Nothing is written. <see cref="Save"/> and saving in an Excel format throw the same where the format would hold it (XLS

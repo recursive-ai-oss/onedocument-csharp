@@ -179,11 +179,13 @@ public sealed class InMemoryPackage : IOpcPackage
         return part;
     }
 
-    private sealed class Part : IPackagePart
+    private sealed class Part : IPackagePart, IOriginalContent
     {
         private readonly InMemoryPackage _owner;
         private Func<ReadOnlyMemory<byte>>? _load;
         private ReadOnlyMemory<byte>? _content;
+        private ReadOnlyMemory<byte>? _original;
+        private Func<ReadOnlyMemory<byte>>? _originalLoad;
 
         public Part(InMemoryPackage owner, string name, string contentType, long length, Func<ReadOnlyMemory<byte>>? load, bool untouched)
         {
@@ -226,16 +228,35 @@ public sealed class InMemoryPackage : IOpcPackage
             return loaded;
         }
 
+        public bool TryGetOriginal(out ReadOnlyMemory<byte> content)
+        {
+            KeepOriginal();
+            content = _original ?? _originalLoad?.Invoke() ?? default;
+            return _original is not null || _originalLoad is not null;
+        }
+
         public void SetBytes(ReadOnlyMemory<byte> content)
         {
+            KeepOriginal();
             _content = content;
             _load = null;
             Length = content.Length;
             IsUntouched = false;
         }
 
+        // Called before the first change: what the part was read with stays available.
+        private void KeepOriginal()
+        {
+            if (IsUntouched && _original is null && _originalLoad is null)
+            {
+                _original = _content;
+                _originalLoad = _content is null ? _load : null;
+            }
+        }
+
         public Stream OpenWrite()
         {
+            KeepOriginal();
             IsUntouched = false;
             return new CommitStream(this);
         }
