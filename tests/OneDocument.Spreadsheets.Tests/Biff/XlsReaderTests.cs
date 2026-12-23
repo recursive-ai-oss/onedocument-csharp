@@ -77,6 +77,30 @@ public class XlsReaderTests
         Assert.Empty(defects.ToArray());
     }
 
+    // [MS-XLS] §2.4.257: with fNoPls (0x04) set, the paper size, scale, resolution, copies and orientation are undefined.
+    [Theory]
+    [InlineData(0x04, 1, null)]
+    [InlineData(0x04, 2, "fitToWidth=\"2\"")]
+    [InlineData(0x02, 1, "paperSize=\"9\" scale=\"290\" orientation=\"portrait\"")]
+    public void AnUndefinedPrintScaleIsNotCarried(int flags, int fitWidth, string? attributes)
+    {
+        byte[] setup = XlsBuilder.Rec(0x00A1, new Bytes().U16(9).U16(290).U16(1).U16(fitWidth).U16(1).U16(flags).U16(600).U16(600).F64(0.5).F64(0.5).U16(1));
+        using Workbook wb = Convert(OneSheet(XlsBuilder.Number(0, 0, 15, 1), setup), out _, out _);
+        using var saved = new MemoryStream();
+        wb.SaveAs(saved, OfficeFormat.Xlsx);
+        using var zip = new System.IO.Compression.ZipArchive(saved);
+        using var part = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        string xml = part.ReadToEnd();
+        if (attributes is null)
+        {
+            Assert.DoesNotContain("<pageSetup", xml);
+        }
+        else
+        {
+            Assert.Equal("<pageSetup " + attributes + "/>", System.Text.RegularExpressions.Regex.Match(xml, "<pageSetup[^>]*>").Value);
+        }
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(40)]

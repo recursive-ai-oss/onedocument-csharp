@@ -1040,6 +1040,7 @@ internal sealed partial class XlsImporter
             int fitW = s[6] | (s[7] << 8);
             int fitH = s[8] | (s[9] << 8);
             int flags = s[10] | (s[11] << 8);
+            // [MS-XLS] §2.4.257: with fNoPls set, the paper size, scale, resolution, copies and orientation are undefined and ignored.
             bool noPls = (flags & 4) != 0;
             var sb = new StringBuilder("<pageSetup");
             if (!noPls && paper > 0)
@@ -1047,7 +1048,7 @@ internal sealed partial class XlsImporter
                 sb.Append(" paperSize=\"").Append(I(paper)).Append('"');
             }
 
-            if (scale is > 0 and not 100)
+            if (!noPls && scale is > 0 and not 100)
             {
                 sb.Append(" scale=\"").Append(I(scale)).Append('"');
             }
@@ -1092,8 +1093,11 @@ internal sealed partial class XlsImporter
                 sb.Append(" cellComments=\"").Append((flags & 0x200) != 0 ? "atEnd" : "asDisplayed").Append('"');
             }
 
-            sb.Append("/>");
-            ws.InsertFrameElement("pageSetup", sb.ToString());
+            if (sb.Length > "<pageSetup".Length)
+            {
+                sb.Append("/>");
+                ws.InsertFrameElement("pageSetup", sb.ToString());
+            }
         }
 
         if (!string.IsNullOrEmpty(f.Header) || !string.IsNullOrEmpty(f.Footer))

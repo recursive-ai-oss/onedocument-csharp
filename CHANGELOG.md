@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A file could end the process with a stack overflow, which cannot be caught: long directory chains in an embedded compound file when redacting, very long formulas (also in `.xls` and `.xlsb`), names that refer to each other, nested values in document properties, table depths claimed by `.doc` files, chains of styles or related parts when documents or slides are appended or copied, pivot tables with thousands of row fields and charts with endless category levels. Each now ends in `OfficeLimitException`, a defect with its place, or an error value.
 - Appending, splitting, inserting and duplicating now follow at most `OfficeLimits.MaxRecursionDepth` (256) styles based on or naming each other, or parts below one another, and `.doc` tables and chart categories nest at most that deep.
 - Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
+- XLS: a sheet saved without printer settings was converted with a print scale the file does not define (such as 290%). The scale is now left at its default, as the paper size and orientation already were.
 
 ## [1.0.3] - 2026-12-23
 
