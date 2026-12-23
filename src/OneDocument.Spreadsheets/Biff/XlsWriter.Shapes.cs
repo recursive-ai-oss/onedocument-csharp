@@ -17,29 +17,67 @@ internal sealed partial class XlsWriter
     // A drawing numbers its shapes from a block of 1,024, which its notes share.
     private const int MaxBoxes = 512;
 
-    private sealed record BoxOut(int ShapeType, int ObjectType, int CmoFlags, int[] Anchor, int AnchorFlags, int ShapeFlags, byte[] Options, int OptionCount,
-        string Text, List<(int Start, int Font)> Runs, int TextFlags, int Rotation);
+    private const int MaxGroupDepth = 32;
+
+    private sealed class BoxOut
+    {
+        public int ShapeType;
+        public int ObjectType;
+        public int CmoFlags;
+        public int ShapeFlags;
+        public byte[] Options = [];
+        public int OptionCount;
+        public string Text = string.Empty;
+        public List<(int Start, int Font)> Runs = [];
+        public int TextFlags;
+        public int Rotation;
+
+        // A shape of the sheet is anchored to cells; a member of a group has a rectangle in the group's space.
+        public int[]? Anchor;
+        public int AnchorFlags;
+        public int[]? Child;
+
+        // Of a group: the space of its members, and how many of the boxes after it are in it.
+        public int[]? Space;
+        public int Members;
+
+        // The cell the text follows, as formula text and as BIFF8 tokens.
+        public string? Link;
+        public byte[]? Formula;
+        public string Place = string.Empty;
+
+        public bool IsGroup => Space is not null;
+    }
 
     private readonly Dictionary<int, List<BoxOut>> _boxes = [];
+    private readonly List<string> _lostShapes = [];
+    private long _lostShapeCount;
+    private readonly List<string> _changedShapes = [];
+    private long _changedShapeCount;
 
     private List<BoxOut> Boxes(int si) => _boxes.TryGetValue(si, out List<BoxOut>? list) ? list : [];
+
+    private void LostShape(string what)
+    {
+        _lostShapeCount++;
+        if (_lostShapes.Count < MaxPlaces)
+        {
+            _lostShapes.Add(what);
+        }
+    }
+
+    private void ChangedShape(string what)
+    {
+        _changedShapeCount++;
+        if (_changedShapes.Count < MaxPlaces)
+        {
+            _changedShapes.Add(what);
+        }
+    }
 
     // Runs before the styles are frozen: the text brings its own fonts.
     private void CollectShapes()
     {
-        var lost = new List<string>();
-        long count = 0;
-        var changed = new List<string>();
-        long changes = 0;
-        void Note(List<string> places, ref long n, string what)
-        {
-            n++;
-            if (places.Count < MaxPlaces)
-            {
-                places.Add(what);
-            }
-        }
-
         for (int si = 0; si < _sheets.Count; si++)
         {
             _token.ThrowIfCancellationRequested();
@@ -54,34 +92,123 @@ internal sealed partial class XlsWriter
                     continue;
                 }
 
-                var notes = new List<string>();
-                if (o.Kind is "text box" or "shape" && o.Shape.LocalNameString == "sp" && (o.Kind == "text box" || HasText(o.Shape)) && boxes.Count < MaxBoxes && Box(ws, o, notes) is { } box)
+                if (o.Kind == "group")
                 {
-                    boxes.Add(box);
-                    foreach (string what in notes.Distinct())
-                    {
-                        Note(changed, ref changes, what + " at " + o.Place);
-                    }
+                    Group(ws, o, o.Shape, boxes, 0);
                 }
-                else
+                else if (!(o.Shape.IsNull is false && o.Shape.LocalNameString == "sp" && Holds(o.Shape) && Add(ws, o, o.Shape, boxes, member: false)))
                 {
-                    Note(lost, ref count, o.Kind + " at " + o.Place);
+                    LostShape(o.Kind + " at " + o.Place);
                 }
+            }
+        }
+    }
+
+    // After the names are encoded and before the workbook globals are written: a link to another sheet adds to the sheet table.
+    private void EncodeShapeLinks()
+    {
+        foreach (BoxOut box in _boxes.Values.SelectMany(x => x))
+        {
+            if (box.Link is not { } link)
+            {
+                continue;
+            }
+
+            if (TryEncodeText(link, 0, 0, out Encoded? e, out _, referenceResult: true) && e!.Rgcb.Length == 0)
+            {
+                box.Formula = e.Rgce;
+            }
+            else
+            {
+                ChangedShape("link of the text to a cell dropped at " + box.Place);
             }
         }
 
         static string Join(List<string> places, long n) =>
             string.Join("; ", places) + (n > places.Count ? "; and " + (n - places.Count).ToString(CultureInfo.InvariantCulture) + " more" : string.Empty) + ".";
 
-        if (count > 0)
+        if (_lostShapeCount > 0)
         {
-            _loss.Report("loss.drawing-shapes", "drawing shapes", count, "Not written: " + Join(lost, count));
+            _loss.Report("loss.drawing-shapes", "drawing shapes", _lostShapeCount, "Not written: " + Join(_lostShapes, _lostShapeCount));
         }
 
-        if (changes > 0)
+        if (_changedShapeCount > 0)
         {
-            _loss.Report("loss.drawing-shape-details", "shape formatting", changes, "Shapes written with their text, but changed: " + Join(changed, changes));
+            _loss.Report("loss.drawing-shape-details", "shape formatting", _changedShapeCount, "Shapes written with their text, but changed: " + Join(_changedShapes, _changedShapeCount));
         }
+    }
+
+    // A text box, a shape with text, or one that shows the text of a cell.
+    private static bool Holds(MarkupNode shape) =>
+        Child(Child(shape, "nvSpPr"), "cNvSpPr") is { IsNull: false } c && c.GetAttribute("txBox") is "1" or "true" || shape.GetAttribute("textlink") is { Length: > 0 } || HasText(shape);
+
+    private bool Add(Worksheet ws, DrawingObject o, MarkupNode shape, List<BoxOut> boxes, bool member)
+    {
+        var notes = new List<string>();
+        if (boxes.Count >= MaxBoxes || Box(ws, o, shape, member, notes) is not { } box)
+        {
+            return false;
+        }
+
+        boxes.Add(box);
+        foreach (string what in notes.Distinct())
+        {
+            ChangedShape(what + " at " + o.Place);
+        }
+
+        return true;
+    }
+
+    // [MS-ODRAW] §2.2.16 OfficeArtSpgrContainer: the group's own shape, then its members. A group is written when something of it is.
+    private bool Group(Worksheet ws, DrawingObject o, MarkupNode group, List<BoxOut> boxes, int depth)
+    {
+        int at = boxes.Count;
+        var lost = new List<string>();
+        var own = new BoxOut { Place = o.Place };
+        bool placed = depth < MaxGroupDepth && boxes.Count < MaxBoxes && GroupShape(ws, o, group, own, depth > 0);
+        if (placed)
+        {
+            boxes.Add(own);
+            foreach (MarkupNode member in group.ChildElements)
+            {
+                switch (member.LocalNameString)
+                {
+                    case "sp" when Holds(member) && Add(ws, o, member, boxes, member: true):
+                        break;
+                    case "sp" or "cxnSp" or "contentPart" or "AlternateContent":
+                        lost.Add((member.LocalNameString == "cxnSp" ? "connector or line" : "shape") + " in a group at " + o.Place);
+                        break;
+                    case "grpSp":
+                        Group(ws, o, member, boxes, depth + 1);
+                        break;
+                }
+            }
+
+            own.Members = boxes.Count - at - 1;
+        }
+
+        if (placed && own.Members > 0)
+        {
+            foreach (string what in lost)
+            {
+                LostShape(what);
+            }
+
+            return true;
+        }
+
+        if (boxes.Count > at)
+        {
+            boxes.RemoveAt(at);
+        }
+
+        // A group of pictures and charts alone is reported with those.
+        if (!placed || lost.Count > 0)
+        {
+            LostShape("group at " + o.Place);
+        }
+
+        return false;
     }
 
     private static bool HasText(MarkupNode shape)
@@ -100,44 +227,75 @@ internal sealed partial class XlsWriter
         return false;
     }
 
-    // Null when the shape has no place on the BIFF8 grid.
-    private BoxOut? Box(Worksheet ws, DrawingObject o, List<string> notes)
+    // The cells an anchor element names, as the reader of BIFF8 takes them; false when it has no place on the grid.
+    private static bool Place(Worksheet ws, DrawingObject o, BoxOut box)
     {
         MarkupNode from = Child(o.Anchor, "from");
         MarkupNode to = Child(o.Anchor, "to");
         if (from.IsNull || to.IsNull)
         {
-            return null;
+            return false;
         }
 
         int col1 = Number(from, "col"), row1 = Number(from, "row"), col2 = Number(to, "col"), row2 = Number(to, "row");
         if (col1 < 0 || row1 < 0 || col2 < col1 || row2 < row1 || col2 >= MaxColumns || row2 >= MaxRows)
         {
-            return null;
+            return false;
         }
 
-        int[] anchor =
+        box.Anchor =
         [
             col1, Part(Number(from, "colOff"), ColumnEmu(ws, col1), 1024), row1, Part(Number(from, "rowOff"), RowEmu(ws, row1), 256),
             col2, Part(Number(to, "colOff"), ColumnEmu(ws, col2), 1024), row2, Part(Number(to, "rowOff"), RowEmu(ws, row2), 256),
         ];
+        box.AnchorFlags = o.Anchor.GetAttribute("editAs") switch { "oneCell" => 2, "absolute" => 3, _ => 0 };
+        return true;
         static int Part(int offset, long size, int parts) => size <= 0 ? 0 : (int)Math.Clamp(((offset * (long)parts) + (size / 2)) / size, 0, parts - 1);
+    }
 
-        MarkupNode shape = o.Shape;
-        MarkupNode nv = Child(shape, "nvSpPr");
-        MarkupNode properties = Child(shape, "spPr");
-        MarkupNode style = Child(shape, "style");
-        MarkupNode body = Child(shape, "txBody");
-        MarkupNode bodyProperties = Child(body, "bodyPr");
-        var options = new SortedDictionary<int, (uint Value, byte[]? Data)>();
+    // The place of a member of a group: the box of its transform, turned as the anchor of a shape of its angle holds it.
+    private static int[]? Member(MarkupNode transform)
+    {
+        MarkupNode off = Child(transform, "off"), ext = Child(transform, "ext");
+        if (off.IsNull || ext.IsNull || !Long(off, "x", out long x) || !Long(off, "y", out long y) || !Long(ext, "cx", out long cx) || !Long(ext, "cy", out long cy))
+        {
+            return null;
+        }
 
-        MarkupNode transform = Child(properties, "xfrm");
-        if (!transform.IsNull && int.TryParse(transform.GetAttribute("rot"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int rot) && rot != 0)
+        double degrees = Turn(transform) / 60000.0 % 360;
+        degrees = degrees < 0 ? degrees + 360 : degrees;
+        if (degrees is >= 45 and < 135 or >= 225 and < 315)
+        {
+            x += (cx - cy) / 2;
+            y += (cy - cx) / 2;
+            (cx, cy) = (cy, cx);
+        }
+
+        return [Narrow(x), Narrow(y), Narrow(x + cx), Narrow(y + cy)];
+    }
+
+    // Coordinates are bounded so that sums of them cannot overflow.
+    private static bool Long(MarkupNode node, string attribute, out long value)
+    {
+        bool read = long.TryParse(node.GetAttribute(attribute), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        value = Math.Clamp(value, int.MinValue, int.MaxValue);
+        return read;
+    }
+
+    private static int Narrow(long value) => (int)Math.Clamp(value, int.MinValue, int.MaxValue);
+
+    private static int Turn(MarkupNode transform) =>
+        !transform.IsNull && int.TryParse(transform.GetAttribute("rot"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int rot) ? rot : 0;
+
+    // The rotation, flips, name and visibility that shapes and groups share.
+    private static int Common(MarkupNode transform, MarkupNode common, SortedDictionary<int, (uint Value, byte[]? Data)> options)
+    {
+        if (Turn(transform) is var rot && rot != 0)
         {
             options[ArtPropertyId.Rotation] = ((uint)(int)(rot / 60000.0 * 65536), null);
         }
 
-        int shapeFlags = 0x00000A00; // fHaveAnchor, fHaveSpt ([MS-ODRAW] §2.2.40)
+        int shapeFlags = 0;
         if (!transform.IsNull && transform.GetAttribute("flipH") is "1" or "true")
         {
             shapeFlags |= (int)ArtShapeAttributes.FlipH;
@@ -147,6 +305,95 @@ internal sealed partial class XlsWriter
         {
             shapeFlags |= (int)ArtShapeAttributes.FlipV;
         }
+
+        foreach ((int id, string attribute) in new[] { (ArtPropertyId.Name, "name"), (ArtPropertyId.Description, "descr") })
+        {
+            if (!common.IsNull && common.GetAttribute(attribute) is { Length: > 0 } value)
+            {
+                byte[] data = Encoding.Unicode.GetBytes((value.Length > 1000 ? value[..1000] : value) + "\0");
+                options[id] = ((uint)data.Length, data);
+            }
+        }
+
+        if (!common.IsNull && common.GetAttribute("hidden") is "1" or "true")
+        {
+            options[0x03BF] = (0x00020002, null);
+        }
+
+        return shapeFlags;
+    }
+
+    // [MS-XLS] §2.5.143 FtCmo: fLocked and fPrint.
+    private static int ObjectFlags(MarkupNode anchor)
+    {
+        MarkupNode data = Child(anchor, "clientData");
+        return (data.IsNull || data.GetAttribute("fLocksWithSheet") is not ("0" or "false") ? 0x0001 : 0)
+            | (data.IsNull || data.GetAttribute("fPrintsWithSheet") is not ("0" or "false") ? 0x0010 : 0);
+    }
+
+    private static void Encode(SortedDictionary<int, (uint Value, byte[]? Data)> options, BoxOut box)
+    {
+        var bytes = new BiffBuffer();
+        foreach ((int id, (uint value, byte[]? data)) in options)
+        {
+            bytes.U16(data is null ? id : id | 0x8000);
+            bytes.U32(value);
+        }
+
+        foreach ((int _, (uint _, byte[]? data)) in options)
+        {
+            if (data is not null)
+            {
+                bytes.Bytes(data);
+            }
+        }
+
+        box.Options = bytes.Span.ToArray();
+        box.OptionCount = options.Count;
+    }
+
+    private static bool GroupShape(Worksheet ws, DrawingObject o, MarkupNode group, BoxOut box, bool member)
+    {
+        MarkupNode transform = Child(Child(group, "grpSpPr"), "xfrm");
+        MarkupNode off = Child(transform, "chOff"), ext = Child(transform, "chExt");
+        if (off.IsNull || ext.IsNull || !Long(off, "x", out long x) || !Long(off, "y", out long y) || !Long(ext, "cx", out long cx) || !Long(ext, "cy", out long cy))
+        {
+            return false;
+        }
+
+        if (member ? (box.Child = Member(transform)) is null : !Place(ws, o, box))
+        {
+            return false;
+        }
+
+        var options = new SortedDictionary<int, (uint Value, byte[]? Data)>();
+        box.ShapeFlags = Common(transform, Child(Child(group, "nvGrpSpPr"), "cNvPr"), options) | 0x00000201 | (member ? 0x2 : 0); // fGroup, fHaveAnchor, fChild
+        box.Space = [Narrow(x), Narrow(y), Narrow(x + cx), Narrow(y + cy)];
+        box.CmoFlags = ObjectFlags(o.Anchor);
+        Encode(options, box);
+        return true;
+    }
+
+    // Null when the shape has no place.
+    private BoxOut? Box(Worksheet ws, DrawingObject o, MarkupNode shape, bool member, List<string> notes)
+    {
+        var box = new BoxOut { Place = o.Place };
+        MarkupNode nv = Child(shape, "nvSpPr");
+        MarkupNode properties = Child(shape, "spPr");
+        MarkupNode style = Child(shape, "style");
+        MarkupNode body = Child(shape, "txBody");
+        MarkupNode bodyProperties = Child(body, "bodyPr");
+        MarkupNode transform = Child(properties, "xfrm");
+        if (member ? (box.Child = Member(transform)) is null : !Place(ws, o, box))
+        {
+            return null;
+        }
+
+        var options = new SortedDictionary<int, (uint Value, byte[]? Data)>();
+
+        MarkupNode common = Child(nv, "cNvPr");
+        // fHaveAnchor, fHaveSpt, fChild ([MS-ODRAW] §2.2.40)
+        int shapeFlags = Common(transform, common, options) | 0x00000A00 | (member ? 0x2 : 0);
 
         foreach ((int id, string attribute) in new[] { (ArtPropertyId.TextLeft, "lIns"), (ArtPropertyId.TextTop, "tIns"), (ArtPropertyId.TextRight, "rIns"), (ArtPropertyId.TextBottom, "bIns") })
         {
@@ -224,30 +471,19 @@ internal sealed partial class XlsWriter
             notes.Add("effects dropped");
         }
 
-        MarkupNode common = Child(nv, "cNvPr");
-        bool hidden = !common.IsNull && common.GetAttribute("hidden") is "1" or "true";
-        foreach ((int id, string attribute) in new[] { (ArtPropertyId.Name, "name"), (ArtPropertyId.Description, "descr") })
-        {
-            if (!common.IsNull && common.GetAttribute(attribute) is { Length: > 0 } value)
-            {
-                byte[] data = Encoding.Unicode.GetBytes((value.Length > 1000 ? value[..1000] : value) + "\0");
-                options[id] = ((uint)data.Length, data);
-            }
-        }
-
-        if (hidden)
-        {
-            options[0x03BF] = (0x00020002, null);
-        }
-
         if (!Child(common, "hlinkClick").IsNull)
         {
             notes.Add("hyperlink of the shape dropped");
         }
 
-        if (shape.GetAttribute("textlink") is { Length: > 0 })
+        if (shape.GetAttribute("textlink") is { Length: > 0 } link)
         {
-            notes.Add("link of the text to a cell dropped");
+            box.Link = link;
+        }
+
+        if (shape.GetAttribute("macro") is { Length: > 0 } macro)
+        {
+            notes.Add("macro " + macro + " of the shape dropped");
         }
 
         // [MS-ODRAW] §2.4.24 MSOSPT and ECMA-376 Part 1 ST_ShapeType.
@@ -267,11 +503,6 @@ internal sealed partial class XlsWriter
 
         int objectType = textBox ? 0x06 : type switch { 1 => 0x02, 3 => 0x03, _ => 0x1E };
 
-        MarkupNode anchorData = Child(o.Anchor, "clientData");
-        int cmo = (anchorData.IsNull || anchorData.GetAttribute("fLocksWithSheet") is not ("0" or "false") ? 0x0001 : 0)
-            | (anchorData.IsNull || anchorData.GetAttribute("fPrintsWithSheet") is not ("0" or "false") ? 0x0010 : 0);
-        int anchorFlags = o.Anchor.GetAttribute("editAs") switch { "oneCell" => 2, "absolute" => 3, _ => 0 };
-
         var text = new StringBuilder();
         var runs = new List<(int Start, int Font)>();
         string? alignment = Text(body, style, text, runs, notes);
@@ -280,22 +511,16 @@ internal sealed partial class XlsWriter
             | 0x0200; // fLockText
         int rotation = (bodyProperties.IsNull ? null : bodyProperties.GetAttribute("vert")) switch { "wordArtVert" => 1, "vert270" => 2, "vert" or "eaVert" => 3, _ => 0 };
 
-        var optionBytes = new BiffBuffer();
-        foreach ((int id, (uint value, byte[]? data)) in options)
-        {
-            optionBytes.U16(data is null ? id : id | 0x8000);
-            optionBytes.U32(value);
-        }
-
-        foreach ((int _, (uint _, byte[]? data)) in options)
-        {
-            if (data is not null)
-            {
-                optionBytes.Bytes(data);
-            }
-        }
-
-        return new BoxOut(type, objectType, cmo, anchor, anchorFlags, shapeFlags, optionBytes.Span.ToArray(), options.Count, text.ToString(), runs, flags, rotation);
+        box.ShapeType = type;
+        box.ObjectType = objectType;
+        box.CmoFlags = ObjectFlags(o.Anchor);
+        box.ShapeFlags = shapeFlags;
+        box.Text = text.ToString();
+        box.Runs = runs;
+        box.TextFlags = flags;
+        box.Rotation = rotation;
+        Encode(options, box);
+        return box;
     }
 
     // The text of the body, one line per paragraph or break, and a run wherever the font changes. Gives the alignment of the first paragraph:
@@ -495,27 +720,80 @@ internal sealed partial class XlsWriter
         return (long)(points * 12700);
     }
 
-    // [MS-ODRAW] §2.2.14 OfficeArtSpContainer of a shape on a sheet; its length counts the text box marker of the next record.
+    // [MS-ODRAW] §2.2.14 OfficeArtSpContainer of a shape or group on a sheet; its length counts the text box marker of the next record.
     private static byte[] BoxShape(BoxOut box, int id)
     {
         var body = new BiffBuffer();
+        if (box.Space is { } space)
+        {
+            Escher(body, 1, 0, 0xF009, 16);
+            foreach (int v in space)
+            {
+                body.U32((uint)v);
+            }
+        }
+
         Escher(body, 2, box.ShapeType, 0xF00A, 8);
         body.U32((uint)id);
         body.U32((uint)box.ShapeFlags);
         Escher(body, 3, box.OptionCount, 0xF00B, box.Options.Length);
         body.Bytes(box.Options);
-        Escher(body, 0, 0, 0xF010, 18);
-        body.U16(box.AnchorFlags);
-        foreach (int v in box.Anchor)
+        if (box.Child is { } child)
         {
-            body.U16(v);
+            Escher(body, 0, 0, 0xF00F, 16);
+            foreach (int v in child)
+            {
+                body.U32((uint)v);
+            }
+        }
+        else
+        {
+            Escher(body, 0, 0, 0xF010, 18);
+            body.U16(box.AnchorFlags);
+            foreach (int v in box.Anchor!)
+            {
+                body.U16(v);
+            }
         }
 
         Escher(body, 0, 0, 0xF011, 0);
         var container = new BiffBuffer();
-        Escher(container, 0xF, 0, 0xF004, body.Length + TextBoxMarkerLength);
+        Escher(container, 0xF, 0, 0xF004, body.Length + (box.IsGroup ? 0 : TextBoxMarkerLength));
         container.Bytes(body.Span);
         return container.Span.ToArray();
+    }
+
+    // The pieces of the drawing, one per shape. The first shape of a group is preceded by the header of the group's container, whose
+    // length counts everything in it.
+    private static List<byte[]> BoxShapes(List<BoxOut> boxes, int baseId)
+    {
+        var pieces = new byte[boxes.Count][];
+        var sizes = new int[boxes.Count];
+        for (int k = boxes.Count - 1; k >= 0; k--)
+        {
+            BoxOut box = boxes[k];
+            byte[] shape = BoxShape(box, baseId + 1 + k);
+            if (!box.IsGroup)
+            {
+                pieces[k] = shape;
+                sizes[k] = shape.Length + TextBoxMarkerLength;
+                continue;
+            }
+
+            int length = shape.Length;
+            for (int m = k + 1; m <= k + box.Members; m += boxes[m].Members + 1)
+            {
+                length += sizes[m];
+            }
+
+            var header = new BiffBuffer();
+            Escher(header, 0xF, 0, 0xF003, length);
+            header.Bytes(shape);
+            pieces[k] = header.Span.ToArray();
+            sizes[k] = length + 8;
+        }
+
+        return [.. pieces];
     }
 
     // [MS-XLS] §2.4.181 Obj: FtCmo, then four reserved bytes.
@@ -528,10 +806,17 @@ internal sealed partial class XlsWriter
         b.U16(id);
         b.U16(box.CmoFlags);
         b.Zeros(12);
+        if (box.IsGroup)
+        {
+            b.U16(0x06); // FtGmo
+            b.U16(2);
+            b.U16(0);
+        }
+
         b.U32(0);
         _s.Record(0x005D, b);
     }
 
     private void WriteShapeText(BoxOut box) =>
-        WriteTextObject(box.Text, box.TextFlags, box.Rotation, [.. box.Runs.Select(r => (r.Start, _styles.TextFont(r.Font)))]);
+        WriteTextObject(box.Text, box.TextFlags, box.Rotation, [.. box.Runs.Select(r => (r.Start, _styles.TextFont(r.Font)))], box.Formula);
 }

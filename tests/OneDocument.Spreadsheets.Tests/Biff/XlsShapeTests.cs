@@ -105,7 +105,7 @@ public class XlsShapeTests
             new(ObjectType: 0x01, ShapeType: 20) { Anchor = [3, 0, 1, 0, 4, 0, 2, 0] },
             new(ObjectType: 0x02, ShapeType: 1) { Anchor = [1, 0, 3, 0, 2, 0, 4, 0] },
             new(ObjectType: 0x07, ShapeType: 201, Text: "press") { Anchor = [1, 0, 5, 0, 2, 0, 6, 0] },
-            new(ObjectType: 0x00) { Anchor = [1, 0, 7, 0, 2, 0, 9, 0], Members = [new(Text: "grouped"), new(ObjectType: 0x02, ShapeType: 1)] },
+            new(ObjectType: 0x00) { Anchor = [1, 0, 7, 0, 2, 0, 9, 0], Members = [new(ObjectType: 0x01, ShapeType: 20), new(ObjectType: 0x02, ShapeType: 1)] },
             new(Text: "linked") { Linked = true, Anchor = [5, 0, 0, 0, 7, 0, 2, 0] },
         ];
         using Workbook wb = Open(XlsDrawingBuilder.File(shapes, "My Data"), out Defect[] defects);
@@ -113,12 +113,14 @@ public class XlsShapeTests
         Assert.Equal(["in a rectangle", "linked"], Shapes(wb).Select(Text));
         LossReport loss = wb.ImportLoss!;
         string lost = Message(loss, "loss.drawing-shapes");
-        Assert.Contains("line at 'My Data'!D2", lost, StringComparison.Ordinal);
+        Assert.Contains("line or connector at 'My Data'!D2", lost, StringComparison.Ordinal);
         Assert.Contains("rectangle at 'My Data'!B4", lost, StringComparison.Ordinal);
-        Assert.Contains("group of 2 shapes (1 with text) at 'My Data'!B8", lost, StringComparison.Ordinal);
-        Assert.Equal(3, loss.CountOf("loss.drawing-shapes"));
+        Assert.Contains("line or connector in a group at 'My Data'!B8", lost, StringComparison.Ordinal);
+        Assert.Contains("rectangle in a group at 'My Data'!B8", lost, StringComparison.Ordinal);
+        Assert.Equal(4, loss.CountOf("loss.drawing-shapes"));
         Assert.Contains("button at 'My Data'!B6", Message(loss, "loss.form-controls"), StringComparison.Ordinal);
-        Assert.Contains("link of the text to a cell dropped at 'My Data'!F1", Message(loss, "loss.drawing-shape-details"), StringComparison.Ordinal);
+        Assert.Equal("$L$1", Shapes(wb)[1].Element(Xdr + "sp")!.Attribute("textlink")!.Value);
+        Assert.Equal(0, loss.CountOf("loss.drawing-shape-details"));
     }
 
     [Fact]
@@ -226,6 +228,127 @@ public class XlsShapeTests
         var ods = new LossReport();
         Save(wb, OfficeFormat.Ods, ods);
         Assert.Contains("text box at S!B2", Message(ods, "loss.drawing-shapes"), StringComparison.Ordinal);
+    }
+
+    // A group, a group inside it turned by 40 degrees, a member turned by 90, a picture, and a line that has no text.
+    private static XlsDrawn[] Grouped() =>
+    [
+        new(ObjectType: 0x00)
+        {
+            Name = "outer",
+            Anchor = [1, 0, 1, 0, 5, 0, 9, 0],
+            Space = [1000, 2000, 5000, 6000],
+            Members =
+            [
+                new(ObjectType: 0x00)
+                {
+                    Name = "inner",
+                    Child = [1000, 2000, 3000, 4000],
+                    Space = [0, 0, 400, 400],
+                    Properties = [(0x0004, 40u << 16)],
+                    Members = [new(Text: "deep") { Name = "a", Child = [0, 0, 200, 100] }],
+                },
+                new(ObjectType: 0x02, ShapeType: 1, Text: "upright") { Name = "b", Child = [3000, 2000, 3400, 3000], Properties = [(0x0004, 90u << 16)] },
+                new(ObjectType: 0x01, ShapeType: 20) { Name = "rule", Child = [1000, 5000, 5000, 5000] },
+                new(ObjectType: 0x08, ShapeType: 75) { Name = "logo", Child = [4000, 4000, 5000, 6000], Properties = [(0x4104, 1)] },
+            ],
+        },
+        new(Text: "after") { Anchor = [1, 0, 12, 0, 3, 0, 14, 0] },
+    ];
+
+    private static byte[][] PictureStore()
+    {
+        static byte[] Escher(int version, int instance, int type, byte[] data) => [.. new Bytes().U16((instance << 4) | version).U16(type).U32((uint)data.Length).ToArray(), .. data];
+        byte[] blip = Escher(0, 0x6E0, 0xF01E, [.. new byte[17], 137, 80, 78, 71]);
+        return [XlsBuilder.Rec(0x00EB, Escher(0xF, 0, 0xF000, Escher(0xF, 1, 0xF001, Escher(2, 6, 0xF007, [.. new byte[36], .. blip]))))];
+    }
+
+    private static string Transform(XElement element)
+    {
+        XElement x = element.Elements().First(e => e.Name.LocalName is "spPr" or "grpSpPr").Element(A + "xfrm")!;
+        return string.Join(' ', x.Elements().SelectMany(e => e.Attributes()).Select(a => a.Value)) + " rot " + (x.Attribute("rot")?.Value ?? "0");
+    }
+
+    private static void AssertGrouped(Workbook wb)
+    {
+        string xml = Drawing(wb)!;
+        Validate(xml);
+        XElement outer = XDocument.Parse(xml).Descendants(Xdr + "grpSp").First();
+        XElement inner = outer.Element(Xdr + "grpSp")!;
+        Dictionary<string, XElement> byName = outer.DescendantsAndSelf().Where(e => e.Name == Xdr + "sp" || e.Name == Xdr + "grpSp" || e.Name == Xdr + "pic")
+            .ToDictionary(e => e.Elements().First().Element(Xdr + "cNvPr")!.Attribute("name")!.Value);
+        Assert.Equal(["a", "b", "inner", "logo", "outer"], byName.Keys.Order(StringComparer.Ordinal));
+        Assert.Same(byName["a"].Parent, inner);
+        Assert.EndsWith(" 1000 2000 4000 4000 rot 0", Transform(outer), StringComparison.Ordinal); // the space of the members
+        Assert.Equal("1000 2000 2000 2000 0 0 400 400 rot 2400000", Transform(inner));
+        Assert.Equal("0 0 200 100 rot 0", Transform(byName["a"]));
+        Assert.Equal("2700 2300 1000 400 rot 5400000", Transform(byName["b"])); // stored turned, written upright about the same centre
+        Assert.Equal("4000 4000 1000 2000 rot 0", Transform(byName["logo"]));
+        Assert.Equal("deep", string.Concat(byName["a"].Descendants(A + "t").Select(t => t.Value)));
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, false)]
+    [InlineData(2, false)]
+    [InlineData(int.MaxValue, true)]
+    public void GroupsStayGroupsWithTheirTextAndPlaces(int continuedFrom, bool shortLengths)
+    {
+        // The last case is a group that follows a shape whose containers do not count it, as Excel writes some drawings.
+        XlsDrawn[] shapes = shortLengths ? [new(Text: "before"), .. Grouped()] : Grouped();
+        byte[] file = XlsBuilder.InCompoundFile(XlsBuilder.Workbook([("S", XlsDrawingBuilder.Records(continuedFrom, shapes, shortLengths))], extraGlobals: PictureStore()));
+        using Workbook wb = Open(file, out Defect[] defects);
+        Assert.Empty(defects);
+        AssertGrouped(wb);
+        Assert.Contains("line or connector \"rule\" in a group at S!B2", Message(wb.ImportLoss!, "loss.drawing-shapes"), StringComparison.Ordinal);
+        Assert.Equal(1, wb.ImportLoss!.CountOf("loss.drawing-shapes"));
+
+        // Saved as .xls the groups are still groups; the picture is the one thing that writer does not take.
+        var loss = new LossReport();
+        using Workbook back = Open(Save(wb, OfficeFormat.Xls, loss), out defects);
+        Assert.Empty(defects);
+        Assert.All(loss.Items, i => Assert.Equal("loss.pictures", i.Code));
+        Assert.True(back.ImportLoss!.IsLossless, string.Join("; ", back.ImportLoss.Items));
+        XElement outer = XDocument.Parse(Drawing(back)!).Descendants(Xdr + "grpSp").First();
+        Assert.Equal(
+            XDocument.Parse(Drawing(wb)!).Descendants(Xdr + "grpSp").First().Descendants(Xdr + "sp").Select(Transform),
+            outer.Descendants(Xdr + "sp").Select(Transform));
+        Assert.Equal("1000 2000 2000 2000 0 0 400 400 rot 2400000", Transform(outer.Element(Xdr + "grpSp")!));
+    }
+
+    [Fact]
+    public void ALinkToACellIsKeptAndAMacroAndTheNameOfADroppedShapeAreReported()
+    {
+        XlsDrawn[] shapes =
+        [
+            new(Text: "linked value") { Name = "link", Linked = true },
+            new(Text: "button-like") { Name = "go", Macro = 1 },
+            new(ObjectType: 0x02, ShapeType: 1) { Name = "blank", Anchor = [6, 0, 1, 0, 7, 0, 2, 0] },
+        ];
+        byte[] name = XlsBuilder.Rec(0x0018, new Bytes().U16(0x0E).U8(0).U8(4).U16(0).U16(0).U16(0).U8(0).U8(0).U8(0).U8(0).U8(0).Raw("DoIt"u8.ToArray()));
+        using Workbook wb = Open(XlsBuilder.InCompoundFile(XlsBuilder.Workbook([("S", XlsDrawingBuilder.Records(shapes))], extraGlobals: [name])), out _);
+        Assert.Equal(["$L$1", string.Empty], Shapes(wb).Select(a => a.Element(Xdr + "sp")!.Attribute("textlink")!.Value));
+        Assert.Equal("TxLink", XDocument.Parse(Drawing(wb)!).Descendants(A + "fld").Single().Attribute("type")!.Value);
+        Assert.Contains("macro DoIt of \"go\" dropped at S!B2", Message(wb.ImportLoss!, "loss.drawing-shape-details"), StringComparison.Ordinal);
+        Assert.Contains("rectangle \"blank\" at S!G2", Message(wb.ImportLoss!, "loss.drawing-shapes"), StringComparison.Ordinal);
+
+        var loss = new LossReport();
+        using Workbook back = Open(Save(wb, OfficeFormat.Xls, loss), out Defect[] defects);
+        Assert.Empty(defects);
+        Assert.True(loss.IsLossless, string.Join("; ", loss.Items));
+        Assert.Equal("$L$1", Shapes(back)[0].Element(Xdr + "sp")!.Attribute("textlink")!.Value);
+    }
+
+    [Fact]
+    public void ADropDownThatIsNotAFilterArrowIsAControl()
+    {
+        byte[] file = XlsBuilder.InCompoundFile(XlsBuilder.Workbook([("S",
+        [
+            XlsDrawingBuilder.Obj(0x14, 1, flags: 0x2101), // added by a filter
+            XlsDrawingBuilder.Obj(0x14, 2, flags: 0x4211),
+        ])]));
+        using Workbook wb = Open(file, out _);
+        Assert.Equal(1, wb.ImportLoss!.CountOf("loss.form-controls"));
+        Assert.Contains("drop-down list", Message(wb.ImportLoss, "loss.form-controls"), StringComparison.Ordinal);
     }
 
     private static byte[] Continued(XlsDrawn[] shapes, params byte[][] globals) => XlsBuilder.InCompoundFile(XlsBuilder.Workbook(

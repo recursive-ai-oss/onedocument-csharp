@@ -217,12 +217,7 @@ internal sealed partial class XlsWriter
 
         int drawing = DrawingNumber(si);
         int baseId = drawing * 1024;
-        var shapes = new List<byte[]>();
-        for (int k = 0; k < boxes.Count; k++)
-        {
-            shapes.Add(BoxShape(boxes[k], baseId + 1 + k));
-        }
-
+        List<byte[]> shapes = BoxShapes(boxes, baseId);
         for (int k = 0; k < notes.Count; k++)
         {
             NoteOut n = notes[k];
@@ -269,7 +264,7 @@ internal sealed partial class XlsWriter
         patriarch.U32((uint)baseId);
         patriarch.U32(5);
         int patriarchLength = 8 + patriarch.Length;
-        int groupLength = patriarchLength + shapes.Sum(x => x.Length + TextBoxMarkerLength);
+        int groupLength = patriarchLength + shapes.Sum(x => x.Length) + ((count - boxes.Count(b => b.IsGroup)) * TextBoxMarkerLength);
         int drawingLength = 16 + 8 + groupLength;
         var head = new BiffBuffer();
         Escher(head, 0xF, 0, 0xF002, drawingLength);
@@ -295,6 +290,11 @@ internal sealed partial class XlsWriter
             else
             {
                 WriteNoteObject(k + 1);
+            }
+
+            if (k < boxes.Count && boxes[k].IsGroup)
+            {
+                continue;
             }
 
             // [MS-XLS] §2.4.178 (MsoDrawing) and [MS-ODRAW] OfficeArtClientTextbox: the text box marker of a shape is a record of its own
@@ -347,10 +347,10 @@ internal sealed partial class XlsWriter
         _s.Record(0x005D, b);
     }
 
-    private void WriteTextObject(string text) => WriteTextObject(text, 0x0012, 0, [(0, 0)]);
+    private void WriteTextObject(string text) => WriteTextObject(text, 0x0012, 0, [(0, 0)], null);
 
     // [MS-XLS] §2.4.329 TxO: the text and its formatting runs follow in CONTINUE records, each text part led by a flag byte.
-    private void WriteTextObject(string text, int flags, int rotation, IReadOnlyList<(int Start, int Font)> formats)
+    private void WriteTextObject(string text, int flags, int rotation, IReadOnlyList<(int Start, int Font)> formats, byte[]? link)
     {
         var b = new BiffBuffer();
         b.U16(flags);
@@ -358,8 +358,22 @@ internal sealed partial class XlsWriter
         b.Zeros(6);
         b.U16(text.Length);
         b.U16(text.Length > 0 ? (formats.Count + 1) * 8 : 0);
-        b.U16(0);
-        b.U16(0);
+        b.U16(0); // ifntEmpty
+        if (link is null)
+        {
+            b.U16(0);
+        }
+        else
+        {
+            // [MS-XLS] §2.4.329 TxO fmla, an ObjFmla padded to an even size.
+            int size = 6 + link.Length;
+            b.U16(size + (size & 1));
+            b.U16(link.Length);
+            b.U32(0);
+            b.Bytes(link);
+            b.Zeros(size & 1);
+        }
+
         _s.Record(0x01B6, b);
         if (text.Length == 0)
         {

@@ -118,6 +118,7 @@ internal sealed partial class XlsWriter
         PrepareNames();
         // Names first: a formula using a name that cannot be written keeps its value instead.
         EncodeNames();
+        EncodeShapeLinks();
         for (int i = 0; i < _sheets.Count; i++)
         {
             EncodeSheetFormulas(i);

@@ -11,7 +11,7 @@ namespace RecursiveAI.OneDocument.Spreadsheets.Biff;
 internal sealed partial class XlsImporter
 {
     /// <summary>One Obj record of a sheet: its type (<c>ot</c>), identifier, and the embedding storage it names, if any.</summary>
-    private readonly record struct ObjInfo(int Type, int Id, string? Storage, int Flags, int DrawingAt);
+    private readonly record struct ObjInfo(int Type, int Id, string? Storage, int Flags, int DrawingAt, int? Macro);
 
     /// <summary>An embedded object ready to be written: its storage, what the storage says about it, the preview picture and the cell anchor of its shape.</summary>
     private sealed record OleOut(OleStorageImage Storage, OleObjectInfo Info, Blip? Preview, int[] Anchor, int ObjIndex);

@@ -428,6 +428,7 @@ internal sealed partial class XlsImporter
         int pictFlags = -1;
         int pictFmla = -1;
         int flags = 0;
+        int? macro = null;
         while (p + 4 <= r.Length)
         {
             int ft = U16(r, p);
@@ -439,6 +440,12 @@ internal sealed partial class XlsImporter
                 f.LastObjectType = type;
                 f.LastObjectId = id;
                 flags = cb >= 6 ? U16(r, p + 8) : 0; // FtCmo: fLocked 0x0001, fPrint 0x0010
+            }
+            else if (ft == 0x04 && cb >= 6)
+            {
+                // FtMacro, an ObjFmla: the size of the tokens, four unused bytes and the tokens; a PtgName names the macro.
+                int cce = U16(r, p + 4) & 0x7FFF;
+                macro = cce >= 5 && cb >= 11 && U8(r, p + 10) is 0x23 or 0x43 or 0x63 ? (int)Math.Min(U32(r, p + 11), int.MaxValue) : 0;
             }
             else if (ft == 0x08 && cb >= 2)
             {
@@ -457,7 +464,7 @@ internal sealed partial class XlsImporter
             p += 4 + cb;
         }
 
-        f.Objects.Add(new ObjInfo(type, id, EmbeddingStorage(r, type, pictFlags, pictFmla), flags, f.DrawingLength));
+        f.Objects.Add(new ObjInfo(type, id, EmbeddingStorage(r, type, pictFlags, pictFmla), flags, f.DrawingLength, macro));
     }
 
     // [MS-XLS] §2.5.150 FtPictFmla: an embedded OLE object (ot 8, fDde and fPrstm clear) names its embedding storage "MBD" and the eight hex

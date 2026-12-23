@@ -200,7 +200,7 @@ internal sealed partial class XlsImporter
         CollectPictures(stream, 0, stream.Length, pictures, 0, ref clientShapes);
         PrepareOle();
         pictures.RemoveAll(x => x.Obj >= 0 && f.OleTaken.Contains(x.Obj));
-        List<(int Offset, SheetShape Shape, TextInfo? Text)> shapes = PlanShapes(stream);
+        List<Planned> shapes = PlanShapes(stream);
         if (pictures.Count == 0 && shapes.Count == 0)
         {
             return;
@@ -213,38 +213,58 @@ internal sealed partial class XlsImporter
         int nextShape = 0;
         long skipped = 0;
 
-        // Pictures and shapes keep their order in the drawing, which is their stacking order.
-        void ShapesBefore(int offset)
+        string? Embed(int blipIndex)
         {
-            while (nextShape < shapes.Count && shapes[nextShape].Offset < offset)
-            {
-                (int _, SheetShape shape, TextInfo? text) = shapes[nextShape++];
-                AppendShape(xml, ++id, shape, text);
-                if (text is { Linked: true })
-                {
-                    Approximate("link of the text to a cell dropped", shape.Anchor);
-                }
-            }
-        }
-
-        foreach ((int blipIndex, int[] a, int _, int offset) in pictures)
-        {
-            ShapesBefore(offset);
             if (blipIndex < 1 || blipIndex > blips.Count || blips[blipIndex - 1] is not { } blip)
             {
                 skipped++;
-                continue;
+                return null;
             }
 
             string mediaName = "/xl/media/image" + I(++_imageCounter) + "." + blip.Extension;
             _wb.Package.AddPart(mediaName, blip.ContentType, blip.Data);
             string rid = "rId" + I(drawingRels.Count + 1);
             drawingRels.Add(new Relationship(rid, RelBase + "image", "../media/image" + I(_imageCounter) + "." + blip.Extension));
+            return rid;
+        }
+
+        // Pictures and shapes keep their order in the drawing, which is their stacking order.
+        void ShapesBefore(int offset)
+        {
+            while (nextShape < shapes.Count && shapes[nextShape].Offset < offset)
+            {
+                AppendAnchored(xml, ref id, shapes[nextShape++], Embed);
+            }
+        }
+
+        foreach ((int blipIndex, int[] a, int obj, int offset) in pictures)
+        {
+            ShapesBefore(offset);
+            if (Embed(blipIndex) is not { } rid)
+            {
+                continue;
+            }
+
+            SheetShape? shape = _pictureShapes.GetValueOrDefault(offset);
+            if (shape is not null)
+            {
+                LoseMacro(shape);
+            }
+
             id++;
             xml.Append("<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>").Append(I(a[0])).Append("</xdr:col><xdr:colOff>").Append(I(a[1] * 9525 * 64 / 1024)).Append("</xdr:colOff><xdr:row>").Append(I(a[2]))
                 .Append("</xdr:row><xdr:rowOff>").Append(I(a[3] * 9525 * 20 / 256)).Append("</xdr:rowOff></xdr:from><xdr:to><xdr:col>").Append(I(a[4])).Append("</xdr:col><xdr:colOff>").Append(I(a[5] * 9525 * 64 / 1024))
-                .Append("</xdr:colOff><xdr:row>").Append(I(a[6])).Append("</xdr:row><xdr:rowOff>").Append(I(a[7] * 9525 * 20 / 256)).Append("</xdr:rowOff></xdr:to>")
-                .Append("<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"").Append(I(id)).Append("\" name=\"Picture ").Append(I(drawingRels.Count)).Append("\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>")
+                .Append("</xdr:colOff><xdr:row>").Append(I(a[6])).Append("</xdr:row><xdr:rowOff>").Append(I(a[7] * 9525 * 20 / 256)).Append("</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr>");
+            if (shape is not null)
+            {
+                AppendName(xml, id, shape, "Picture " + I(drawingRels.Count));
+            }
+            else
+            {
+                xml.Append("<xdr:cNvPr id=\"").Append(I(id)).Append("\" name=\"Picture ").Append(I(drawingRels.Count)).Append("\"/>");
+            }
+
+            xml.Append("<xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>")
                 .Append("<xdr:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(L(Extent(a, 0, 1, 4, 5, 64))).Append("\" cy=\"").Append(L(Extent(a, 2, 3, 6, 7, 20))).Append("\"/></a:xfrm>")
                 .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>");
         }

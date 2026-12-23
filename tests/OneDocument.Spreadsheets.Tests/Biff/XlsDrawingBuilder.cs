@@ -18,7 +18,18 @@ internal sealed record XlsDrawn(int ObjectType = 0x06, int ShapeType = 202, stri
 
     public bool Linked { get; init; }
 
-    /// <summary>Members make this object a group; they have no client anchor.</summary>
+    /// <summary>Of a group: the space its members' rectangles are given in.</summary>
+    public int[] Space { get; init; } = [0, 0, 1000, 1000];
+
+    /// <summary>Of a member of a group: its rectangle in the group's space.</summary>
+    public int[] Child { get; init; } = [0, 0, 100, 100];
+
+    /// <summary>The number of the defined name of the macro the object runs, from 1.</summary>
+    public int Macro { get; init; }
+
+    public string? Name { get; init; }
+
+    /// <summary>Members make this object a group.</summary>
     public XlsDrawn[] Members { get; init; } = [];
 }
 
@@ -34,32 +45,40 @@ internal static class XlsDrawingBuilder
     /// As Excel lays out a large drawing: from the shape numbered <paramref name="continuedFrom"/> on (counting from 0), the pieces of the
     /// drawing are CONTINUE records, the first of them right after the CONTINUE records of the text before it.
     /// </summary>
-    public static byte[][] Records(int continuedFrom, XlsDrawn[] shapes)
+    public static byte[][] Records(int continuedFrom, XlsDrawn[] shapes, bool shortLengths = false)
     {
         var records = new List<byte[]>();
         int id = 1;
         int total = 0;
         var pieces = new List<(byte[] Drawing, XlsDrawn Shape, int Id)>();
-        foreach (XlsDrawn s in shapes)
+
+        // Adds a shape or a group with everything in it and returns the bytes it takes in the containers around it.
+        int Add(XlsDrawn s, bool child)
         {
+            int at = pieces.Count;
+            pieces.Add((Container(s, id, child), s, id));
+            id++;
+            int size = pieces[at].Drawing.Length + (s.Text is null ? 0 : 8);
             if (s.Members.Length == 0)
             {
-                pieces.Add((Container(s, id, child: false), s, id));
-                total += pieces[^1].Drawing.Length + (s.Text is null ? 0 : 8);
-                id++;
-                continue;
+                return size;
             }
 
-            var members = new List<(byte[] Drawing, XlsDrawn Shape, int Id)> { (Container(s, id, child: false), s, id++) };
             foreach (XlsDrawn m in s.Members)
             {
-                members.Add((Container(m, id, child: true), m, id++));
+                size += Add(m, child: true);
             }
 
-            int inside = members.Sum(m => m.Drawing.Length + (m.Shape.Text is null ? 0 : 8));
-            members[0] = ([.. Escher(0xF, 0, 0xF003, [], inside), .. members[0].Drawing], members[0].Shape, members[0].Id);
-            total += inside + 8;
-            pieces.AddRange(members);
+            pieces[at] = ([.. Escher(0xF, 0, 0xF003, [], size), .. pieces[at].Drawing], s, pieces[at].Id);
+            return size + 8;
+        }
+
+        foreach (XlsDrawn s in shapes)
+        {
+            int size = Add(s, child: false);
+
+            // As Excel sometimes leaves them: the containers around the shapes count only the first.
+            total = shortLengths && total > 0 ? total : total + size;
         }
 
         byte[] patriarch = Escher(0xF, 0, 0xF004, [.. Escher(1, 0, 0xF009, new byte[16]), .. Escher(2, 0, 0xF00A, new Bytes().U32(1024).U32(5).ToArray())]);
@@ -70,7 +89,7 @@ internal static class XlsDrawingBuilder
             (byte[] drawing, XlsDrawn s, int number) = pieces[i];
             int type = i < continuedFrom ? 0x00EC : 0x003C;
             records.Add(XlsBuilder.Rec(type, i == 0 ? [.. head, .. drawing] : drawing));
-            records.Add(Obj(s.ObjectType, number));
+            records.Add(Obj(s.ObjectType, number, s.Macro, group: s.Members.Length > 0));
             if (s.Text is not null)
             {
                 records.Add(XlsBuilder.Rec(type, Escher(0, 0, 0xF00D, [])));
@@ -81,14 +100,28 @@ internal static class XlsDrawingBuilder
         return [.. records];
     }
 
-    public static byte[] Obj(int type, int id) =>
-        XlsBuilder.Rec(0x005D, new Bytes().U16(0x15).U16(18).U16(type).U16(id).U16(0x6011).Raw(new byte[12]).U32(0));
+    public static byte[] Obj(int type, int id, int macro = 0, bool group = false, int flags = 0x6011)
+    {
+        Bytes b = new Bytes().U16(0x15).U16(18).U16(type).U16(id).U16(flags).Raw(new byte[12]);
+        if (group)
+        {
+            b.U16(0x06).U16(2).U16(0);
+        }
+
+        if (macro != 0)
+        {
+            // FtMacro: an ObjFmla holding one PtgName.
+            b.U16(0x04).U16(12).U16(5).U32(0).U8(0x23).U32((uint)macro).U8(0);
+        }
+
+        return XlsBuilder.Rec(0x005D, b.U32(0));
+    }
 
     public static byte[][] Text(XlsDrawn s)
     {
         string text = s.Text ?? string.Empty;
         var head = new Bytes().U16(s.Alignment).U16(s.Rotation).Raw(new byte[6]).U16(text.Length).U16(text.Length == 0 ? 0 : (s.Runs.Length + 1) * 8).U16(0);
-        head = s.Linked ? head.U16(5).U32(0).Raw(0x24, 0, 0, 0, 0) : head.U16(0);
+        head = s.Linked ? head.U16(12).U16(5).U32(0).Raw(0x24, 0, 0, 11, 0, 0) : head.U16(0); // linked to $L$1
         var records = new List<byte[]> { XlsBuilder.Rec(0x01B6, head) };
         if (text.Length == 0)
         {
@@ -114,10 +147,22 @@ internal static class XlsDrawingBuilder
             properties.U16(pid).U32(value);
         }
 
+        if (s.Name is not null)
+        {
+            properties.U16(0x8380).U32((uint)(2 * (s.Name.Length + 1)));
+            foreach (char c in s.Name + "\0")
+            {
+                properties.U16(c);
+            }
+        }
+
         var anchor = new Bytes();
         if (child)
         {
-            anchor.U32(0).U32(0).U32(100).U32(100);
+            foreach (int v in s.Child)
+            {
+                anchor.U32((uint)v);
+            }
         }
         else
         {
@@ -130,8 +175,9 @@ internal static class XlsDrawingBuilder
 
         byte[] body =
         [
-            .. Escher(2, s.Members.Length > 0 ? 0 : s.ShapeType, 0xF00A, new Bytes().U32((uint)(1024 + id)).U32(s.Members.Length > 0 ? 0x201u : child ? 0xA02u : 0xA00u).ToArray()),
-            .. Escher(3, s.Properties.Length, 0xF00B, properties.ToArray()),
+            .. s.Members.Length > 0 ? Escher(1, 0, 0xF009, s.Space.Aggregate(new Bytes(), (b, v) => b.U32((uint)v)).ToArray()) : [],
+            .. Escher(2, s.Members.Length > 0 ? 0 : s.ShapeType, 0xF00A, new Bytes().U32((uint)(1024 + id)).U32((s.Members.Length > 0 ? 0x201u : 0xA00u) | (child ? 2u : 0u)).ToArray()),
+            .. Escher(3, s.Properties.Length + (s.Name is null ? 0 : 1), 0xF00B, properties.ToArray()),
             .. Escher(0, 0, child ? 0xF00F : 0xF010, anchor.ToArray()),
             .. Escher(0, 0, 0xF011, []),
         ];

@@ -47,6 +47,7 @@ public class LegacyTextBoxRedactionTests
 
             // The box of the converted file holds the word before redaction, split over two runs.
             Assert.Contains(Secret, Text(Parts(converted)["xl/drawings/drawing1.xml"]), StringComparison.Ordinal);
+            Assert.Contains("grouped " + Secret, Text(Parts(converted)["xl/drawings/drawing1.xml"]), StringComparison.Ordinal);
 
             string output = Path.Combine(directory, "redacted.xlsx");
             var plan = new RedactionPlan();
@@ -70,6 +71,30 @@ public class LegacyTextBoxRedactionTests
             string box = Text(Parts(reopened)["xl/drawings/drawing1.xml"]);
             Assert.DoesNotContain("Quokka", box, StringComparison.Ordinal);
             Assert.Contains("keep it", box, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    // A shape that follows a cell shows its text: taking the cell out must not leave that text behind unsaid.
+    [Fact]
+    public void RedactingTheCellABoxFollowsDoesNotLeaveItsTextUnreported()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string source = Path.Combine(directory, "source.xls");
+            File.WriteAllBytes(source, XlsBuilder.InCompoundFile(XlsBuilder.Workbook(
+            [
+                ("S", [XlsBuilder.Label(0, 11, 15, Secret), .. XlsDrawingBuilder.Records(new XlsDrawn(Text: Secret) { Linked = true })]),
+            ])));
+            var plan = new RedactionPlan();
+            plan.Regions.Add(new CellRangeRegion("S", "L1"));
+            string output = Path.Combine(directory, "redacted.xlsx");
+            RedactionReport report = Office.Redact(source, output, plan);
+            Assert.False(report.Verified && Parts(output).Values.Any(v => v.Contains(Secret, StringComparison.Ordinal)));
         }
         finally
         {
