@@ -84,7 +84,9 @@ public sealed partial class Workbook
         cfb.AddPart("/Workbook", string.Empty, stream);
         // The workbook's core, extended and custom properties go to the two property-set streams ([MS-XLS] 2.1.7.20.1).
         var props = new RecursiveAI.OneDocument.Properties.DocumentProperties(Package, Context);
-        (byte[]? summary, byte[]? documentSummary) = RecursiveAI.OneDocument.Ole.OleDocumentProperties.Create(props);
+        var lost = new List<string>();
+        (byte[]? summary, byte[]? documentSummary) = RecursiveAI.OneDocument.Ole.OleDocumentProperties.CreateReporting(props, lost);
+        RecursiveAI.OneDocument.Ole.OleDocumentProperties.ReportLoss(lost, loss, "loss.document-properties");
         if (summary is not null)
         {
             cfb.AddPart("/" + RecursiveAI.OneDocument.Ole.OlePropertySets.SummaryInformationStreamName, string.Empty, summary);

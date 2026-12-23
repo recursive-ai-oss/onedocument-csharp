@@ -363,49 +363,99 @@ internal sealed class OlePropsReader
             throw new Damage("ole.propset-truncated", DefectKind.Record, "The vector holds " + len + " elements; the bytes left cannot hold them.", pos - 4);
         }
 
-        bool ansi = (e is OleVarType.VtLpstr or OleVarType.VtBstr) && _codePage != OlePropertySet.UnicodeCodePage;
-        if (ansi && len > 0)
+        if (e is OleVarType.VtLpstr or OleVarType.VtBstr && len > 0)
         {
-            // [MS-OLEPS] §2.5 pads each string to 4 bytes; [MS-OSHARED] §2.3.3.1.5 (UnalignedLpstr) lists a form that does not. Take the
-            // reading that ends where the value ends, the aligned one when both or neither do.
-            int start = pos;
-            List<object?>? a = TryStrings(start, limit, len, aligned: true, out int endA);
-            List<object?>? u = TryStrings(start, limit, len, aligned: false, out int endU);
-            bool aOk = a is not null && Align(endA) == limit;
-            bool uOk = u is not null && Align(endU) == limit;
-            if (u is not null && (a is null || (!aOk && uOk)))
-            {
-                pos = Align(endU);
-                return u;
-            }
-
-            if (a is null)
+            // [MS-OLEPS] §2.5 pads each string to 4 bytes; [MS-OSHARED] §2.3.3.1.5 (UnalignedLpstr) does not, and Office writes that
+            // form. A reading is sound when its strings are terminated and what it skips is zero; take the one that ends where the value
+            // ends, the padded one when both do.
+            List<object?>? a = TryStrings(pos, limit, len, aligned: true, out int endA, out bool soundA);
+            List<object?>? u = TryStrings(pos, limit, len, aligned: false, out int endU, out bool soundU);
+            soundA &= a is not null;
+            soundU &= u is not null;
+            bool takeU = !(soundA && limit - endA < 4) && soundU && (limit - endU < 4 || !soundA);
+            List<object?>? read = takeU ? u : a ?? u;
+            if (read is null)
             {
                 throw new Damage("ole.propset-truncated", DefectKind.Record, "A string of the vector is cut off.", pos);
             }
 
-            pos = Align(endA);
-            return a;
+            pos = Math.Min(limit, Align(read == u ? endU : endA));
+            return read;
         }
 
         var items = new List<object?>((int)len);
         for (uint i = 0; i < len; i++)
         {
-            items.Add(e == OleVarType.VtVariant ? ReadTyped(pos, limit, out pos) : ReadScalar(e, ref pos, limit, packed: true, alignedStrings: true));
+            if (e != OleVarType.VtVariant)
+            {
+                items.Add(ReadScalar(e, ref pos, limit, packed: true, alignedStrings: true));
+                continue;
+            }
+
+            int start = pos;
+            items.Add(ReadTyped(pos, limit, out pos));
+            if (i + 1 < len)
+            {
+                pos = NextElement(start, pos, limit);
+            }
         }
 
         pos = Align(pos);
         return items;
     }
 
-    private List<object?>? TryStrings(int pos, int limit, uint len, bool aligned, out int end)
+    // Where the element after the one at <paramref name="start"/> begins. A string in a vector of variants may or may not be padded
+    // (the heading pairs of [MS-OSHARED] §2.3.3.1.13 are not), so the bytes decide: a type number with its two zero bytes.
+    private int NextElement(int start, int padded, int limit)
     {
+        ushort type = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(start));
+        if (type is not (OleVarType.VtLpstr or OleVarType.VtBstr or OleVarType.VtLpwstr))
+        {
+            return padded;
+        }
+
+        // The string was just read, so its length is within the value.
+        int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(start + 4));
+        int unpadded = start + 8 + (type == OleVarType.VtLpwstr ? 2 * size : size);
+        if (unpadded >= padded || (!_data.AsSpan(unpadded, padded - unpadded).ContainsAnyExcept((byte)0) && StartsValue(padded, limit)))
+        {
+            return padded;
+        }
+
+        return StartsValue(unpadded, limit) ? unpadded : padded;
+    }
+
+    private bool StartsValue(int pos, int limit)
+    {
+        if (limit - pos < 4)
+        {
+            return false;
+        }
+
+        ushort type = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(pos));
+        return BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(pos + 2)) == 0 && ElementSize((ushort)(type & 0x0FFF)) >= 0 && (type & 0xC000) == 0;
+    }
+
+    // A string takes a multiple of 4 bytes counted from its own start, wherever in the set the property stands.
+    private static int PaddedEnd(int start, int end, int limit) => Math.Min(limit, start + ((end - start + 3) & ~3));
+
+    private List<object?>? TryStrings(int pos, int limit, uint len, bool aligned, out int end, out bool sound)
+    {
+        sound = true;
         var items = new List<object?>((int)len);
         try
         {
             for (uint i = 0; i < len; i++)
             {
-                items.Add(ReadCodePageString(ref pos, limit, aligned));
+                int start = pos;
+                items.Add(ReadCodePageString(ref pos, limit, aligned: false));
+                sound &= pos == start + 4 || _data[pos - 1] == 0;
+                if (aligned)
+                {
+                    int next = PaddedEnd(start, pos, limit);
+                    sound &= !_data.AsSpan(pos, next - pos).ContainsAnyExcept((byte)0);
+                    pos = next;
+                }
             }
         }
         catch (Damage)
@@ -619,7 +669,7 @@ internal sealed class OlePropsReader
         pos += (int)size;
         if (aligned)
         {
-            pos = Math.Min(limit, Align(pos));
+            pos = PaddedEnd(at, pos, limit);
         }
 
         return text;
@@ -642,7 +692,7 @@ internal sealed class OlePropsReader
         }
 
         string text = TrimNulls(Encoding.Unicode.GetString(_data, pos, (int)chars * 2));
-        pos = Math.Min(limit, Align(pos + ((int)chars * 2)));
+        pos = PaddedEnd(at, pos + ((int)chars * 2), limit);
         return text;
     }
 

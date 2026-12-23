@@ -151,6 +151,10 @@ public static class OleDocumentProperties
     private static void ReadDocumentSummary(OlePropertySet set, DocumentProperties p, List<string> lost)
     {
         const string Stream = "DocumentSummaryInformation";
+        OleProperty? headingsProperty = null;
+        OleProperty? titlesProperty = null;
+        List<(string Heading, int Count)>? headings = null;
+        List<string>? titles = null;
         foreach (OleProperty prop in set.Properties)
         {
             OlePropertyValue v = prop.Value;
@@ -166,8 +170,8 @@ public static class OleDocumentProperties
                 case 9: SetInt(v, n => p.Extended.SetValue("HiddenSlides", Num(n)), "hidden slide count", prop, lost, Stream); break;
                 case 10: SetInt(v, n => p.Extended.SetValue("MMClips", Num(n)), "multimedia clip count", prop, lost, Stream); break;
                 case 11: SetBool(v, b => p.Extended.SetValue("ScaleCrop", b ? "true" : "false"), "scale", prop, lost, Stream); break;
-                case 12: ReadHeadingPairs(v, p, prop, lost); break;
-                case 13: ReadDocumentParts(v, p, prop, lost); break;
+                case 12: (headingsProperty, headings) = (prop, ReadHeadingPairs(v, prop, lost)); break;
+                case 13: (titlesProperty, titles) = (prop, ReadDocumentParts(v, prop, lost)); break;
                 case 14: SetText(v, t => p.Extended.Manager = t, "manager", prop, lost, Stream); break;
                 case 15: SetText(v, t => p.Extended.Company = t, "company", prop, lost, Stream); break;
                 case 16: SetBool(v, b => p.Extended.SetValue("LinksUpToDate", b ? "false" : "true"), "links dirty", prop, lost, Stream); break;
@@ -194,53 +198,87 @@ public static class OleDocumentProperties
                 default: Lose(lost, Stream, prop, null, "the property is not one of the standard document summary properties"); break;
             }
         }
+
+        // ECMA-376 Part 1 §22.2: HeadingPairs says how many of the TitlesOfParts stand under each heading. Excel does not open a
+        // workbook whose lists disagree (observed), so they are written together or not at all.
+        if (headings is not null && titles is not null && headings.Sum(static h => (long)h.Count) == titles.Count)
+        {
+            SetLists(p, headings, titles);
+            return;
+        }
+
+        const string Why = "the headings and the titles of parts do not agree";
+        if (headingsProperty is not null && (headings is { Count: > 0 } || titles is null && headings is not null))
+        {
+            Lose(lost, Stream, headingsProperty, "heading pairs", Why);
+        }
+
+        if (titlesProperty is not null && titles is { Count: > 0 })
+        {
+            Lose(lost, Stream, titlesProperty, "document parts", Why);
+        }
     }
 
     // [MS-OSHARED] §2.3.3.2.2.1 GKPIDDSI_HEADINGPAIR: a vector of variants, alternately a heading and the number of parts under it.
-    private static void ReadHeadingPairs(OlePropertyValue v, DocumentProperties p, OleProperty prop, List<string> lost)
+    private static List<(string Heading, int Count)>? ReadHeadingPairs(OlePropertyValue v, OleProperty prop, List<string> lost)
     {
-        if (v.Value is not IReadOnlyList<object?> items || v.Type != (OleVarType.VtVector | OleVarType.VtVariant))
+        if (v.Value is IReadOnlyList<object?> items && v.Type == (OleVarType.VtVector | OleVarType.VtVariant) && items.Count % 2 == 0)
         {
-            Lose(lost, "DocumentSummaryInformation", prop, "heading pairs", "it is not a vector of variants");
+            var pairs = new List<(string, int)>(items.Count / 2);
+            for (int i = 0; i < items.Count; i += 2)
+            {
+                if ((items[i] as OlePropertyValue)?.AsString() is not { } heading || (items[i + 1] as OlePropertyValue)?.AsInt64() is not { } count || count is < 0 or > int.MaxValue)
+                {
+                    break;
+                }
+
+                pairs.Add((heading, (int)count));
+            }
+
+            if (pairs.Count == items.Count / 2)
+            {
+                return pairs;
+            }
+        }
+
+        Lose(lost, "DocumentSummaryInformation", prop, "heading pairs", "it is not a list of headings, each followed by a count");
+        return null;
+    }
+
+    private static List<string>? ReadDocumentParts(OlePropertyValue v, OleProperty prop, List<string> lost)
+    {
+        if (v.Value is IReadOnlyList<object?> items && v.Type is (ushort)(OleVarType.VtVector | OleVarType.VtLpstr) or (ushort)(OleVarType.VtVector | OleVarType.VtLpwstr) or (ushort)(OleVarType.VtVector | OleVarType.VtBstr))
+        {
+            return items.Select(static i => i as string ?? string.Empty).ToList();
+        }
+
+        Lose(lost, "DocumentSummaryInformation", prop, "document parts", "it is not a vector of strings");
+        return null;
+    }
+
+    private static void SetLists(DocumentProperties p, List<(string Heading, int Count)>? headings, List<string>? titles)
+    {
+        if (headings is null || titles is null || titles.Count == 0)
+        {
             return;
         }
 
         var xml = new StringBuilder();
-        xml.Append("<{vt}:vector size=\"").Append(items.Count.ToString(CultureInfo.InvariantCulture)).Append("\" baseType=\"variant\">");
-        foreach (object? item in items)
+        xml.Append("<{vt}:vector size=\"").Append(Num(2L * headings.Count)).Append("\" baseType=\"variant\">");
+        foreach ((string heading, int count) in headings)
         {
-            if (item is not OlePropertyValue e)
-            {
-                continue;
-            }
-
-            if (e.AsString() is { } text)
-            {
-                xml.Append("<{vt}:variant><{vt}:lpstr>").Append(PropertyPart.Escape(Clean(text))).Append("</{vt}:lpstr></{vt}:variant>");
-            }
-            else if (e.AsInt64() is { } n)
-            {
-                xml.Append("<{vt}:variant><{vt}:i4>").Append(n.ToString(CultureInfo.InvariantCulture)).Append("</{vt}:i4></{vt}:variant>");
-            }
+            xml.Append("<{vt}:variant><{vt}:lpstr>").Append(PropertyPart.Escape(Clean(heading))).Append("</{vt}:lpstr></{vt}:variant>");
+            xml.Append("<{vt}:variant><{vt}:i4>").Append(Num(count)).Append("</{vt}:i4></{vt}:variant>");
         }
 
         xml.Append("</{vt}:vector>");
         p.Extended.SetStructured("HeadingPairs", xml.ToString());
-    }
 
-    private static void ReadDocumentParts(OlePropertyValue v, DocumentProperties p, OleProperty prop, List<string> lost)
-    {
-        if (v.Value is not IReadOnlyList<object?> items || v.Type is not ((ushort)(OleVarType.VtVector | OleVarType.VtLpstr) or (ushort)(OleVarType.VtVector | OleVarType.VtLpwstr) or (ushort)(OleVarType.VtVector | OleVarType.VtBstr)))
+        xml.Clear();
+        xml.Append("<{vt}:vector size=\"").Append(Num(titles.Count)).Append("\" baseType=\"lpstr\">");
+        foreach (string title in titles)
         {
-            Lose(lost, "DocumentSummaryInformation", prop, "document parts", "it is not a vector of strings");
-            return;
-        }
-
-        var xml = new StringBuilder();
-        xml.Append("<{vt}:vector size=\"").Append(items.Count.ToString(CultureInfo.InvariantCulture)).Append("\" baseType=\"lpstr\">");
-        foreach (object? item in items)
-        {
-            xml.Append("<{vt}:lpstr>").Append(PropertyPart.Escape(Clean(item as string ?? string.Empty))).Append("</{vt}:lpstr>");
+            xml.Append("<{vt}:lpstr>").Append(PropertyPart.Escape(Clean(title))).Append("</{vt}:lpstr>");
         }
 
         xml.Append("</{vt}:vector>");
@@ -357,10 +395,14 @@ public static class OleDocumentProperties
     /// <param name="properties">The properties to write.</param>
     /// <returns>
     /// The bytes of <c>\u0005SummaryInformation</c> and of <c>\u0005DocumentSummaryInformation</c>; each is null when the hub has no property
-    /// that belongs in it. Custom properties of a type with no OLE form (none today) are left out. A hub that holds a malformed part
+    /// that belongs in it. Custom properties of a type with no OLE form (none today) are left out, and so are the lists of headings
+    /// and titles of parts when they do not agree. A hub that holds a malformed part
     /// raises the part's own error, as reading the properties does.
     /// </returns>
-    public static (byte[]? SummaryInformation, byte[]? DocumentSummaryInformation) Create(DocumentProperties properties)
+    public static (byte[]? SummaryInformation, byte[]? DocumentSummaryInformation) Create(DocumentProperties properties) => CreateReporting(properties, []);
+
+    // As the public Create, naming in lost what could not be written.
+    internal static (byte[]? SummaryInformation, byte[]? DocumentSummaryInformation) CreateReporting(DocumentProperties properties, List<string> lost)
     {
         ArgumentNullException.ThrowIfNull(properties);
         CoreProperties c = properties.Core;
@@ -403,8 +445,7 @@ public static class OleDocumentProperties
             doc.Set(11, OlePropertyValue.FromBoolean(scale));
         }
 
-        AddHeadingPairs(doc, e);
-        AddDocumentParts(doc, e);
+        AddLists(doc, e, lost);
         AddText(doc, 14, e.Manager);
         AddText(doc, 15, e.Company);
         if (Bool(e.GetValue("LinksUpToDate")) is { } upToDate)
@@ -429,6 +470,11 @@ public static class OleDocumentProperties
         }
 
         AddText(doc, 27, c.ContentStatus);
+        if (doc.Find(12) is not null)
+        {
+            doc.CodePage = CodePageFor(doc);
+        }
+
 
         var user = new OlePropertySet(OlePropertySets.UserDefinedPropertiesFormatId);
         if (e.HyperlinkBase is { } baseUrl)
@@ -520,69 +566,85 @@ public static class OleDocumentProperties
         return null;
     }
 
-    private static void AddHeadingPairs(OlePropertySet doc, ExtendedProperties e)
+    private static void AddLists(OlePropertySet doc, ExtendedProperties e, List<string> lost)
     {
-        MarkupNode vector = FirstVector(e.FindElement("HeadingPairs"));
-        if (vector.IsNull)
+        MarkupNode headingVector = FirstVector(e.FindElement("HeadingPairs"));
+        MarkupNode titleVector = FirstVector(e.FindElement("TitlesOfParts"));
+        if (headingVector.IsNull && titleVector.IsNull)
         {
             return;
         }
 
         var items = new List<OlePropertyValue>();
-        for (MarkupNode variant = vector.FirstChild; !variant.IsNull; variant = variant.NextSibling)
+        long sum = 0;
+        bool sound = true;
+        for (MarkupNode variant = headingVector.IsNull ? default : headingVector.FirstChild; !variant.IsNull; variant = variant.NextSibling)
         {
             if (variant.Kind != MarkupNodeKind.Element || variant.LocalNameString != "variant")
             {
                 continue;
             }
 
-            for (MarkupNode v = variant.FirstChild; !v.IsNull; v = v.NextSibling)
+            MarkupNode v = variant.FirstChild;
+            while (!v.IsNull && v.Kind != MarkupNodeKind.Element)
             {
-                if (v.Kind != MarkupNodeKind.Element)
-                {
-                    continue;
-                }
+                v = v.NextSibling;
+            }
 
-                if (v.LocalNameString is "lpstr" or "lpwstr")
-                {
-                    items.Add(OlePropertyValue.FromString(v.InnerText));
-                }
-                else if (v.LocalNameString is "i4" or "int" && int.TryParse(v.InnerText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n))
-                {
-                    items.Add(OlePropertyValue.FromInt32(n));
-                }
-
+            // A heading (a string), then its count, in turn.
+            if (items.Count % 2 == 0 && !v.IsNull && v.LocalNameString is "lpstr" or "lpwstr")
+            {
+                items.Add(OlePropertyValue.FromString(v.InnerText));
+            }
+            else if (items.Count % 2 == 1 && !v.IsNull && v.LocalNameString is "i4" or "int" && int.TryParse(v.InnerText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= 0)
+            {
+                items.Add(OlePropertyValue.FromInt32(n));
+                sum += n;
+            }
+            else
+            {
+                sound = false;
                 break;
             }
         }
 
-        if (items.Count > 0)
-        {
-            doc.Set(12, OlePropertyValue.FromVariantVector(items));
-        }
-    }
-
-    private static void AddDocumentParts(OlePropertySet doc, ExtendedProperties e)
-    {
-        MarkupNode vector = FirstVector(e.FindElement("TitlesOfParts"));
-        if (vector.IsNull)
-        {
-            return;
-        }
-
-        var items = new List<string>();
-        for (MarkupNode v = vector.FirstChild; !v.IsNull; v = v.NextSibling)
+        var titles = new List<string>();
+        for (MarkupNode v = titleVector.IsNull ? default : titleVector.FirstChild; !v.IsNull; v = v.NextSibling)
         {
             if (v.Kind == MarkupNodeKind.Element && v.LocalNameString is "lpstr" or "lpwstr")
             {
-                items.Add(v.InnerText);
+                titles.Add(v.InnerText);
             }
         }
 
-        if (items.Count > 0)
+        if (!sound || items.Count % 2 != 0 || sum != titles.Count)
         {
-            doc.Set(13, OlePropertyValue.FromStringVector(items));
+            lost.Add("HeadingPairs and TitlesOfParts: the headings and the titles of parts do not agree");
         }
+        else if (titles.Count > 0)
+        {
+            doc.Set(12, OlePropertyValue.FromVariantVector(items));
+            doc.Set(13, OlePropertyValue.FromStringVector(titles));
+        }
+    }
+
+    // Office writes these streams in the machine's ANSI code page. Windows-1252 is used when it holds every string, UTF-16 when not.
+    private static int CodePageFor(OlePropertySet set)
+    {
+        if (!OleCodePages.TryGet(1252, out Encoding? ansi))
+        {
+            return OlePropertySet.UnicodeCodePage;
+        }
+
+        bool Fits(object? value) => value switch
+        {
+            string s => ansi.GetString(ansi.GetBytes(s)) == s,
+            OlePropertyValue v => Fits(v.Value),
+            IReadOnlyList<object?> list => list.All(Fits),
+            _ => true,
+        };
+
+        return set.Properties.All(p => Fits(p.Value.Value)) ? 1252 : OlePropertySet.UnicodeCodePage;
     }
 
     private static MarkupNode FirstVector(MarkupNode parent)

@@ -170,7 +170,9 @@ internal static class OlePropsWriter
                     WriteTyped(w, origin, set, enc, OlePropertyValue.FromUInt32(set.Behavior!.Value));
                     break;
                 default:
-                    WriteTyped(w, origin, set, enc, set.Find(id)!);
+                    // [MS-OSHARED] §2.3.3.1: the strings of the heading pairs (12) and titles of parts (13) are not padded.
+                    bool unpadded = set.FormatId == OlePropertySets.DocumentSummaryInformationFormatId && id is 12 or 13;
+                    WriteTyped(w, origin, set, enc, set.Find(id)!, unpadded);
                     break;
             }
         }
@@ -213,14 +215,14 @@ internal static class OlePropsWriter
         return all;
     }
 
-    private static void WriteTyped(OleBuffer w, int origin, OlePropertySet set, Encoding enc, OlePropertyValue v)
+    private static void WriteTyped(OleBuffer w, int origin, OlePropertySet set, Encoding enc, OlePropertyValue v, bool unpadded = false)
     {
         ushort type = v.Type;
         w.U16(type);
         w.U16(0);
         if ((type & OleVarType.VtVector) != 0 && (type & OleVarType.VtArray) == 0)
         {
-            WriteVector(w, origin, set, enc, v);
+            WriteVector(w, origin, set, enc, v, unpadded);
         }
         else if ((type & OleVarType.VtArray) != 0 && (type & OleVarType.VtVector) == 0)
         {
@@ -228,11 +230,11 @@ internal static class OlePropsWriter
         }
         else
         {
-            WriteScalar(w, origin, set, enc, type, v.Value, packed: false);
+            WriteScalar(w, origin, set, enc, type, v.Value, packed: false, unpadded);
         }
     }
 
-    private static void WriteVector(OleBuffer w, int origin, OlePropertySet set, Encoding enc, OlePropertyValue v)
+    private static void WriteVector(OleBuffer w, int origin, OlePropertySet set, Encoding enc, OlePropertyValue v, bool unpadded)
     {
         ushort e = (ushort)(v.Type & 0x0FFF);
         if (v.Value is not IReadOnlyList<object?> items)
@@ -245,11 +247,11 @@ internal static class OlePropsWriter
         {
             if (e == OleVarType.VtVariant)
             {
-                WriteTyped(w, origin, set, enc, item as OlePropertyValue ?? throw Mismatch(v));
+                WriteTyped(w, origin, set, enc, item as OlePropertyValue ?? throw Mismatch(v), unpadded);
             }
             else
             {
-                WriteScalar(w, origin, set, enc, e, item, packed: true);
+                WriteScalar(w, origin, set, enc, e, item, packed: true, unpadded);
             }
         }
 
@@ -297,7 +299,7 @@ internal static class OlePropsWriter
     private static ArgumentException Mismatch(OlePropertyValue v) =>
         new("The value of type 0x" + v.Type.ToString("X4") + " is a " + (v.Value?.GetType().Name ?? "null") + ", which does not fit that type.");
 
-    private static void WriteScalar(OleBuffer w, int origin, OlePropertySet set, Encoding enc, ushort type, object? value, bool packed)
+    private static void WriteScalar(OleBuffer w, int origin, OlePropertySet set, Encoding enc, ushort type, object? value, bool packed, bool unpadded = false)
     {
         switch (type)
         {
@@ -369,7 +371,7 @@ internal static class OlePropsWriter
             case OleVarType.VtStorage:
             case OleVarType.VtStreamedObject:
             case OleVarType.VtStoredObject:
-                WriteCodePageString(w, origin, enc, set.CodePage, value as string ?? throw Bad(type, value));
+                WriteCodePageString(w, origin, enc, set.CodePage, value as string ?? throw Bad(type, value), unpadded);
                 return;
             case OleVarType.VtLpwstr:
                 {
@@ -413,19 +415,23 @@ internal static class OlePropsWriter
         }
 
         // [MS-OLEPS] §2.15: a value narrower than 4 bytes that stands alone is followed by zero padding to 4.
-        if (!packed)
+        // Nothing is padded between the elements of the heading pairs: the next heading follows a count directly.
+        if (!packed && !unpadded)
         {
             w.PadTo4(origin);
         }
     }
 
     // [MS-OLEPS] §2.5: the byte count includes the terminator and the characters are padded to 4.
-    private static void WriteCodePageString(OleBuffer w, int origin, Encoding enc, int codePage, string text)
+    private static void WriteCodePageString(OleBuffer w, int origin, Encoding enc, int codePage, string text, bool unpadded = false)
     {
         byte[] bytes = codePage == OlePropertySet.UnicodeCodePage ? Encoding.Unicode.GetBytes(text + "\0") : Terminated(enc, text);
         w.U32((uint)bytes.Length);
         w.Bytes(bytes);
-        w.PadTo4(origin);
+        if (!unpadded)
+        {
+            w.PadTo4(origin);
+        }
     }
 
     private static ArgumentException Bad(ushort type, object? value) =>

@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Appending, splitting, inserting and duplicating now follow at most `OfficeLimits.MaxRecursionDepth` (256) styles based on or naming each other, or parts below one another, and `.doc` tables and chart categories nest at most that deep.
 - Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
 - XLS: a sheet saved without printer settings was converted with a print scale the file does not define (such as 290%). The scale is now left at its default, as the paper size and orientation already were.
+- XLS, DOC and PPT: 1.0.0 to 1.0.3 could convert a file saved by Office with a broken list of sheet or part names in its document properties, and Excel then did not open the converted workbook. Convert such files again from the original. Lists that do not agree are now left out and named in the loss report.
 
 ## [1.0.3] - 2026-12-23
 
