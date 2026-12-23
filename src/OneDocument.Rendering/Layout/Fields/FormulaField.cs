@@ -80,7 +80,7 @@ internal static partial class FormulaField
 
         public CalcValue ResolveName(string? scopeSheet, string name, in CalcCell origin)
         {
-            if (env.Model.Bookmark(name) is { } bm && TableGrid.TryParseNumber(bm.Text.ToString(), out double n))
+            if (env.Model.Bookmark(name) is { } bm && TableGrid.TryParseNumber(bm.Text, out double n))
             {
                 return CalcValue.FromNumber(n);
             }

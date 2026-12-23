@@ -28,6 +28,20 @@ public sealed class LargeParagraphLayoutTests
             return () => Lay(body);
         });
 
+    [Fact]
+    public void Layout_grows_with_the_number_of_bookmarks_left_open() =>
+        Growth.AssertLinear(3000, count =>
+        {
+            var body = new StringBuilder("<w:p>");
+            for (int i = 0; i < count; i++)
+            {
+                body.Append("<w:bookmarkStart w:id=\"").Append(i).Append("\" w:name=\"b").Append(i).Append("\"/><w:r><w:t>x </w:t></w:r>");
+            }
+
+            string xml = body.Append("</w:p>").ToString();
+            return () => Lay(xml);
+        });
+
     [Theory]
     [InlineData("word ")]
     [InlineData("w")]

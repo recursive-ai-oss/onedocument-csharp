@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using RecursiveAI.OneDocument.Documents;
 using RecursiveAI.OneDocument.Documents.Fields;
@@ -20,7 +21,16 @@ internal sealed class BookmarkInfo
     public bool Closed;
     public NoteKind? NoteKind;
     public long NoteId;
-    public readonly StringBuilder Text = new();
+
+    // Open ranges all receive the same text, so each is a stretch of one shared buffer: any number can be open at once.
+    public required StringBuilder Buffer;
+    public int TextFrom;
+    public int TextTo = -1;
+
+    // Read once the whole body has been walked, and by every field that names the range.
+    private string? _text;
+
+    public string Text => _text ??= Buffer.ToString(TextFrom, (TextTo < 0 ? Buffer.Length : TextTo) - TextFrom);
 }
 
 // One field of the body with the place it sits at.
@@ -139,7 +149,10 @@ internal sealed class FieldModel
 
     // --- bookmarks, note references and the text between markers -----------------------------------------------------------------
 
-    private readonly List<BookmarkInfo> _open = [];
+    private readonly Dictionary<string, List<BookmarkInfo>> _open = new(StringComparer.Ordinal); // by id, the latest last
+    private readonly List<BookmarkInfo> _awaitingNote = []; // open ranges that have not met a note reference
+    private readonly StringBuilder _rangeText = new(); // the text read while any range was open
+    private int _openCount;
     private readonly List<(FieldInfo? Info, bool Replaced)> _fieldStack = [];
     private int _suppress; // inside the result of a SEQ field whose computed number stands in for it
     private int _lastParagraph = -1;
@@ -152,7 +165,7 @@ internal sealed class FieldModel
         }
 
         // Ranges that never closed end with the document.
-        foreach (BookmarkInfo b in _open)
+        foreach (BookmarkInfo b in _open.Values.SelectMany(static x => x))
         {
             b.EndParagraph = Math.Max(0, Paragraphs.Count - 1);
         }
@@ -215,10 +228,7 @@ internal sealed class FieldModel
         int offset = 0;
         WalkInline(p, index, ref offset);
         // A range that goes on past the paragraph carries the paragraph mark in its text.
-        foreach (BookmarkInfo b in _open)
-        {
-            b.Text.Append('\n');
-        }
+        AppendToBookmarks("\n");
     }
 
     private void WalkInline(MarkupNode parent, int paragraph, ref int offset)
@@ -325,14 +335,16 @@ internal sealed class FieldModel
             {
                 NoteKind kind = local.SequenceEqual("footnoteReference"u8) ? NoteKind.Footnote : NoteKind.Endnote;
                 long id = long.TryParse(c.GetAttribute(c.NamespaceUri, "id"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long v) ? v : 0;
-                foreach (BookmarkInfo b in _open)
+                foreach (BookmarkInfo b in _awaitingNote)
                 {
-                    if (b.NoteKind is null)
+                    if (b.TextTo < 0)
                     {
                         b.NoteKind = kind;
                         b.NoteId = id;
                     }
                 }
+
+                _awaitingNote.Clear();
             }
         }
 
@@ -350,9 +362,9 @@ internal sealed class FieldModel
 
     private void AppendToBookmarks(string text)
     {
-        foreach (BookmarkInfo b in _open)
+        if (_openCount > 0)
         {
-            b.Text.Append(text);
+            _rangeText.Append(text);
         }
     }
 
@@ -400,24 +412,32 @@ internal sealed class FieldModel
             return;
         }
 
-        var info = new BookmarkInfo { Name = name, Id = id, StartParagraph = Math.Clamp(paragraph, 0, Math.Max(0, Paragraphs.Count - 1)), StartOffset = offset };
+        var info = new BookmarkInfo { Name = name, Id = id, StartParagraph = Math.Clamp(paragraph, 0, Math.Max(0, Paragraphs.Count - 1)), StartOffset = offset, Buffer = _rangeText, TextFrom = _rangeText.Length };
         // The first definition of a name wins, as in Word (a name cannot be defined twice).
         _bookmarks.TryAdd(name, info);
-        _open.Add(info);
+        if (!_open.TryGetValue(id, out List<BookmarkInfo>? sameId))
+        {
+            _open[id] = sameId = new(1);
+        }
+
+        sameId.Add(info);
+        _awaitingNote.Add(info);
+        _openCount++;
     }
 
     private void EndBookmark(string? id, int paragraph)
     {
-        for (int i = _open.Count - 1; i >= 0; i--)
+        if (id is null || !_open.TryGetValue(id, out List<BookmarkInfo>? sameId) || sameId.Count == 0)
         {
-            if (_open[i].Id == id)
-            {
-                _open[i].EndParagraph = paragraph;
-                _open[i].Closed = true;
-                _open.RemoveAt(i);
-                return;
-            }
+            return;
         }
+
+        BookmarkInfo closed = sameId[^1];
+        sameId.RemoveAt(sameId.Count - 1);
+        closed.EndParagraph = paragraph;
+        closed.Closed = true;
+        closed.TextTo = _rangeText.Length;
+        _openCount--;
     }
 
     // --- fields ----------------------------------------------------------------------------------------------------------------

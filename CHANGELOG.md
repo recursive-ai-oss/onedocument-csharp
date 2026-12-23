@@ -23,6 +23,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Sanitising always removes footnotes, endnotes and comments that nothing refers to, and charts, diagrams, headers, drawings, tables, sheets and slides that nothing names, whichever categories are selected. The report counts them.
 - Rows and columns of zero height or width count as hidden.
 - Saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).
+- PDF and image output of a Word document with many bookmarks open at once, or many cross-references and page fields in one long paragraph, took time and memory growing with the square of their number.
 - A limit reached while a large part was still being read, such as the expansion ratio of a very compressible worksheet, escaped as the archive library's exception. It is now `OfficeLimitException`, and damage found there is `OfficeFormatException`.
 - `MaxRecordSize` was not applied to the records of XLS files.
 - Joining text with `&`, `CONCAT`, `CONCATENATE`, `SUBSTITUTE` and `REGEXREPLACE` now gives `#VALUE!` past 32,767 characters, as Excel does, instead of building ever longer strings until memory ran out. Long texts held in arrays count against `MaxAllocationBytes`.

@@ -117,6 +117,8 @@ internal sealed class FieldFacts : IEquatable<FieldFacts>
         }
     }
 
+    private readonly Dictionary<int, int> _hubLengths = [];
+
     /// <summary>The page (0-based) the character at <paramref name="offset"/> of a body paragraph's text is on; -1 when the paragraph was not placed.</summary>
     public int PageOf(FieldModel model, int paragraph, int offset)
     {
@@ -131,7 +133,12 @@ internal sealed class FieldFacts : IEquatable<FieldFacts>
         }
 
         // The marker sits at a fraction of the paragraph's text; the piece whose first line starts at or before that fraction holds it.
-        int hubLength = Math.Max(1, model.Paragraphs[paragraph].Text.Length);
+        // Asked for every marker of the paragraph, and reading the text walks all of it.
+        if (!_hubLengths.TryGetValue(paragraph, out int hubLength))
+        {
+            _hubLengths[paragraph] = hubLength = Math.Max(1, model.Paragraphs[paragraph].Text.Length);
+        }
+
         double at = (double)Math.Clamp(offset, 0, hubLength) / hubLength * LayoutTextLength[paragraph];
         int page = pieces[0].Page;
         foreach ((int p, int textStart) in pieces)

@@ -224,7 +224,7 @@ internal static class FieldEvaluator
             return f.HasSwitch("p") && Relative(site, bm) is { } position ? text + " " + position : text;
         }
 
-        return Finish(bm.Text.ToString().TrimEnd('\n'), f);
+        return Finish(bm.Text.TrimEnd('\n'), f);
     }
 
     private static string? Missing(FieldSite site, string name)
