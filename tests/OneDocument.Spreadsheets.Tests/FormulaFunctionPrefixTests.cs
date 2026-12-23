@@ -290,6 +290,105 @@ public class FormulaFunctionPrefixTests
         Assert.Equal(Stored, again.Sheets[0]["C1"].Formula);
     }
 
+    // Columns x, y and z over A1:C4 of the sheet of numbers.
+    private static Workbook WithTable()
+    {
+        Workbook wb = Numbers();
+        Worksheet ws = wb.Sheets[0];
+        ws["A1"].SetString("x");
+        ws["B1"].SetString("y");
+        ws["C1"].SetString("z z");
+        ws.Tables.Add("T", CellRange.Parse("A1:C4"));
+        return wb;
+    }
+
+    [Theory]
+    [InlineData("[@x]*2", "T[[#This Row],[x]]*2")]
+    [InlineData("[@]", "T[#This Row]")]
+    [InlineData("SUM([@[x]:[z z]])", "SUM(T[[#This Row],[x]:[z z]])")]
+    [InlineData("[@[z z]]+[@z z]", "T[[#This Row],[z z]]+T[[#This Row],[z z]]")]
+    [InlineData("T[@x]+IFNA([@x],0)", "T[[#This Row],[x]]+_xlfn.IFNA(T[[#This Row],[x]],0)")]
+    [InlineData("T[[#This Row],[x]]&\"[@x]\"", "T[[#This Row],[x]]&\"[@x]\"")]
+    public void ThisRowIsWrittenWithTheTableOfTheCell(string typed, string stored)
+    {
+        using Workbook wb = WithTable();
+        wb.Sheets[0]["B2"].Formula = typed;
+        wb.Sheets[0]["B3"].FormulaDetail = new CellFormula(typed, CellFormulaKind.Array, "B3");
+        using Workbook again = TestBook.Open(Write(wb));
+        Assert.Equal(stored, again.Sheets[0]["B2"].Formula);
+        Assert.Equal(stored, again.Sheets[0]["B3"].Formula);
+        Assert.Equal(typed, wb.Sheets[0]["B2"].Formula);
+    }
+
+    [Fact]
+    public void ThisRowTakesATableOnlyWhereThereIsOne()
+    {
+        using Workbook wb = WithTable();
+        Worksheet ws = wb.Sheets[0];
+        ws["E2"].Formula = "[@x]";
+        ws["F2"].Formula = "T[@x]";
+        wb.Names.Add("Bare", "[@x]");
+        wb.Names.Add("Named", "T[@x]");
+        ws.ConditionalFormats.Add(CellRange.Parse("A2:A4"), ConditionalRuleSpec.Expression("[@x]>2", 0) with { DxfId = null });
+        ws.ConditionalFormats.Add(CellRange.Parse("A2:E2"), ConditionalRuleSpec.Expression("[@x]>3", 0) with { DxfId = null });
+        ws.Validations.Add(CellRange.Parse("B2:B4"), DataValidationSpec.ListFromRange("[@x]"));
+        byte[] saved = Write(wb);
+        using Workbook again = TestBook.Open(saved);
+        Assert.Equal("[@x]", again.Sheets[0]["E2"].Formula);
+        Assert.Equal("T[[#This Row],[x]]", again.Sheets[0]["F2"].Formula);
+        Assert.Equal("[@x]", again.Names.Find("Bare")!.Formula);
+        Assert.Equal("T[[#This Row],[x]]", again.Names.Find("Named")!.Formula);
+        string xml = AllXml(saved);
+        Assert.Contains("<formula>T[[#This Row],[x]]&gt;2</formula>", xml, StringComparison.Ordinal);
+        Assert.Contains("<formula>[@x]&gt;3</formula>", xml, StringComparison.Ordinal);
+        Assert.Contains("T[[#This Row],[x]]</formula1>", xml, StringComparison.Ordinal);
+
+        using var ms = new MemoryStream();
+        using (XlsxStreamWriter w = XlsxStreamWriter.Create(ms))
+        {
+            SheetStreamWriter s = w.AddSheet("S");
+            s.WriteFormulaNumber("T[@x]", 0);
+            s.WriteFormulaNumber("[@x]", 0);
+        }
+
+        using Workbook streamed = TestBook.Open(ms.ToArray());
+        Assert.Equal("T[[#This Row],[x]]", streamed.Sheets[0]["A1"].Formula);
+        Assert.Equal("[@x]", streamed.Sheets[0]["B1"].Formula);
+    }
+
+    // A table part that already holds the short form, as earlier versions wrote it, is repaired once the part is rewritten.
+    [Fact]
+    public void ACalculatedColumnAndALoadedCellGetTheTableName()
+    {
+        byte[] file;
+        using (Workbook wb = WithTable())
+        {
+            wb.Sheets[0]["B2"].Formula = "1";
+            file = Write(wb);
+        }
+
+        using OpcPackage package = OpcPackage.Open(new MemoryStream(file));
+        IPackagePart table = package.Parts.Single(static p => p.ContentType.EndsWith(".table+xml", StringComparison.Ordinal));
+        string xml = Encoding.UTF8.GetString(table.GetBytes().Span);
+        int column = xml.IndexOf("name=\"y\"", StringComparison.Ordinal);
+        int close = xml.IndexOf("/>", column, StringComparison.Ordinal);
+        table.SetBytes(Encoding.UTF8.GetBytes(xml[..close] + "><calculatedColumnFormula>[@x]*2</calculatedColumnFormula></tableColumn>" + xml[(close + 2)..]));
+        IPackagePart sheet = package.Parts.Single(static p => p.Name.EndsWith("sheet1.xml", StringComparison.Ordinal));
+        sheet.SetBytes(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(sheet.GetBytes().Span).Replace("<f>1</f>", "<f>[@x]*2</f>", StringComparison.Ordinal)));
+        using var ms = new MemoryStream();
+        package.WriteTo(ms);
+
+        using Workbook loaded = TestBook.Open(ms.ToArray());
+        loaded.Sheets[0]["E1"].SetNumber(1);
+        loaded.Sheets[0].Tables.Single().Resize(CellRange.Parse("A1:C5"));
+        byte[] saved = Write(loaded);
+        Assert.Contains("<calculatedColumnFormula>T[[#This Row],[x]]*2</calculatedColumnFormula>", AllXml(saved), StringComparison.Ordinal);
+        using Workbook again = TestBook.Open(saved);
+        Assert.Equal("T[[#This Row],[x]]*2", again.Sheets[0]["B2"].Formula);
+        again.Recalculate();
+        Assert.Equal(4, again.Sheets[0]["B2"].Number);
+    }
+
     [Fact]
     public void TheStoredFormCalculatesAsTheTypedOne()
     {

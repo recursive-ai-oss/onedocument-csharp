@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Sanitising could leave content behind and still report it as removed or say nothing about it: text hidden through styles, off-slide shapes on layouts and masters, text on the notes and handout masters, hidden shapes inside Word groups, headers in custom sheet views, and what removed content had referred to (charts, stored diagram drawings, footnotes, endnotes, comments, unlisted sheets and slides). These are now removed.
 - Inspection and sanitising reports name what they don't check, such as XML comments and binary parts.
 - Excel showed `#NAME?` for newer functions such as `XLOOKUP`, `IFS`, `TEXTJOIN` or `STDEV.S` in workbooks saved as XLSX when the formula was given without Excel's internal prefix, and could not open a workbook with `FILTER` or `SORT` given that way. XLSX output now writes such functions, the names of `LET` and `LAMBDA` parameters, functions passed by name (`GROUPBY(…, SUM)`), `@` and `#` as Excel stores them. The workbook in memory keeps the text as given, and formulas already read from a file are not renamed. A workbook an earlier version saved this way is not repaired by opening and saving it; save it again from the original, or enter the formulas anew.
+- Excel showed `#REF!` and dropped the formula for `[@Column]`, `[@]` or `Table[@Column]` in workbooks saved as XLSX. They are now written as `Table[[#This Row],[Column]]`, with the name of the table the formula sits in; outside every table the text is kept.
 
 ### Changed
 

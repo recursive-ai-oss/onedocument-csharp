@@ -7,8 +7,8 @@ namespace RecursiveAI.OneDocument.Calc;
 
 // SpreadsheetML files do not hold every formula as it is typed. A function added after the first edition of the standard is stored with
 // a prefix (FutureFunctions), the names bound by LET and LAMBDA with _xlpm., a function passed by its name to GROUPBY, BYROW and the
-// like with _xleta., the operators @ and # as calls of SINGLE and ANCHORARRAY, and the trim reference operators as calls of the _TRO_
-// functions (TrimFunctions). Without these forms Excel shows #NAME? or cannot open the file (observed in Excel).
+// like with _xleta., the operators @ and # as calls of SINGLE and ANCHORARRAY, the trim reference operators as calls of the _TRO_
+// functions (TrimFunctions), and "this row" of a table as [#This Row] behind the table's name, never as @. Without these forms Excel shows #NAME? or cannot open the file (observed in Excel).
 internal static class FileFormulas
 {
     // The longest identifier looked at; longer than the longest function name with its prefixes.
@@ -23,8 +23,9 @@ internal static class FileFormulas
     public static bool MayNeedChange(ReadOnlySpan<byte> utf8) => Scan(utf8, MarkBytes);
 
     // The formula as a file holds it. Text already in that form, or that cannot be parsed, is returned as it is, and so is every part of
-    // a formula that needs no change.
-    public static string ToFileForm(string formula, OfficeLimits limits)
+    // a formula that needs no change. The table is the one the formula sits in, if any; without it [@Column] has no name to take and
+    // stays. For a formula a file already held, only what Excel cannot read in a file at all is changed.
+    public static string ToFileForm(string formula, OfficeLimits limits, string? table = null, bool loaded = false)
     {
         if (!MayNeedChange(formula))
         {
@@ -33,7 +34,7 @@ internal static class FileFormulas
 
         var options = new FormulaParserOptions
         {
-            FileForm = false,
+            FileForm = loaded,
             Limits = new OfficeLimits
             {
                 MaxFormulaLength = Math.Max(formula.Length, OfficeLimits.DefaultMaxFormulaLength),
@@ -58,7 +59,10 @@ internal static class FileFormulas
                 case SpillNode { IsFileForm: false }:
                     changed = true;
                     break;
-                case FunctionCallNode call:
+                case StructuredReferenceNode reference:
+                    replacement = ThisRow(reference, table);
+                    break;
+                case FunctionCallNode call when !loaded:
                     replacement = Call(call, bound);
                     break;
                 default:
@@ -70,6 +74,28 @@ internal static class FileFormulas
             return replacement;
         });
         return changed ? FormulaPrinter.Print(result) : formula;
+    }
+
+    // True for text that may name this row of the table it sits in, so that the table has to be looked up.
+    public static bool MayNeedTable(string formula) => formula.Contains("[@", StringComparison.Ordinal);
+
+    // [@], [@Column], [@[A]:[B]] and Table[@Column] as [#This Row] forms behind the table's name; null when it stays as it is.
+    private static StructuredReferenceNode? ThisRow(StructuredReferenceNode reference, string? table)
+    {
+        string specifier = reference.Specifier;
+        if ((reference.Table ?? table) is not { Length: > 0 } name || !specifier.StartsWith("[@", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string column = specifier[2..^1].Trim();
+        if (column.StartsWith('#'))
+        {
+            return null;
+        }
+
+        string stored = column.Length == 0 ? "[#This Row]" : column.StartsWith('[') ? "[[#This Row]," + column + "]" : "[[#This Row],[" + column + "]]";
+        return new StructuredReferenceNode(reference.Prefix, name, stored);
     }
 
     // A newer function typed without its prefix, or one that is handed a function by name. Null when the call stays as it is.
@@ -187,7 +213,7 @@ internal static class FileFormulas
             char before = at > 0 ? (char)int.CreateTruncating(text[at - 1]) : '\0';
             switch ((char)int.CreateTruncating(text[at]))
             {
-                case '@' when before != '[':
+                case '@':
                 case '#' when char.IsAsciiLetterOrDigit(before) || before is ')' or ']' or '_':
                 case ':' when before == '.' || (at + 1 < text.Length && int.CreateTruncating(text[at + 1]) == '.'):
                     return true;

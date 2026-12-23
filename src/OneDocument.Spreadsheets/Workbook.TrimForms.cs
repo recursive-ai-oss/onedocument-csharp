@@ -14,7 +14,7 @@ namespace RecursiveAI.OneDocument.Spreadsheets;
 // Formulas in SpreadsheetML output. The model keeps a formula as it was typed; the parts about to be written as SpreadsheetML get
 // the form Excel stores (see FileFormulas and TrimFunctions). The other formats have their own handling, so the typed text is put
 // back before the next commit. Parts nobody edited are never touched, and neither is a formula the file already held, apart from
-// its trim references: it may call a function of the user's own that has the name of a newer one.
+// its trim references and [@Column], which no file may hold: it may call a function of the user's own that has the name of a newer one.
 public sealed partial class Workbook
 {
     private List<(string Part, byte[] Typed, byte[] Written)>? _trimForms;
@@ -66,9 +66,11 @@ public sealed partial class Workbook
     private byte[]? InFileForm(IPackagePart part, byte[] typed)
     {
         HashSet<(string, string?, string)>? original = null;
-        string? Stored(string element, string? owner, string text)
+        Worksheet? sheet = _sheets.FirstOrDefault(s => string.Equals(s.PartName, part.Name, StringComparison.OrdinalIgnoreCase));
+        string? Stored(string element, string? owner, string text, MarkupNode? node)
         {
-            string written = FileFormulas.ToFileForm(text, Limits);
+            string? table = FileFormulas.MayNeedTable(text) ? TableAround(sheet, owner, node) : null;
+            string written = FileFormulas.ToFileForm(text, Limits, table);
             if (written == text)
             {
                 return null;
@@ -77,7 +79,7 @@ public sealed partial class Workbook
             original ??= OriginalFormulas(part);
             if (original.Contains((element, owner, text)) || original.Contains((element, null, text)))
             {
-                written = TrimFunctions.ToFileForm(text, Limits);
+                written = FileFormulas.ToFileForm(text, Limits, table, loaded: true);
             }
 
             return written == text ? null : written;
@@ -86,7 +88,7 @@ public sealed partial class Workbook
         var cells = new List<(int Start, int End, string Written)>();
         (int start, int end) = ReadCellFormulas(part, typed, (cell, text, from, to) =>
         {
-            if (Stored("f", cell, text) is { } written)
+            if (Stored("f", cell, text, null) is { } written)
             {
                 cells.Add((from, to, written));
             }
@@ -101,7 +103,7 @@ public sealed partial class Workbook
             CollectFormulas(doc.Root, (node, attribute, text) =>
             {
                 (string element, string? owner) = Place(node);
-                if (Stored(element, owner, text) is { } written)
+                if (Stored(element, owner, text, node) is { } written)
                 {
                     if (attribute)
                     {
@@ -143,6 +145,45 @@ public sealed partial class Workbook
 
         output.Write(rewritten.AsSpan(split));
         return output.WrittenSpan.ToArray();
+    }
+
+    // The name of the table a formula sits in: the table part that holds it, the table around its cell, or the one table around all
+    // the cells a conditional format or validation covers. Null outside every table.
+    private static string? TableAround(Worksheet? sheet, string? cell, MarkupNode? node)
+    {
+        string? ranges = null;
+        if (node is { } formula)
+        {
+            for (MarkupNode up = formula.Parent; !up.IsNull && ranges is null; up = up.Parent)
+            {
+                if (up.LocalNameString == "table")
+                {
+                    return up.GetAttribute("displayName") ?? up.GetAttribute("name");
+                }
+
+                ranges = up.LocalNameString is "conditionalFormatting" or "dataValidation" ? up.GetAttribute("sqref") : null;
+            }
+        }
+
+        ranges ??= cell;
+        if (sheet is null || ranges is null)
+        {
+            return null;
+        }
+
+        var covered = new List<CellRange>();
+        foreach (string one in ranges.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!CellRange.TryParse(one, out CellRange range))
+            {
+                return null;
+            }
+
+            covered.Add(range);
+        }
+
+        return covered.Count == 0 ? null : sheet.Tables.FirstOrDefault(t => covered.TrueForAll(r =>
+            t.Range.Contains(r.TopLeft) && t.Range.Contains(r.BottomRight)))?.DisplayName;
     }
 
     // Calls found for the text of each cell formula that may have to change, with the bytes it takes up, and returns where the content of sheetData starts

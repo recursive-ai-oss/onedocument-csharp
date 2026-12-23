@@ -89,9 +89,10 @@ Excel shows one text and stores another. XLSX output (and the macro-enabled, tem
 | `FILTER(…)`, `SORT(…)` | `_xlfn._xlws.FILTER(…)`, `_xlfn._xlws.SORT(…)` |
 | `LET(x,1,x)`, `LAMBDA(x,x)` | `_xlfn.LET(_xlpm.x,1,_xlpm.x)`, `_xlfn.LAMBDA(_xlpm.x,_xlpm.x)` |
 | `GROUPBY(a,b,SUM)`, `BYROW(a,SUM)` | `…(a,b,_xleta.SUM)`, `…(a,_xleta.SUM)` |
+| `[@x]`, `[@]`, `Table1[@x]` | `Table1[[#This Row],[x]]`, `Table1[#This Row]` |
 | `A1#`, `@A1:A3` | `_xlfn.ANCHORARRAY(A1)`, `_xlfn.SINGLE(A1:A3)` |
 
-The list of newer functions is `FutureFunctions`. The workbook in memory keeps the text as given; a file opened again reads the stored form. A formula that already has its prefixes is written as it is, and so are a user's own functions and text that cannot be parsed. A formula that a file held when it was opened is not renamed, even without a prefix, because it may call a function of the user's own that has the name of a newer one.
+Without a table name, `[@…]` takes the display name of the table around the cell, of the table whose column or totals formula it is, or of the one table around every cell of a conditional format or validation; elsewhere, defined names and the streaming writer included, the text is kept. The list of newer functions is `FutureFunctions`. The workbook in memory keeps the text as given; a file opened again reads the stored form. A formula that already has its prefixes is written as it is, and so are a user's own functions and text that cannot be parsed. A formula that a file held when it was opened is not renamed, even without a prefix, because it may call a function of the user's own that has the name of a newer one; trim references and `[@…]` are rewritten all the same, since Excel cannot read them in a file.
 
 A function that returns several values (`FILTER`, `SORT`, `UNIQUE`, `SEQUENCE`) given through `Cell.Formula` stays an ordinary one-cell formula, which Excel shows with `@` and which takes one value from the result. Use `Cell.SetDynamicArrayFormula` to let it spill.
 
