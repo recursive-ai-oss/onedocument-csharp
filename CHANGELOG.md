@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Redaction: the guide said text of five or more characters counts anywhere after a region removed it; it is six or more.
 - RTF: `OfficeLimits.MaxRecursionDepth` now takes effect. A file whose groups nest deeper is refused with `OfficeLimitException` instead of being read in part, a lower limit than 16 counts, and a higher one counts up to 1000. A redaction of a file that holds such RTF is not reported as verified.
 - Text boxes and other drawn shapes with text in `.xls` workbooks were dropped on conversion without an entry in the loss list. They are now kept, with their text, position, size, character formatting, fill, line, alignment and rotation, when saved as `.xlsx`, `.xlsb` or `.xls`. A damaged text record is reported as `biff.text-object-damaged`.
+- In `.xls` workbooks saved by Excel with many drawn objects, the objects after the first few were lost without an entry, and pictures could be lost when the picture store was large. A drawing that holds fewer shapes than it counts is now reported as `biff.drawing-shapes-missing` and in the loss list.
 - Drawn objects of an `.xls` workbook that are not carried (shapes without text, lines, groups, WordArt, form controls) are all named in the loss list with their sheet and anchor cell, including on sheets that also hold pictures.
 - Saving a workbook with text boxes as `.xls` keeps them, and saving as `.xls` or `.ods` names every other drawn shape with its sheet and anchor cell.
 

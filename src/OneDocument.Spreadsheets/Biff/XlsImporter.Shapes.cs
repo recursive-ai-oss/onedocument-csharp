@@ -83,7 +83,9 @@ internal sealed partial class XlsImporter
     private void TextObject(BiffRecord r, ref int i)
     {
         SheetFeatureData f = _sheetFeatures;
-        RecordReader rd = RecordReader.Open(_rs, i, withContinues: true, out int last);
+        // Only the CONTINUE records that hold the text and its runs are the text object's: Excel continues the drawing in the ones after them.
+        int parts = TextParts(i, r.Length < 14 ? 0 : U16(r, 10), r.Length < 14 ? 0 : U16(r, 12));
+        RecordReader rd = RecordReader.Open(_rs, i, parts > 0, out int last, parts);
         i = last;
         if (r.Length < 14)
         {
@@ -154,6 +156,75 @@ internal sealed partial class XlsImporter
         if (f.LastObjectType == 0x19 && f.LastObjectId >= 0 && text.Length > 0)
         {
             f.ObjectTexts[f.LastObjectId] = text;
+        }
+    }
+
+    // How many CONTINUE records after a TxO hold its characters (each led by a flag byte) and its formatting runs.
+    private int TextParts(int index, int characters, int runBytes)
+    {
+        if (characters == 0)
+        {
+            return 0;
+        }
+
+        IReadOnlyList<BiffRecord> recs = _rs.Records;
+        int k = index + 1;
+        for (int read = 0; read < characters && k < recs.Count && recs[k].Type == 0x003C; k++)
+        {
+            int width = recs[k].Length > 0 && (U8(recs[k], 0) & 1) != 0 ? 2 : 1;
+            read += Math.Max(0, recs[k].Length - 1) / width;
+        }
+
+        for (int read = 0; read < runBytes && k < recs.Count && recs[k].Type == 0x003C; k++)
+        {
+            read += recs[k].Length;
+        }
+
+        return k - index - 1;
+    }
+
+    // [MS-XLS] §2.1.7.20.5: the drawing of a sheet is spread over MsoDrawing records among its Obj and TxO records. Once it has grown past
+    // the size of one record, Excel writes the further pieces as CONTINUE records (observed).
+    private void ContinuedDrawing(BiffRecord r, ref int i)
+    {
+        // A piece of the drawing starts with an OfficeArt record header, whose type is 0xF000 or above; anything else continues another record.
+        if (_version < 8 || !_sheetFeatures.DrawingOpen || r.Length < 8 || U16(r, 2) < 0xF000)
+        {
+            return;
+        }
+
+        RecordReader rd = RecordReader.Open(_rs, i, withContinues: true, out int last);
+        i = last;
+        AddDrawing(rd.RestJoined());
+    }
+
+    private void AddDrawing(byte[] piece)
+    {
+        _sheetFeatures.Drawing.Add(piece);
+        _sheetFeatures.DrawingLength += piece.Length;
+    }
+
+    // What the drawing says it holds ([MS-ODRAW] OfficeArtFDG csp: the shapes of the drawing, the patriarch included) against what was read.
+    private void CheckShapeCount(byte[] drawing, List<SheetShape> shapes)
+    {
+        long declared = 0;
+        foreach (EscherRecord top in EscherReader.Children(drawing, 0, drawing.Length))
+        {
+            foreach (EscherRecord c in EscherReader.Children(drawing, top.DataOffset, top.End))
+            {
+                if (c.Type == ArtRecordType.Fdg && c.Length >= 4)
+                {
+                    declared += BinaryPrimitives.ReadUInt32LittleEndian(drawing.AsSpan(c.DataOffset));
+                }
+            }
+        }
+
+        long read = shapes.Sum(s => 1L + (s.Members?.Count ?? 0));
+        if (read < declared)
+        {
+            string message = "The drawing of the sheet counts " + L(declared) + " shapes and " + L(read) + " were found.";
+            Defect("biff.drawing-shapes-missing", DefectSeverity.Dropped, message, _currentOffset);
+            LoseAt("loss.drawing-shapes", "drawing shapes", "Not carried into the workbook", L(declared - read) + " shape(s) of the drawing that could not be found", null, declared - read);
         }
     }
 
@@ -291,6 +362,7 @@ internal sealed partial class XlsImporter
         }
 
         List<SheetShape> shapes = stream.Length == 0 ? [] : ReadShapes(stream);
+        CheckShapeCount(stream, shapes);
         MatchObjects(shapes);
         foreach (SheetShape shape in shapes)
         {
@@ -311,9 +383,15 @@ internal sealed partial class XlsImporter
                 continue;
             }
 
-            if ((shape.Flags & (int)(ArtShapeAttributes.Deleted | ArtShapeAttributes.Patriarch | ArtShapeAttributes.Background)) != 0 || obj < 0)
+            if ((shape.Flags & (int)(ArtShapeAttributes.Deleted | ArtShapeAttributes.Patriarch | ArtShapeAttributes.Background)) != 0)
             {
-                continue; // an object record left without a shape is reported below
+                continue;
+            }
+
+            if (obj < 0)
+            {
+                LoseShape("shape without an object record", shape.Anchor); // an object record left without a shape is reported below
+                continue;
             }
 
             done.Add(obj);

@@ -28,7 +28,13 @@ internal static class XlsDrawingBuilder
     private static byte[] Escher(int version, int instance, int type, byte[] data, int extra = 0) =>
         [.. new Bytes().U16((instance << 4) | version).U16(type).U32((uint)(data.Length + extra)).ToArray(), .. data];
 
-    public static byte[][] Records(params XlsDrawn[] shapes)
+    public static byte[][] Records(params XlsDrawn[] shapes) => Records(int.MaxValue, shapes);
+
+    /// <summary>
+    /// As Excel lays out a large drawing: from the shape numbered <paramref name="continuedFrom"/> on (counting from 0), the pieces of the
+    /// drawing are CONTINUE records, the first of them right after the CONTINUE records of the text before it.
+    /// </summary>
+    public static byte[][] Records(int continuedFrom, XlsDrawn[] shapes)
     {
         var records = new List<byte[]>();
         int id = 1;
@@ -62,11 +68,12 @@ internal static class XlsDrawingBuilder
         for (int i = 0; i < pieces.Count; i++)
         {
             (byte[] drawing, XlsDrawn s, int number) = pieces[i];
-            records.Add(XlsBuilder.Rec(0x00EC, i == 0 ? [.. head, .. drawing] : drawing));
+            int type = i < continuedFrom ? 0x00EC : 0x003C;
+            records.Add(XlsBuilder.Rec(type, i == 0 ? [.. head, .. drawing] : drawing));
             records.Add(Obj(s.ObjectType, number));
             if (s.Text is not null)
             {
-                records.Add(XlsBuilder.Rec(0x00EC, Escher(0, 0, 0xF00D, [])));
+                records.Add(XlsBuilder.Rec(type, Escher(0, 0, 0xF00D, [])));
                 records.AddRange(Text(s));
             }
         }

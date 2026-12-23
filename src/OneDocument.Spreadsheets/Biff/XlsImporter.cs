@@ -382,7 +382,8 @@ internal sealed partial class XlsImporter
                 {
                     RecordReader rd = RecordReader.Open(_rs, i, withContinues: true, out int last);
                     i = last;
-                    _groupData = rd.RestJoined();
+                    // A large picture store is written as several of these records, one after another.
+                    _groupData = _groupData is null ? rd.RestJoined() : [.. _groupData, .. rd.RestJoined()];
                     return true;
                 }
 

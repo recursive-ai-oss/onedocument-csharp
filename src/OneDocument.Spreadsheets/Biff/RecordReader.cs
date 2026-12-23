@@ -28,7 +28,7 @@ internal sealed class RecordReader
     public static RecordReader FromParts(ReadOnlyMemory<byte>[] parts) => new(parts);
 
     /// <summary>Reads record <paramref name="index"/> and, when <paramref name="withContinues"/>, the CONTINUE records that follow it.</summary>
-    public static RecordReader Open(BiffRecordSet stream, int index, bool withContinues, out int lastIndex)
+    public static RecordReader Open(BiffRecordSet stream, int index, bool withContinues, out int lastIndex, int most = int.MaxValue)
     {
         IReadOnlyList<BiffRecord> recs = stream.Records;
         lastIndex = index;
@@ -38,7 +38,7 @@ internal sealed class RecordReader
         }
 
         var parts = new List<ReadOnlyMemory<byte>> { stream.Data(recs[index]) };
-        while (lastIndex + 1 < recs.Count && recs[lastIndex + 1].Type == ContinueType)
+        while (lastIndex - index < most && lastIndex + 1 < recs.Count && recs[lastIndex + 1].Type == ContinueType)
         {
             lastIndex++;
             parts.Add(stream.Data(recs[lastIndex]));

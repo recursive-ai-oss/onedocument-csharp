@@ -228,6 +228,108 @@ public class XlsShapeTests
         Assert.Contains("text box at S!B2", Message(ods, "loss.drawing-shapes"), StringComparison.Ordinal);
     }
 
+    private static byte[] Continued(XlsDrawn[] shapes, params byte[][] globals) => XlsBuilder.InCompoundFile(XlsBuilder.Workbook(
+        [("S", XlsDrawingBuilder.Records(2, shapes))], extraGlobals: globals));
+
+    private static XlsDrawn[] Many() => [.. Enumerable.Range(0, 9).Select(n => new XlsDrawn(Text: "box " + n + (n == 4 ? new string('\u4e2d', 30) : string.Empty))
+    {
+        Anchor = [1, 0, (3 * n) + 1, 0, 3, 0, (3 * n) + 3, 0],
+        Properties = [(0x0004, (uint)(n * 10) << 16)],
+    })];
+
+    [Fact]
+    public void ADrawingThatGoesOnInContinueRecordsKeepsEveryShape()
+    {
+        using Workbook wb = Open(Continued(Many()), out Defect[] defects);
+        Assert.Empty(defects);
+        Assert.True(wb.ImportLoss!.IsLossless, string.Join("; ", wb.ImportLoss.Items));
+        string[] texts = [.. Many().Select(s => s.Text!)];
+        Assert.Equal(texts, Shapes(wb).Select(Text));
+
+        // And through the legacy writer and back.
+        var loss = new LossReport();
+        using Workbook back = Open(Save(wb, OfficeFormat.Xls, loss), out defects);
+        Assert.Empty(defects);
+        Assert.True(loss.IsLossless && back.ImportLoss!.IsLossless, string.Join("; ", loss.Items.Concat(back.ImportLoss!.Items)));
+        Assert.Equal(texts, Shapes(back).Select(Text));
+    }
+
+    [Fact]
+    public void ASheetWithPicturesNotesChartsAndControlsInAContinuedDrawingAccountsForEveryObject()
+    {
+        static byte[] Escher(int version, int instance, int type, byte[] data) => [.. new Bytes().U16((instance << 4) | version).U16(type).U32((uint)data.Length).ToArray(), .. data];
+        byte[] blip = Escher(0, 0x6E0, 0xF01E, [.. new byte[17], 137, 80, 78, 71]);
+        byte[] store = Escher(0xF, 0, 0xF000, Escher(0xF, 1, 0xF001, Escher(2, 6, 0xF007, [.. new byte[36], .. blip])));
+        XlsDrawn[] shapes =
+        [
+            new(Text: "first"),
+            new(ObjectType: 0x08, ShapeType: 75) { Properties = [(0x4104, 1)] },
+            new(ObjectType: 0x05, ShapeType: 201),
+            new(ObjectType: 0x07, ShapeType: 201, Text: "press"),
+            new(ObjectType: 0x19, Text: "a note"),
+            new(Text: "split text"),
+            new(ObjectType: 0x0B, ShapeType: 201, Text: "tick"),
+            new(ObjectType: 0x08, ShapeType: 75) { Properties = [(0x4104, 1)] },
+            new(Text: "last"),
+        ];
+        List<byte[]> records = [.. XlsDrawingBuilder.Records(1, shapes)];
+
+        // The chart's own substream stands after its object record, and one long text is cut into two records.
+        int chart = records.FindIndex(r => r[0] == 0x5D && r[8] == 0x05);
+        records.InsertRange(chart + 1, [XlsBuilder.Bof(8, 0x20), XlsBuilder.Eof()]);
+        int split = records.FindIndex(r => r[0] == 0x3C && Encoding.Latin1.GetString(r).Contains("split text", StringComparison.Ordinal));
+        records[split] = XlsBuilder.Rec(0x003C, new Bytes().U8(0).Raw("split "u8.ToArray()));
+        records.Insert(split + 1, XlsBuilder.Rec(0x003C, new Bytes().U8(0).Raw("text"u8.ToArray())));
+        records.Add(XlsBuilder.Rec(0x001C, new Bytes().U16(2).U16(2).U16(0).U16(5).Long8("me").U8(0)));
+
+        using Workbook wb = Open(XlsBuilder.InCompoundFile(XlsBuilder.Workbook([("S", [.. records])], extraGlobals: [XlsBuilder.Rec(0x00EB, store)])), out Defect[] defects);
+        Assert.Empty(defects);
+        Assert.Equal(["first", "split text", "last"], Shapes(wb).Select(Text));
+        Assert.Equal(2, XDocument.Parse(Drawing(wb)!).Descendants(Xdr + "pic").Count());
+        Assert.Contains("a note", Encoding.UTF8.GetString(wb.Package.FindPart("/xl/comments1.xml")!.GetBytes().Span), StringComparison.Ordinal);
+        LossReport loss = wb.ImportLoss!;
+        Assert.Equal(1, loss.CountOf("loss.charts"));
+        Assert.Equal(1, loss.CountOf("loss.drawing-shapes"));
+        Assert.Equal(2, loss.CountOf("loss.form-controls"));
+        Assert.Equal(0, loss.CountOf("loss.pictures"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ShapesTheDrawingCountsButThatAreNotFoundAreReported(bool cutOnly)
+    {
+        byte[][] records = XlsDrawingBuilder.Records(2, Many());
+        // Leave out everything from the fifth shape on, or one shape in the middle.
+        int fifth = records.Select((r, i) => (r, i)).Where(x => x.r[0] == 0x5D).ElementAt(4).i - 1;
+        byte[][] damaged = cutOnly ? records[..fifth] : [.. records[..fifth], .. records[(fifth + 1)..]];
+        using Workbook wb = Open(XlsBuilder.InCompoundFile(XlsBuilder.Workbook([("S", damaged)])), out Defect[] defects);
+        Assert.True(Shapes(wb).Count < 9);
+        Assert.False(wb.ImportLoss!.IsLossless);
+        if (cutOnly)
+        {
+            Assert.Single(defects, d => d.Code == "biff.drawing-shapes-missing");
+            Assert.Equal(5, wb.ImportLoss.CountOf("loss.drawing-shapes"));
+        }
+    }
+
+    // Excel writes a large picture store as two records of the same type before the CONTINUE records.
+    [Fact]
+    public void APictureStoreSplitOverTwoRecordsKeepsItsPictures()
+    {
+        static byte[] Escher(int version, int instance, int type, byte[] data) => [.. new Bytes().U16((instance << 4) | version).U16(type).U32((uint)data.Length).ToArray(), .. data];
+        byte[] png = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
+        byte[] blip = Escher(0, 0x6E0, 0xF01E, [.. new byte[17], .. png]);
+        byte[] bse = Escher(2, 6, 0xF007, [.. new byte[36], .. blip]);
+        byte[] store = Escher(0xF, 0, 0xF000, Escher(0xF, 1, 0xF001, bse));
+        byte[][] globals = [XlsBuilder.Rec(0x00EB, store[..20]), XlsBuilder.Rec(0x00EB, store[20..50]), XlsBuilder.Rec(0x003C, store[50..])];
+        var picture = new XlsDrawn(ObjectType: 0x08, ShapeType: 75) { Properties = [(0x4104, 1)] };
+        using Workbook wb = Open(Continued([new(Text: "a"), new(Text: "b"), picture], globals), out Defect[] defects);
+        Assert.Empty(defects);
+        Assert.True(wb.ImportLoss!.IsLossless, string.Join("; ", wb.ImportLoss.Items));
+        Assert.Equal(png, wb.Package.FindPart("/xl/media/image1.png")!.GetBytes().ToArray());
+    }
+
     private static readonly Lazy<XmlSchemaSet> Schemas = new(Load);
 
     private static string Here([CallerFilePath] string here = "") => here;

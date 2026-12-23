@@ -76,6 +76,7 @@ internal sealed partial class XlsImporter
         public readonly List<long> RowStarts = [];
         public long[]? ColumnStarts;
         public int DrawingLength;
+        public bool DrawingOpen;
     }
 
     private SheetFeatureData _sheetFeatures = new();
@@ -83,6 +84,8 @@ internal sealed partial class XlsImporter
     private void HandleSheetFeature(SheetCtx sc, BiffRecord r, ref int i)
     {
         SheetFeatureData f = _sheetFeatures;
+        bool drawing = r.Type is 0x00EC or 0x005D or 0x01B6 || (r.Type == 0x003C && f.DrawingOpen);
+        f.DrawingOpen = drawing;
         switch (r.Type)
         {
             case 0x003E:
@@ -218,13 +221,14 @@ internal sealed partial class XlsImporter
                 {
                     RecordReader rd = RecordReader.Open(_rs, i, withContinues: true, out int last);
                     i = last;
-                    byte[] part = rd.RestJoined();
-                    f.Drawing.Add(part);
-                    f.DrawingLength += part.Length;
+                    AddDrawing(rd.RestJoined());
                     break;
                 }
 
             case 0x00EB:
+                break;
+            case 0x003C:
+                ContinuedDrawing(r, ref i);
                 break;
             case 0x00B0:
             case 0x00B1:
