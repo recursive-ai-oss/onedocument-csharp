@@ -219,7 +219,7 @@ public partial class SanitizeKeptTests
     }
 
     // The smallest document of a kind, with whatever a test adds to it.
-    private static byte[] Package(string kind, Action<Builder, string> add)
+    private static byte[] Package(string kind, Action<Builder, string> add, string body = "", string sheetContent = "<sheetData/>", string sheets = "", string names = "")
     {
         var b = new Builder();
         string main;
@@ -227,17 +227,17 @@ public partial class SanitizeKeptTests
         {
             case "docx":
                 main = "/word/document.xml";
-                b.Part(main, Ct + "wordprocessingml.document.main+xml", "<w:document xmlns:w=\"" + TortureFiles.W + "\"><w:body><w:p/></w:body></w:document>");
+                b.Part(main, Ct + "wordprocessingml.document.main+xml", "<w:document xmlns:w=\"" + TortureFiles.W + "\"><w:body>" + (body.Length == 0 ? "<w:p/>" : body) + "</w:body></w:document>");
                 break;
             case "xlsx":
                 main = "/xl/workbook.xml";
-                b.Part(main, Ct + "spreadsheetml.sheet.main+xml", "<workbook xmlns=\"" + S + "\" xmlns:r=\"" + TortureFiles.R + "\"><sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
-                b.Part("/xl/worksheets/sheet1.xml", Ct + "spreadsheetml.worksheet+xml", "<worksheet xmlns=\"" + S + "\"><sheetData/></worksheet>");
+                b.Part(main, Ct + "spreadsheetml.sheet.main+xml", "<workbook xmlns=\"" + S + "\" xmlns:r=\"" + TortureFiles.R + "\"><sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/>" + sheets + "</sheets>" + names + "</workbook>");
+                b.Part("/xl/worksheets/sheet1.xml", Ct + "spreadsheetml.worksheet+xml", "<worksheet xmlns=\"" + S + "\">" + sheetContent + "</worksheet>");
                 b.Rel(main, "rId1", OdRel + "worksheet", "worksheets/sheet1.xml");
                 break;
             default:
                 main = "/ppt/presentation.xml";
-                b.Part(main, Ct + "presentationml.presentation.main+xml", "<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"/>");
+                b.Part(main, Ct + "presentationml.presentation.main+xml", "<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"" + TortureFiles.R + "\">" + body + "</p:presentation>");
                 break;
         }
 
@@ -255,7 +255,6 @@ public partial class SanitizeKeptTests
         b.Rel(null, "rId1", OdRel + "officeDocument", wb[1..]);
         b.Part(wb, Ct + "spreadsheetml.sheet.main+xml", "<workbook xmlns=\"" + S + "\" xmlns:r=\"" + TortureFiles.R + "\"><sheets><sheet name=\"S\" sheetId=\"1\"" + sheetState
             + " r:id=\"rId1\"/><sheet name=\"Other\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>");
-        static string Cell(string at, string text) => "<c r=\"" + at + "\" t=\"inlineStr\"><is><t>" + text + "</t></is></c>";
         string data = "<row r=\"1\">" + Cell("A1", "H1") + Cell("B1", "H2") + Cell("C1", "H3") + "</row>"
             + "<row r=\"2\" " + row + ">" + Cell("A2", Planted + "-row") + Cell("E2", Planted + "-outside-row") + "</row>"
             + "<row r=\"3\">" + Cell("A3", "v") + Cell("C3", Planted + "-column") + "</row>"

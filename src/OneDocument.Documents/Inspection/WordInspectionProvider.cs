@@ -198,7 +198,7 @@ internal sealed class WordInspectionProvider : IInspectionProvider
             var authors = new SortedSet<string>(StringComparer.Ordinal);
             foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
             {
-                if (e.NamespaceUriBytes.IndexOf("wordprocessingml"u8) < 0 || !IsRevisionName(e))
+                if (!(e.NamespaceUriBytes.IndexOf("wordprocessingml"u8) >= 0 && IsRevisionName(e)) && !IsConflict(e))
                 {
                     continue;
                 }
@@ -233,6 +233,11 @@ internal sealed class WordInspectionProvider : IInspectionProvider
         return false;
     }
 
+    // [MS-DOCX] 2.5.1: the marks of a co-authoring conflict are tracked changes that accepting does not resolve.
+    private static bool IsConflict(MarkupNode e) =>
+        e.NamespaceUriBytes.IndexOf("word/2010/wordml"u8) >= 0
+        && (e.LocalName.SequenceEqual("conflictIns"u8) || e.LocalName.SequenceEqual("conflictDel"u8) || e.LocalName.StartsWith("customXmlConflict"u8));
+
     private static void Revisions(InspectionSession s, SanitizeSession? z)
     {
         var found = CountRevisions(s);
@@ -256,14 +261,18 @@ internal sealed class WordInspectionProvider : IInspectionProvider
             doc.CommitChanges();
         }
 
-        foreach (KeyValuePair<string, (int Count, SortedSet<string> Authors)> kv in found)
-        {
-            z.Removed(InspectionCategory.Revisions, kv.Key, "tracked changes accepted", kv.Value.Count);
-        }
-
         _ = accepted;
         DropLeftoverRecords(z);
         var left = CountRevisions(z);
+        foreach (KeyValuePair<string, (int Count, SortedSet<string> Authors)> kv in found)
+        {
+            int gone = kv.Value.Count - (left.TryGetValue(kv.Key, out (int Count, SortedSet<string> Authors) rest) ? rest.Count : 0);
+            if (gone > 0)
+            {
+                z.Removed(InspectionCategory.Revisions, kv.Key, "tracked changes accepted", gone);
+            }
+        }
+
         foreach (KeyValuePair<string, (int Count, SortedSet<string> Authors)> kv in left)
         {
             z.NotRemoved(InspectionCategory.Revisions, "sanitize.unsupported-construct", kv.Key, kv.Value.Count + " tracked changes could not be accepted (their markup is not what the schema allows).");
@@ -322,7 +331,8 @@ internal sealed class WordInspectionProvider : IInspectionProvider
         foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
         {
             ReadOnlySpan<byte> n = e.LocalName;
-            if (n.SequenceEqual("drawing"u8) || n.SequenceEqual("pict"u8) || n.SequenceEqual("object"u8) || n.SequenceEqual("fldChar"u8) || n.SequenceEqual("fldSimple"u8))
+            if (n.SequenceEqual("drawing"u8) || n.SequenceEqual("pict"u8) || n.SequenceEqual("object"u8) || n.SequenceEqual("fldChar"u8) || n.SequenceEqual("fldSimple"u8)
+                || n.SequenceEqual("sym"u8) || n.SequenceEqual("altChunk"u8))
             {
                 return true;
             }
@@ -689,36 +699,39 @@ internal sealed class WordInspectionProvider : IInspectionProvider
     private static void Collapsed(InspectionSession s, SanitizeSession? z)
     {
         bool doing = Doing(z, InspectionCategory.CollapsedHeadings);
-        MarkupDocument? doc = s.Markup(s.MainPartName!);
-        if (doc is null)
+        foreach (IPackagePart p in s.PartsWhere(HoldsRevisions))
         {
-            return;
-        }
-
-        var hits = new List<MarkupNode>();
-        foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
-        {
-            if (e.LocalName.SequenceEqual("collapsed"u8) && e.NamespaceUriBytes.IndexOf("word/2012/wordml"u8) >= 0 && IsActive(e))
+            MarkupDocument? doc = s.Markup(p);
+            if (doc is null)
             {
-                hits.Add(e);
-            }
-        }
-
-        if (hits.Count == 0)
-        {
-            return;
-        }
-
-        s.Add(InspectionCategory.CollapsedHeadings, s.MainPartName!, "collapsed headings", hits.Count);
-        if (doing)
-        {
-            z!.Edit(s.Package.FindPart(s.MainPartName!)!);
-            foreach (MarkupNode h in hits)
-            {
-                h.Remove();
+                continue;
             }
 
-            z.Removed(InspectionCategory.CollapsedHeadings, s.MainPartName!, "collapsed-heading marks", hits.Count);
+            var hits = new List<MarkupNode>();
+            foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
+            {
+                if (e.LocalName.SequenceEqual("collapsed"u8) && e.NamespaceUriBytes.IndexOf("word/2012/wordml"u8) >= 0 && IsActive(e))
+                {
+                    hits.Add(e);
+                }
+            }
+
+            if (hits.Count == 0)
+            {
+                continue;
+            }
+
+            s.Add(InspectionCategory.CollapsedHeadings, p.Name, "collapsed headings", hits.Count);
+            if (doing)
+            {
+                z!.Edit(p);
+                foreach (MarkupNode h in hits)
+                {
+                    h.Remove();
+                }
+
+                z.Removed(InspectionCategory.CollapsedHeadings, p.Name, "collapsed-heading marks", hits.Count);
+            }
         }
     }
 

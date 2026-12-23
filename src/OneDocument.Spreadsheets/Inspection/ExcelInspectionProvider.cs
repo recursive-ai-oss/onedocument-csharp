@@ -52,12 +52,14 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         }
 
         List<SheetEntry> sheets = ReadSheets(s, main, wb);
+        var kept = new List<KeptOnSheet>();
         Comments(s, z, sheets);
         Revisions(s, z);
         PersonalInformation(s, z, main, wb);
         WorkbookProperties(s, z, main, wb, sheets);
         HeadersFooters(s, z, sheets);
-        var kept = new List<KeptOnSheet>();
+        ChartHeadersFooters(s, z);
+        SheetExtras(s, z, sheets, kept);
         bool changed = HiddenRowsColumns(s, z, sheets, kept);
         DataConnections(s, z);
         changed |= ExternalLinks(s, z, main, wb, sheets);
@@ -163,6 +165,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             if (s.Markup(p) is not { } doc)
             {
                 s.Note(p.Name + " cannot be read, so unused shared strings are not checked."); // it may use any string
+                StringsNotChecked(z, p.Name, removedFor);
                 return;
             }
 
@@ -180,6 +183,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                         if (!int.TryParse(v.InnerText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index))
                         {
                             s.Note(p.Name + " has a shared-string cell whose index cannot be read, so unused shared strings are not checked.");
+                            StringsNotChecked(z, p.Name, removedFor);
                             return;
                         }
 
@@ -237,6 +241,23 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         }
 
         z?.Flush();
+    }
+
+    // When cells were removed and the strings they used cannot be told from the others, those strings stay.
+    private static void StringsNotChecked(SanitizeSession? z, string part, InspectionCategory? removedFor)
+    {
+        if (z is null || removedFor is null)
+        {
+            return;
+        }
+
+        foreach (InspectionCategory c in new[] { InspectionCategory.HiddenRowsColumns, InspectionCategory.HiddenSheets })
+        {
+            if (z.Selected(c))
+            {
+                z.NotRemoved(c, "sanitize.not-checked", part, "The shared strings of removed cells could not be told apart, so they were not emptied.");
+            }
+        }
     }
 
     private static List<SheetEntry> ReadSheets(InspectionSession s, IPackagePart main, MarkupDocument wb)
@@ -339,7 +360,41 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 z!.Unlink(sh.Part.Name, ids);
                 RemoveNoteShapes(s, z, sh);
             }
+            else if (ids.Count == 0 && NoteBoxText(s, sh) is { Length: > 0 } boxed)
+            {
+                s.Add(InspectionCategory.Comments, sh.Name + "!note boxes", "note boxes holding text", 1, InspectionXml.Brief(boxed));
+                if (doing)
+                {
+                    RemoveNoteShapes(s, z!, sh);
+                    z!.Removed(InspectionCategory.Comments, sh.Name + "!note boxes", "note boxes holding text");
+                }
+            }
         }
+    }
+
+    private static string NoteBoxText(InspectionSession s, SheetEntry sh)
+    {
+        var text = new StringBuilder();
+        foreach (IPackagePart vml in s.TargetsOf(sh.Part!.Name, "/vmlDrawing"))
+        {
+            if (s.Markup(vml) is not { } doc)
+            {
+                continue;
+            }
+
+            foreach (MarkupNode shape in InspectionXml.Find(doc.DocumentNode, default, "shape"u8))
+            {
+                if (InspectionXml.Children(shape).Any(c => c.LocalName.SequenceEqual("ClientData"u8) && InspectionXml.Attr(c, "ObjectType"u8) == "Note"))
+                {
+                    foreach (MarkupNode box in InspectionXml.Children(shape).Where(c => c.LocalName.SequenceEqual("textbox"u8)))
+                    {
+                        text.Append(box.InnerText.Trim());
+                    }
+                }
+            }
+        }
+
+        return text.ToString();
     }
 
     // The legacy drawing of a sheet draws the note boxes; it may also hold form controls. Note shapes (ClientData ObjectType="Note") go;
@@ -489,6 +544,20 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 continue;
             }
 
+            // ECMA-376 Part 1 §18.3.1.98 webPublishItems: the files a sheet's ranges are published to.
+            if ((doing ? z!.Edit(sh.Part) : s.Markup(sh.Part)) is { } published)
+            {
+                foreach (MarkupNode e in InspectionXml.Find(published.DocumentNode, default, "webPublishItems"u8))
+                {
+                    s.Add(InspectionCategory.Properties, sh.Name + "!webPublishItems", "file paths for publishing web pages", Math.Max(1, InspectionXml.Children(e).Count));
+                    if (doing)
+                    {
+                        e.Remove();
+                        z!.Removed(InspectionCategory.Properties, sh.Name + "!webPublishItems", "file paths for publishing web pages");
+                    }
+                }
+            }
+
             if (IsWorksheet(sh.Part) && (doing ? z!.Edit(sh.Part) : s.Markup(sh.Part)) is { } doc)
             {
                 foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
@@ -526,7 +595,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         bool doing = Doing(z, InspectionCategory.HeadersFooters);
         foreach (SheetEntry sh in sheets)
         {
-            if (sh.Part is null || !(IsWorksheet(sh.Part) || sh.Part.ContentType.Contains("chartsheet", StringComparison.OrdinalIgnoreCase)))
+            if (sh.Part is null || !(IsWorksheet(sh.Part) || IsMacroOrDialog(sh.Part) || sh.Part.ContentType.Contains("chartsheet", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -549,9 +618,10 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                         z!.Removed(InspectionCategory.HeadersFooters, sh.Name + "!headerFooter", "page-setup header or footer");
                     }
                 }
-                else if (e.LocalName.SequenceEqual("legacyDrawingHF"u8))
+                else if (e.LocalName.SequenceEqual("legacyDrawingHF"u8) || e.LocalName.SequenceEqual("drawingHF"u8))
                 {
-                    s.Add(InspectionCategory.HeadersFooters, sh.Name + "!legacyDrawingHF", "pictures in the header or footer");
+                    string where = sh.Name + "!" + e.LocalNameString;
+                    s.Add(InspectionCategory.HeadersFooters, where, "pictures in the header or footer");
                     if (doing)
                     {
                         string? rid = InspectionXml.Attr(e, "id"u8);
@@ -560,8 +630,78 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                             z!.Unlink(sh.Part.Name, [rid]);
                         }
 
-                        z!.Removed(InspectionCategory.HeadersFooters, sh.Name + "!legacyDrawingHF", "pictures in the header or footer");
+                        z!.Removed(InspectionCategory.HeadersFooters, where, "pictures in the header or footer");
                     }
+                }
+            }
+        }
+    }
+
+    // Charts have print settings of their own, headers and footers included.
+    private static void ChartHeadersFooters(InspectionSession s, SanitizeSession? z)
+    {
+        bool doing = Doing(z, InspectionCategory.HeadersFooters);
+        foreach (IPackagePart p in s.PartsWhere(IsChart))
+        {
+            if ((doing ? z!.Edit(p) : s.Markup(p)) is not { } doc)
+            {
+                continue;
+            }
+
+            foreach (MarkupNode e in InspectionXml.Find(doc.DocumentNode, default, "headerFooter"u8))
+            {
+                if (e.InnerText.Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                s.Add(InspectionCategory.HeadersFooters, p.Name + "!headerFooter", "chart print header or footer", 1, InspectionXml.Brief(e.InnerText));
+                if (doing)
+                {
+                    e.Remove();
+                    z!.Removed(InspectionCategory.HeadersFooters, p.Name + "!headerFooter", "chart print header or footer");
+                }
+            }
+        }
+    }
+
+    private static bool IsChart(string contentType) =>
+        contentType.EndsWith("drawingml.chart+xml", StringComparison.OrdinalIgnoreCase) || contentType.Contains("chartex", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsMacroOrDialog(IPackagePart p) =>
+        p.ContentType.Contains("macrosheet", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("dialogsheet", StringComparison.OrdinalIgnoreCase);
+
+    // What names a user or holds data on a sheet and is not removed.
+    private static void SheetExtras(InspectionSession s, SanitizeSession? z, List<SheetEntry> sheets, List<KeptOnSheet> kept)
+    {
+        foreach (SheetEntry sh in sheets)
+        {
+            if (sh.Part is null || s.Markup(sh.Part) is not { } doc)
+            {
+                continue;
+            }
+
+            // ECMA-376 Part 1 §18.3.1.69 protectedRange: the security descriptor names who may edit the range.
+            int ranges = InspectionXml.Find(doc.DocumentNode, default, "protectedRange"u8).Count(r =>
+                InspectionXml.Attr(r, "securityDescriptor"u8) is { Length: > 0 } || InspectionXml.Children(r).Any(c => c.LocalName.SequenceEqual("securityDescriptor"u8)));
+            Extra(InspectionCategory.PersonalInformation, "!protectedRanges", ranges, "protected range that names users",
+                "The range's permissions name users and are not removed. Remove the allowed users in Excel, then sanitise again.");
+
+            // ECMA-376 Part 1 §18.3.1.90 smartTags: names and values stored about cells.
+            Extra(InspectionCategory.CustomXml, "!smartTags", InspectionXml.Find(doc.DocumentNode, default, "cellSmartTag"u8).Count, "cell smart tags",
+                "Smart tags are not removed. Remove them in Excel, then sanitise again.");
+
+            void Extra(InspectionCategory category, string at, int count, string description, string reason)
+            {
+                if (count == 0)
+                {
+                    return;
+                }
+
+                s.Add(category, sh.Name + at, description, count);
+                if (Doing(z, category))
+                {
+                    kept.Add(new KeptOnSheet(sh.Part.Name, category, "sanitize.unsupported-construct", sh.Name + at, reason));
                 }
             }
         }
@@ -621,12 +761,12 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         bool changed = false;
         foreach (SheetEntry sh in sheets)
         {
-            if (!IsWorksheet(sh.Part))
+            if (sh.Part is null || !(IsWorksheet(sh.Part) || IsMacroOrDialog(sh.Part)))
             {
                 continue;
             }
 
-            MarkupDocument? doc = doing ? z!.Edit(sh.Part!) : s.Markup(sh.Part!);
+            MarkupDocument? doc = doing ? z!.Edit(sh.Part) : s.Markup(sh.Part);
             if (doc is null)
             {
                 continue;
@@ -660,13 +800,19 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             var rowNumbers = new List<int>();
             if (!data.IsNull)
             {
+                int last = 0;
                 foreach (MarkupNode r in InspectionXml.Children(data))
                 {
-                    if (r.LocalName.SequenceEqual("row"u8) && IsHiddenRow(r))
+                    if (!r.LocalName.SequenceEqual("row"u8))
+                    {
+                        continue;
+                    }
+
+                    last = RowNumber(r, last);
+                    if (IsHiddenRow(r))
                     {
                         rowEls.Add(r);
-                        _ = int.TryParse(InspectionXml.Attr(r, "r"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int rn);
-                        rowNumbers.Add(rn);
+                        rowNumbers.Add(last);
                     }
                 }
             }
@@ -682,14 +828,27 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 s.Add(InspectionCategory.HiddenRowsColumns, sh.Name + "!columns", "hidden columns", total, string.Join(", ", colRanges.Take(10).Select(c => ColumnLetters(c.Min) + (c.Max > c.Min ? ":" + ColumnLetters(c.Max) : string.Empty))));
             }
 
-            // ECMA-376 Part 1 §18.3.1.81 (sheetFormatPr zeroHeight): every row without its own entry is hidden. Which cells that covers
-            // is not worked out here, so the sheet's default is reported and left.
-            if (InspectionXml.Children(doc.Root).Any(e => e.LocalName.SequenceEqual("sheetFormatPr"u8) && InspectionXml.AttrTrue(e, "zeroHeight"u8)))
+            // ECMA-376 Part 1 §18.3.1.81 (sheetFormatPr): every row or column without its own entry can be hidden by the default. Which
+            // cells that covers is not worked out here, so the sheet's default is reported and left.
+            foreach (MarkupNode format in InspectionXml.Children(doc.Root).Where(e => e.LocalName.SequenceEqual("sheetFormatPr"u8)))
             {
-                s.Add(InspectionCategory.HiddenRowsColumns, sh.Name + "!default row height", "rows hidden by default");
+                if (InspectionXml.AttrTrue(format, "zeroHeight"u8) || IsZero(format, "defaultRowHeight"u8))
+                {
+                    ByDefault("row height", "rows");
+                }
+
+                if (IsZero(format, "defaultColWidth"u8))
+                {
+                    ByDefault("column width", "columns");
+                }
+            }
+
+            void ByDefault(string size, string what)
+            {
+                s.Add(InspectionCategory.HiddenRowsColumns, sh.Name + "!default " + size, what + " hidden by default");
                 if (doing)
                 {
-                    kept.Add(new KeptOnSheet(sh.Part!.Name, InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name + "!default row height", "The sheet hides rows by default."));
+                    kept.Add(new KeptOnSheet(sh.Part!.Name, InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name + "!default " + size, "The sheet hides " + what + " by default."));
                 }
             }
 
@@ -698,9 +857,26 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 continue;
             }
 
+            if (!IsWorksheet(sh.Part))
+            {
+                foreach ((bool any, string what) in new[] { (rowEls.Count > 0, "rows"), (colEls.Count > 0, "columns") })
+                {
+                    if (any)
+                    {
+                        kept.Add(new KeptOnSheet(sh.Part!.Name, InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name + "!" + what,
+                            "Hidden " + what + " of a macro or dialog sheet are not cleared. Delete them or their contents in Excel, then sanitise again."));
+                    }
+                }
+
+                continue;
+            }
+
+            AddPositions(data);
+
             // Rows and columns through a table or a PivotTable are left as they are, hidden, and named as kept: clearing their cells would
             // break the table, and showing them would put on screen what was meant to be out of sight.
             List<(int C1, int R1, int C2, int R2)> guarded = GuardedRanges(z!, sh.Part!);
+            guarded.AddRange(CopiedElsewhere(z!, sh, data, rowNumbers, colRanges));
             var clearRows = new HashSet<int>();
             var keptRows = new List<int>();
             foreach (int rn in rowNumbers)
@@ -801,7 +977,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             InspectionCategory.HiddenRowsColumns,
             "sanitize.referenced",
             sh.Name + where,
-            "These hidden " + what + " run through a table or PivotTable and are left hidden with their contents. Delete them or their contents in a spreadsheet program, then sanitise again."));
+            "These hidden " + what + " run through a table or PivotTable, or a chart or PivotTable keeps a copy of them, and are left hidden with their contents. Delete them or their contents in a spreadsheet program, refresh charts and PivotTables, then sanitise again."));
 
     // The text of a cleared cell can also be stored beside the cell: in a hyperlink, a data-validation list or a conditional format that
     // applies only to cleared cells. Those go with the cell.
@@ -870,6 +1046,29 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 cf.Remove();
             }
         }
+
+        // Excel 2010 rules live in the extension list and say where they apply in an element of their own.
+        foreach (MarkupNode rule in InspectionXml.Descendants(doc.DocumentNode))
+        {
+            ReadOnlySpan<byte> n = rule.LocalName;
+            if (!(n.SequenceEqual("dataValidation"u8) || n.SequenceEqual("conditionalFormatting"u8)) || !InspectionXml.IsAttached(rule)
+                || !InspectionXml.Children(rule).Any(c => c.LocalName.SequenceEqual("sqref"u8) && allCleared(c.InnerText)))
+            {
+                continue;
+            }
+
+            MarkupNode group = rule.Parent;
+            z.RemoveSubtree(sheet.Name, rule);
+            int left = InspectionXml.Children(group).Count;
+            if (left == 0)
+            {
+                InspectionXml.RemoveWithWrappers(group);
+            }
+            else if (InspectionXml.Attr(group, "count"u8) is not null)
+            {
+                group.SetAttribute("count", left.ToString(CultureInfo.InvariantCulture));
+            }
+        }
     }
 
     // The cell ranges of tables and PivotTables on a sheet, as (first column, first row, last column, last row).
@@ -900,6 +1099,185 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         }
 
         return list;
+    }
+
+    private static int RowNumber(MarkupNode row, int previous) =>
+        int.TryParse(InspectionXml.Attr(row, "r"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : previous + 1;
+
+    // ECMA-376 Part 1 §18.3.1.73 (row) and §18.3.1.4 (c): a row or cell without r follows the one before it. Positions are written out
+    // before cells are taken away, so that the cells after them stay where they are.
+    private static void AddPositions(MarkupNode data)
+    {
+        if (data.IsNull)
+        {
+            return;
+        }
+
+        int row = 0;
+        foreach (MarkupNode r in InspectionXml.Children(data).Where(e => e.LocalName.SequenceEqual("row"u8)))
+        {
+            row = RowNumber(r, row);
+            if (InspectionXml.Attr(r, "r"u8) is null)
+            {
+                r.SetAttribute("r", row.ToString(CultureInfo.InvariantCulture));
+            }
+
+            int column = 0;
+            foreach (MarkupNode c in InspectionXml.Children(r).Where(e => e.LocalName.SequenceEqual("c"u8)))
+            {
+                if (InspectionXml.Attr(c, "r"u8) is { } at)
+                {
+                    column = ColumnIndex(at);
+                }
+                else
+                {
+                    column++;
+                    c.SetAttribute("r", ColumnLetters(column) + row.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+    }
+
+    // Hidden cells whose values are also kept by a PivotTable cache over them or a chart that draws them. Clearing such a cell would
+    // leave the copy, with nothing in the sheet to show for it, so the row or column stays as it is.
+    private static List<(int C1, int R1, int C2, int R2)> CopiedElsewhere(SanitizeSession z, SheetEntry sh, MarkupNode data, List<int> hiddenRows, List<(int Min, int Max, MarkupNode Element)> hiddenCols)
+    {
+        var list = new List<(int, int, int, int)>();
+        foreach (IPackagePart p in z.PartsWhere(ct => ct.Contains("pivotCacheDefinition", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (z.Markup(p) is not { } doc)
+            {
+                continue;
+            }
+
+            foreach (MarkupNode source in InspectionXml.Find(doc.DocumentNode, default, "worksheetSource"u8))
+            {
+                if (string.Equals(InspectionXml.Attr(source, "sheet"u8), sh.Name, StringComparison.OrdinalIgnoreCase)
+                    && InspectionXml.Attr(source, "ref"u8) is { } reference && TryRange(reference, out (int, int, int, int) range))
+                {
+                    list.Add(range);
+                }
+                else if (InspectionXml.Attr(source, "name"u8) is { } name && DefinedRange(z, sh.Name, name) is { } named)
+                {
+                    list.Add(named);
+                }
+            }
+        }
+
+        List<IPackagePart> charts = z.PartsWhere(IsChart);
+        if (charts.Count == 0 || data.IsNull)
+        {
+            return list;
+        }
+
+        var rows = new HashSet<int>(hiddenRows);
+        List<string>? strings = null;
+        var hidden = new Dictionary<(int Column, int Row), string>();
+        foreach (MarkupNode r in InspectionXml.Children(data).Where(e => e.LocalName.SequenceEqual("row"u8)))
+        {
+            _ = int.TryParse(InspectionXml.Attr(r, "r"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int row);
+            foreach (MarkupNode c in InspectionXml.Children(r))
+            {
+                int column = ColumnIndex(InspectionXml.Attr(c, "r"u8) ?? string.Empty);
+                if (!rows.Contains(row) && !hiddenCols.Any(h => column >= h.Min && column <= h.Max))
+                {
+                    continue;
+                }
+
+                MarkupNode value = InspectionXml.Children(c).FirstOrDefault(v => v.LocalName.SequenceEqual("v"u8) || v.LocalName.SequenceEqual("is"u8));
+                if (value.IsNull)
+                {
+                    continue;
+                }
+
+                string text = value.InnerText;
+                if (InspectionXml.Attr(c, "t"u8) == "s" && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+                {
+                    strings ??= SharedStrings(z);
+                    text = index < strings.Count ? strings[index] : text;
+                }
+
+                hidden[(column, row)] = text;
+            }
+        }
+
+        foreach (IPackagePart p in charts)
+        {
+            if (z.Markup(p) is not { } doc)
+            {
+                continue;
+            }
+
+            foreach (MarkupNode f in InspectionXml.Find(doc.DocumentNode, default, "f"u8))
+            {
+                if (!TryReference(f.InnerText, sh.Name, out (int C1, int R1, int C2, int R2) r))
+                {
+                    continue;
+                }
+
+                var cached = new HashSet<string>(InspectionXml.Find(f.Parent, default, "pt"u8).Select(pt => pt.InnerText), StringComparer.Ordinal);
+                if (cached.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (KeyValuePair<(int Column, int Row), string> cell in hidden)
+                {
+                    if (cell.Key.Column >= r.C1 && cell.Key.Column <= r.C2 && cell.Key.Row >= r.R1 && cell.Key.Row <= r.R2 && cached.Contains(cell.Value))
+                    {
+                        list.Add((cell.Key.Column, cell.Key.Row, cell.Key.Column, cell.Key.Row));
+                    }
+                }
+            }
+        }
+
+        return list;
+    }
+
+    private static List<string> SharedStrings(SanitizeSession z)
+    {
+        IPackagePart? table = z.PartsWhere(ct => ct.EndsWith("spreadsheetml.sharedStrings+xml", StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
+        return table is not null && z.Markup(table) is { } doc
+            ? [.. InspectionXml.Children(doc.Root).Where(e => e.LocalName.SequenceEqual("si"u8)).Select(e => e.InnerText)]
+            : [];
+    }
+
+    // A reference of the form Sheet!$A$1:$B$2 or 'A sheet'!A1.
+    private static bool TryReference(string text, string sheet, out (int C1, int R1, int C2, int R2) range)
+    {
+        range = default;
+        string t = text.Trim().TrimStart('(').TrimEnd(')');
+        int bang = t.LastIndexOf('!');
+        if (bang <= 0)
+        {
+            return false;
+        }
+
+        string name = t[..bang];
+        if (name.Length > 1 && name[0] == '\'' && name[^1] == '\'')
+        {
+            name = name[1..^1].Replace("''", "'", StringComparison.Ordinal);
+        }
+
+        return string.Equals(name, sheet, StringComparison.OrdinalIgnoreCase) && TryRange(t[(bang + 1)..], out range);
+    }
+
+    private static (int, int, int, int)? DefinedRange(SanitizeSession z, string sheet, string name)
+    {
+        if (z.MainPartName is null || z.Markup(z.MainPartName) is not { } workbook)
+        {
+            return null;
+        }
+
+        foreach (MarkupNode e in InspectionXml.Find(workbook.DocumentNode, default, "definedName"u8))
+        {
+            if (string.Equals(InspectionXml.Attr(e, "name"u8), name, StringComparison.OrdinalIgnoreCase) && TryReference(e.InnerText, sheet, out (int, int, int, int) range))
+            {
+                return range;
+            }
+        }
+
+        return null;
     }
 
     private static bool TryRange(string text, out (int C1, int R1, int C2, int R2) range)
@@ -1083,7 +1461,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         foreach (IPackagePart p in s.Package.Parts)
         {
             bool sheet = p.ContentType.Contains("worksheet+xml", StringComparison.OrdinalIgnoreCase);
-            bool chart = p.ContentType.Contains("drawingml.chart+xml", StringComparison.OrdinalIgnoreCase);
+            bool chart = IsChart(p.ContentType);
             if (!sheet && !chart)
             {
                 continue;
@@ -1203,7 +1581,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             }
 
             bool sheet = p.ContentType.Contains("sheet+xml", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("macrosheet", StringComparison.OrdinalIgnoreCase);
-            bool chart = p.ContentType.Contains("drawingml.chart", StringComparison.OrdinalIgnoreCase);
+            bool chart = p.ContentType.Contains("drawingml.chart", StringComparison.OrdinalIgnoreCase) || IsChart(p.ContentType);
             bool workbook = string.Equals(p.Name, s.MainPartName, StringComparison.OrdinalIgnoreCase);
             bool pivot = p.ContentType.Contains("pivotCacheDefinition", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("slicerCache", StringComparison.OrdinalIgnoreCase)
                 || p.ContentType.Contains("table+xml", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("connections", StringComparison.OrdinalIgnoreCase)
@@ -1230,7 +1608,8 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
 
                 foreach (MarkupAttributeRef a in e.Attributes)
                 {
-                    if (!a.IsNamespaceDeclaration && (a.LocalName.SequenceEqual("location"u8) || a.LocalName.SequenceEqual("sheet"u8) || a.LocalName.SequenceEqual("sourceFile"u8) || a.LocalName.SequenceEqual("command"u8)))
+                    if (!a.IsNamespaceDeclaration && (a.LocalName.SequenceEqual("location"u8) || a.LocalName.SequenceEqual("sheet"u8) || a.LocalName.SequenceEqual("sourceFile"u8) || a.LocalName.SequenceEqual("command"u8)
+                        || (a.LocalName.SequenceEqual("name"u8) && n.SequenceEqual("worksheetSource"u8))))
                     {
                         texts.Add(a.Value);
                     }

@@ -396,11 +396,18 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
 
                 if (!boxed || !outside)
                 {
+                    OffSlideInGroup(s, z, item, surface, w, h);
                     continue;
                 }
 
                 bool keepBox = !isSlide && shapes.Any(e => PlaceholderOf(e) is not null);
                 List<MarkupNode> words = keepBox ? TextRuns(item) : [];
+                // A picture in such a placeholder is what layouts and slides inherit; it is named and left.
+                if (keepBox && InspectionXml.Find(item, "drawingml"u8, "blip"u8).Count > 0)
+                {
+                    Stays(s, z, surface + "!" + NameOf(item), "picture of a placeholder outside the slide", "A placeholder's picture is inherited by slides and is not removed. Remove it in PowerPoint, then sanitise again.");
+                }
+
                 if (keepBox && words.Count == 0)
                 {
                     continue;
@@ -446,6 +453,87 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
                 z.Removed(InspectionCategory.OffSlideContent, where, "shape outside the slide");
             }
         }
+    }
+
+    private static void Stays(InspectionSession s, SanitizeSession? z, string where, string description, string reason)
+    {
+        s.Add(InspectionCategory.OffSlideContent, where, description);
+        if (Doing(z, InspectionCategory.OffSlideContent))
+        {
+            z!.NotRemoved(InspectionCategory.OffSlideContent, "sanitize.unsupported-construct", where, reason);
+        }
+    }
+
+    private static string NameOf(MarkupNode shape) =>
+        InspectionXml.Descendants(shape).Where(c => c.LocalName.SequenceEqual("cNvPr"u8)).Select(c => InspectionXml.Attr(c, "name"u8)).FirstOrDefault() ?? "shape";
+
+    // A group that reaches onto the slide can still hold shapes that lie wholly off it (ECMA-376 Part 1 §20.1.7.5 xfrm of a group: its
+    // children are placed in the box chOff, chExt, which is mapped onto off, ext). Those with something to read are named; taking one out
+    // of its group is not done. Rotated groups are judged by their own box.
+    private static void OffSlideInGroup(InspectionSession s, SanitizeSession? z, MarkupNode item, string surface, long width, long height)
+    {
+        var groups = new Stack<(MarkupNode Group, double ScaleX, double ScaleY, double X, double Y)>();
+        if (item.LocalName.SequenceEqual("grpSp"u8))
+        {
+            groups.Push((item, 1, 1, 0, 0));
+        }
+
+        while (groups.Count > 0)
+        {
+            (MarkupNode group, double sx, double sy, double dx, double dy) = groups.Pop();
+            if (!TryBox(group, out Box box) || box.Rotation != 0
+                || InspectionXml.Children(group).Where(c => c.LocalName.SequenceEqual("grpSpPr"u8)).SelectMany(InspectionXml.Children).FirstOrDefault(c => c.LocalName.SequenceEqual("xfrm"u8)) is not { IsNull: false } xfrm
+                || !TryPair(xfrm, "chOff"u8, "x"u8, "y"u8, out long cx, out long cy) || !TryPair(xfrm, "chExt"u8, "cx"u8, "cy"u8, out long cw, out long ch))
+            {
+                continue;
+            }
+
+            double innerX = cw == 0 ? 1 : (double)box.Width / cw;
+            double innerY = ch == 0 ? 1 : (double)box.Height / ch;
+            double offsetX = dx + (sx * (box.X - (cx * innerX)));
+            double offsetY = dy + (sy * (box.Y - (cy * innerY)));
+            double scaleX = sx * innerX;
+            double scaleY = sy * innerY;
+            foreach (MarkupNode child in InspectionXml.Children(group).Where(IsShape))
+            {
+                if (TryBox(child, out Box inner))
+                {
+                    var placed = new Box((long)(offsetX + (scaleX * inner.X)), (long)(offsetY + (scaleY * inner.Y)), (long)(scaleX * inner.Width), (long)(scaleY * inner.Height), inner.Rotation);
+                    if (placed.Outside(width, height))
+                    {
+                        if (TextRuns(child).Count > 0 || InspectionXml.Find(child, "drawingml"u8, "blip"u8).Count > 0
+                            || InspectionXml.Descendants(child).Any(c => c.LocalName.SequenceEqual("cNvPr"u8) && InspectionXml.Attr(c, "descr"u8) is { Length: > 0 }))
+                        {
+                            Stays(s, z, surface + "!" + NameOf(child), "shape outside the slide, in a group", "It is part of a group that reaches onto the slide. Ungroup it or remove it in PowerPoint, then sanitise again.");
+                        }
+
+                        continue;
+                    }
+                }
+
+                if (child.LocalName.SequenceEqual("grpSp"u8))
+                {
+                    groups.Push((child, scaleX, scaleY, offsetX, offsetY));
+                }
+            }
+        }
+    }
+
+    private static bool TryPair(MarkupNode xfrm, ReadOnlySpan<byte> element, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second, out long a, out long b)
+    {
+        foreach (MarkupNode c in InspectionXml.Children(xfrm))
+        {
+            if (c.LocalName.SequenceEqual(element))
+            {
+                b = 0;
+                return long.TryParse(InspectionXml.Attr(c, first), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out a)
+                    && long.TryParse(InspectionXml.Attr(c, second), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out b);
+            }
+        }
+
+        a = 0;
+        b = 0;
+        return false;
     }
 
     private static MarkupNode ShapeTree(MarkupDocument doc)

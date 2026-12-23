@@ -30,6 +30,7 @@ internal static class PackageInspection
         ExternalLinksAndTemplates(s, z);
         WebExtensions(s, z);
         Ink(s, z);
+        LegacyInk(s, z);
         Thumbnails(s, z);
         HiddenDrawingObjects(s, z);
         Macros(s, z);
@@ -169,6 +170,27 @@ internal static class PackageInspection
             }
         }
 
+        // ECMA-376 Part 1 §18.10.1.67 pivotCacheDefinition: refreshedBy is an optional user name.
+        foreach (IPackagePart p in s.PartsWhere(ct => ct.Contains("pivotCacheDefinition", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (s.Markup(p) is { } cache && InspectionXml.Attr(cache.Root, "refreshedBy"u8) is { Length: > 0 } user)
+            {
+                s.Add(InspectionCategory.PersonalInformation, p.Name, "name of the user who last refreshed a PivotTable", 1, InspectionXml.Brief(user));
+                if (doing)
+                {
+                    z!.Edit(p);
+                    cache.Root.RemoveAttribute("refreshedBy");
+                    z.Removed(InspectionCategory.PersonalInformation, p.Name, "name of the user who last refreshed a PivotTable");
+                }
+            }
+        }
+
+        foreach (IPackagePart p in s.PartsWhere(ct => ct.Contains("digital-signature-", StringComparison.OrdinalIgnoreCase) && !ct.EndsWith("-origin", StringComparison.OrdinalIgnoreCase)))
+        {
+            Stays(s, z, InspectionCategory.PersonalInformation, p.Name, "digital signature (the signer's certificate and comments)",
+                "Signatures are not removed. Remove the signature in Office, then sanitise again.");
+        }
+
         // ECMA-376 Part 1 §17.15.1.69 (rsids): editing-session ids stored in the settings and as attributes of the content identify
         // sessions, not people, but they link text to the sessions that wrote it; the Document Inspector class removes them.
         if (s.Kind == OfficeKind.Document)
@@ -184,7 +206,9 @@ internal static class PackageInspection
                 int n = 0;
                 foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
                 {
-                    if (InspectionXml.Is(e, "wordprocessingml"u8, "rsids"u8))
+                    // ECMA-376 Part 1 §17.7.4.14: a style names the session that last changed it in an element of its own.
+                    bool single = InspectionXml.Is(e, "wordprocessingml"u8, "rsid"u8) && !e.Parent.LocalName.SequenceEqual("rsids"u8);
+                    if (single || InspectionXml.Is(e, "wordprocessingml"u8, "rsids"u8))
                     {
                         n++;
                         if (doing)
@@ -231,7 +255,7 @@ internal static class PackageInspection
         bool doing = Doing(z, InspectionCategory.CustomXml);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var owners = new List<string?> { null };
-        owners.AddRange(s.Package.Parts.Where(p => p.ContentType.Contains("+xml", StringComparison.OrdinalIgnoreCase)).Select(p => (string?)p.Name));
+        owners.AddRange(s.Package.Parts.Select(p => (string?)p.Name));
         foreach (string? owner in owners)
         {
             var ids = new List<string>();
@@ -270,12 +294,41 @@ internal static class PackageInspection
             }
         }
 
+        CustomData(s, z, owners);
         if (doing)
         {
             foreach (string name in seen)
             {
                 z!.Removed(InspectionCategory.CustomXml, name, "custom XML data part");
             }
+        }
+    }
+
+    // XML maps and the custom properties of sheets hold data of the same sort, which is not removed here.
+    private static void CustomData(InspectionSession s, SanitizeSession? z, List<string?> owners)
+    {
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string? owner in owners)
+        {
+            foreach (Relationship r in s.Package.GetRelationships(owner))
+            {
+                bool map = r.Type.EndsWith("/xmlMaps", StringComparison.OrdinalIgnoreCase);
+                if ((map || r.Type.EndsWith("/customProperty", StringComparison.OrdinalIgnoreCase)) && s.Target(owner, r) is { } data && listed.Add(data.Name))
+                {
+                    Stays(s, z, InspectionCategory.CustomXml, data.Name, map ? "XML map (schema and data binding)" : "custom data stored with a sheet",
+                        "It is not removed. Delete it with the application or add-in that wrote it, then sanitise again.");
+                }
+            }
+        }
+    }
+
+    // Something found that stays in the file: reported, and recorded as kept when its category was asked for.
+    internal static void Stays(InspectionSession s, SanitizeSession? z, InspectionCategory category, string location, string description, string reason, string? detail = null)
+    {
+        s.Add(category, location, description, 1, detail);
+        if (Doing(z, category))
+        {
+            z!.NotRemoved(category, "sanitize.unsupported-construct", location, reason);
         }
     }
 
@@ -307,12 +360,22 @@ internal static class PackageInspection
             }
         }
 
-        // ECMA-376 Part 1 §17.17.2 altChunk: another document (HTML, RTF, Word) stored as a part and merged into the text on open.
-        if (s.MainPartName is not null)
+        // An embedded object or package is one by its relationship too, wherever its part is kept and whatever it is labelled.
+        var embedded = new HashSet<string>(s.Findings.Where(f => f.Category == InspectionCategory.EmbeddedObjects).Select(f => f.Location), StringComparer.OrdinalIgnoreCase);
+        foreach (string owner in s.Package.Parts.Select(p => p.Name).ToList())
         {
-            foreach (Relationship r in s.RelationshipsOf(s.MainPartName, "/aFChunk"))
+            foreach (Relationship r in s.Package.GetRelationships(owner))
             {
-                s.Add(InspectionCategory.EmbeddedObjects, s.MainPartName + "!" + r.Id, "imported document part (altChunk)", 1, InspectionXml.Brief(r.Target, 120));
+                // ECMA-376 Part 1 §17.17.2 altChunk: another document (HTML, RTF, Word) stored as a part and merged into the text on open.
+                if (r.Type.EndsWith("/aFChunk", StringComparison.OrdinalIgnoreCase))
+                {
+                    s.Add(InspectionCategory.EmbeddedObjects, owner + "!" + r.Id, "imported document part (altChunk)", 1, InspectionXml.Brief(r.Target, 120));
+                }
+                else if ((r.Type.EndsWith("/package", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/oleObject", StringComparison.OrdinalIgnoreCase))
+                    && s.Target(owner, r) is { } target && embedded.Add(target.Name))
+                {
+                    s.Add(InspectionCategory.EmbeddedObjects, target.Name, "embedded object or document");
+                }
             }
         }
 
@@ -345,18 +408,15 @@ internal static class PackageInspection
                     continue;
                 }
 
-                if (r.Type.EndsWith("/externalLinkPath", StringComparison.OrdinalIgnoreCase))
+                // The addresses of a workbook link part are reported with that part by the workbook provider.
+                if (owner is not null && s.Package.FindPart(owner) is { } link && link.ContentType.Contains("externalLink", StringComparison.OrdinalIgnoreCase))
                 {
-                    continue; // reported with its link part by the workbook provider
+                    continue;
                 }
 
-                if (r.Type.EndsWith("/image", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/oleObject", StringComparison.OrdinalIgnoreCase)
-                    || r.Type.EndsWith("/frame", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/subDocument", StringComparison.OrdinalIgnoreCase)
-                    || r.Type.EndsWith("/mailMergeSource", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/video", StringComparison.OrdinalIgnoreCase)
-                    || r.Type.EndsWith("/audio", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/media", StringComparison.OrdinalIgnoreCase)
-                    || !RelationshipTypes.IsKnown(r.Type))
                 {
                     string kind = r.Type[(r.Type.LastIndexOf('/') + 1)..];
+                    kind = kind == "externalLinkPath" ? "workbook" : kind;
                     s.Add(InspectionCategory.ExternalLinks, where, "linked " + kind, 1, InspectionXml.Brief(r.Target, 120));
                     // An address that nothing in its part names by id goes with the other unused relationships.
                     if (Doing(z, InspectionCategory.ExternalLinks) && owner is not null && s.Package.FindPart(owner) is { } holder
@@ -409,11 +469,45 @@ internal static class PackageInspection
             return;
         }
 
+        AddInFrames(z!);
         List<string> names = [.. s.PartsWhere(ct => ct.StartsWith("application/vnd.ms-office.webextension", StringComparison.OrdinalIgnoreCase)).Select(p => p.Name)];
         foreach (string name in names)
         {
             z!.RemoveEverywhere(name);
             z.Removed(InspectionCategory.WebExtensions, name, "web extension part");
+        }
+    }
+
+    // [MS-OWEXML]: an add-in placed in the content is a frame that names its part, usually with a picture of what it showed as the
+    // markup-compatibility fallback. The frame goes whole, so the picture does not outlive the add-in.
+    private static void AddInFrames(SanitizeSession z)
+    {
+        foreach (IPackagePart p in z.PartsWhere(ct => Inspector.IsMarkup(ct) && !ct.StartsWith("application/vnd.ms-office.webextension", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (z.Markup(p) is not { } doc)
+            {
+                continue;
+            }
+
+            foreach (MarkupNode reference in InspectionXml.Find(doc.DocumentNode, "webextension"u8, "webextensionref"u8))
+            {
+                MarkupNode frame = InspectionXml.Ancestor(reference, "AlternateContent"u8);
+                frame = frame.IsNull ? InspectionXml.Ancestor(reference, "graphicFrame"u8) : frame;
+                frame = frame.IsNull ? InspectionXml.Ancestor(reference, "drawing"u8) : frame;
+                if (frame.IsNull || !InspectionXml.IsAttached(frame))
+                {
+                    continue;
+                }
+
+                if (frame.Parent.LocalName.EndsWith("Anchor"u8))
+                {
+                    frame = frame.Parent;
+                }
+
+                z.Edit(p);
+                z.RemoveSubtree(p.Name, frame);
+                z.Removed(InspectionCategory.WebExtensions, p.Name, "add-in frame and the picture it showed");
+            }
         }
     }
 
@@ -428,6 +522,18 @@ internal static class PackageInspection
             {
                 z!.RemoveEverywhere(name);
                 z.Removed(InspectionCategory.Ink, name, "ink annotation");
+            }
+        }
+    }
+
+    // Ink can also be written into a legacy shape, as an o:ink element.
+    private static void LegacyInk(InspectionSession s, SanitizeSession? z)
+    {
+        foreach (IPackagePart p in s.PartsWhere(ct => ct.Contains("vml", StringComparison.OrdinalIgnoreCase) || InspectionXml.IsWordMarkupType(ct)))
+        {
+            if (s.Markup(p) is { } doc && InspectionXml.Find(doc.DocumentNode, "office:office"u8, "ink"u8).Count > 0)
+            {
+                Stays(s, z, InspectionCategory.Ink, p.Name, "ink kept inside a legacy shape", "It is not removed. Delete the ink in Office, then sanitise again.");
             }
         }
     }
@@ -459,8 +565,11 @@ internal static class PackageInspection
                 || ct.EndsWith("presentationml.notesSlide+xml", StringComparison.OrdinalIgnoreCase) || ct.EndsWith("presentationml.notesMaster+xml", StringComparison.OrdinalIgnoreCase)
                 || ct.EndsWith("presentationml.handoutMaster+xml", StringComparison.OrdinalIgnoreCase);
             bool excelDrawing = s.Kind == OfficeKind.Workbook && ct.EndsWith("officedocument.drawing+xml", StringComparison.OrdinalIgnoreCase);
+            bool excelVml = s.Kind == OfficeKind.Workbook && ct.EndsWith("vmlDrawing", StringComparison.OrdinalIgnoreCase);
+            bool chartShapes = ct.EndsWith("drawingml.chartshapes+xml", StringComparison.OrdinalIgnoreCase);
+            bool diagram = ct.EndsWith("drawingml.diagramDrawing+xml", StringComparison.OrdinalIgnoreCase);
             bool word = s.Kind == OfficeKind.Document && InspectionXml.IsWordMarkupType(ct);
-            if (!slide && !excelDrawing && !word)
+            if (!slide && !excelDrawing && !excelVml && !chartShapes && !diagram && !word)
             {
                 continue;
             }
@@ -471,29 +580,40 @@ internal static class PackageInspection
                 continue;
             }
 
-            int removed = 0;
+            HashSet<string>? twins = excelDrawing ? ControlShapes(s, p.Name) : null;
             foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
             {
-                bool nvPr = (e.LocalName.SequenceEqual("cNvPr"u8) || e.LocalName.SequenceEqual("docPr"u8)) && InspectionXml.AttrTrue(e, "hidden"u8);
-                bool vml = word && e.LocalName.SequenceEqual("shape"u8) && e.NamespaceUriBytes.IndexOf("vml"u8) >= 0
-                    && InspectionXml.Attr(e, "style"u8) is { } style && IsHiddenStyle(style);
-                if ((!nvPr && !vml) || !InspectionXml.IsAttached(e))
+                if (twins is not null && IsTwinOfControl(e, twins))
                 {
                     continue;
                 }
 
-                MarkupNode target = ShapeOf(e, vml);
-                if (target.IsNull)
+                bool nvPr = (e.LocalName.SequenceEqual("cNvPr"u8) || e.LocalName.SequenceEqual("docPr"u8)) && InspectionXml.AttrTrue(e, "hidden"u8);
+                bool vml = (word || excelVml) && IsVmlShape(e) && InspectionXml.Attr(e, "style"u8) is { } style && IsHiddenStyle(style) && !IsNote(e);
+                if ((!nvPr && !vml) || !InspectionXml.IsAttached(e))
                 {
                     continue;
                 }
 
                 string name = InspectionXml.Attr(e, "name"u8) ?? InspectionXml.Attr(e, "id"u8) ?? "shape";
                 string where = p.Name + "!" + name;
-                string shown = TextOf(target);
+                MarkupNode target = ShapeOf(e, vml);
+                string shown = TextOf(target.IsNull ? e : target);
+                if (diagram && shown.Length == 0)
+                {
+                    continue;
+                }
+
                 s.Add(InspectionCategory.InvisibleContent, where, "hidden " + (slide ? "slide shape" : "drawing object"), 1, shown.Length == 0 ? null : InspectionXml.Brief(shown));
                 if (!doing)
                 {
+                    continue;
+                }
+
+                // A legacy shape is taken out only when its picture holds nothing else; visible shapes beside it would go with it.
+                if (target.IsNull || diagram || excelVml || (vml && !IsAlone(e)))
+                {
+                    z!.NotRemoved(InspectionCategory.InvisibleContent, "sanitize.unsupported-construct", where, "The hidden object cannot be taken out without what is around it. Delete it in Office, then sanitise again.");
                     continue;
                 }
 
@@ -514,12 +634,64 @@ internal static class PackageInspection
 
                 z!.RemoveSubtree(p.Name, target);
                 z.Removed(InspectionCategory.InvisibleContent, where, "hidden shape");
-                removed++;
             }
-
-            _ = removed;
         }
     }
+
+    // [MS-ODRAWXML] compatExt: Excel stores each form control as a legacy shape and a drawing shape that names it, and writes hidden="1" on
+    // the drawing shape whether or not the control shows. The legacy shape says that, and is what is named when it is hidden.
+    private static HashSet<string> ControlShapes(InspectionSession s, string drawing)
+    {
+        var shapes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (IPackagePart sheet in s.Package.Parts)
+        {
+            if (!s.Package.GetRelationships(sheet.Name).Any(r => s.Target(sheet.Name, r) is { } t && string.Equals(t.Name, drawing, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            foreach (IPackagePart vml in s.TargetsOf(sheet.Name, "/vmlDrawing"))
+            {
+                if (s.Markup(vml) is not { } doc)
+                {
+                    continue;
+                }
+
+                foreach (MarkupNode shape in InspectionXml.Descendants(doc.DocumentNode).Where(e => IsVmlShape(e) && !IsNote(e) && InspectionXml.Children(e).Any(c => c.LocalName.SequenceEqual("ClientData"u8))))
+                {
+                    foreach (MarkupAttributeRef a in shape.Attributes)
+                    {
+                        if (!a.IsNamespaceDeclaration && (a.LocalName.SequenceEqual("id"u8) || a.LocalName.SequenceEqual("spid"u8)))
+                        {
+                            shapes.Add(a.Value);
+                        }
+                    }
+                }
+            }
+        }
+
+        return shapes;
+    }
+
+    private static bool IsTwinOfControl(MarkupNode e, HashSet<string> controls) =>
+        e.LocalName.SequenceEqual("cNvPr"u8)
+        && InspectionXml.Find(e, default, "compatExt"u8).Any(c => InspectionXml.Attr(c, "spid"u8) is { } id && controls.Contains(id));
+
+    private static bool IsVmlShape(MarkupNode e)
+    {
+        ReadOnlySpan<byte> n = e.LocalName;
+        return e.NamespaceUriBytes.IndexOf("vml"u8) >= 0
+            && (n.SequenceEqual("shape"u8) || n.SequenceEqual("rect"u8) || n.SequenceEqual("roundrect"u8) || n.SequenceEqual("oval"u8) || n.SequenceEqual("line"u8)
+                || n.SequenceEqual("polyline"u8) || n.SequenceEqual("arc"u8) || n.SequenceEqual("curve"u8) || n.SequenceEqual("group"u8) || n.SequenceEqual("image"u8));
+    }
+
+    // Every cell note is a hidden shape; notes are the comments category's.
+    private static bool IsNote(MarkupNode shape) =>
+        InspectionXml.Children(shape).Any(c => c.LocalName.SequenceEqual("ClientData"u8) && InspectionXml.Attr(c, "ObjectType"u8) == "Note");
+
+    private static bool IsAlone(MarkupNode shape) =>
+        shape.Parent.LocalName.SequenceEqual("pict"u8)
+        && InspectionXml.Children(shape.Parent).All(c => c == shape || c.LocalName.SequenceEqual("shapetype"u8));
 
     // The text a shape shows: its a:t / w:t runs.
     private static string TextOf(MarkupNode shape)
@@ -641,6 +813,8 @@ internal static class PackageInspection
         catch (OfficeException ex)
         {
             s.Note("The VBA project could not be read: " + ex.Defect.Code);
+            string container = s.PartsWhere(ct => ct.Equals("application/vnd.ms-office.vbaProject", StringComparison.OrdinalIgnoreCase)).FirstOrDefault()?.Name ?? s.MainPartName ?? "/";
+            Stays(s, z, InspectionCategory.Macros, container, "VBA project that cannot be read", "The project cannot be read, so it was not removed.");
             return;
         }
 

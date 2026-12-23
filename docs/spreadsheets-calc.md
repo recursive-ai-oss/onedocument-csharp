@@ -77,7 +77,7 @@ If a call is cancelled, some cells hold new values and some old ones; call again
 
 ## Not here yet
 
-Pivot refresh, `NOW`/`TODAY` clocks, and the function families beyond the evaluator's seed set (a formula calling a missing function evaluates to `#NAME?`).
+Recalculation does not refresh PivotTables; `Workbook.RefreshPivots()` does (`spreadsheets-pivots.md`). `NOW` and `TODAY` read the system clock: `RecalcOptions` has no way to supply another. A formula calling a function that is not registered evaluates to `#NAME?`; `calc-functions.md` lists the families.
 
 ## Deviations
 
