@@ -45,7 +45,7 @@ internal static class MarkdownWorkbook
                 sb.Append('\n');
             }
 
-            sb.Append("## ").Append(MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(sheet.Name, inTable: false, lineStart: false).Replace('\n', ' '))).Append("\n\n");
+            sb.Append("## ").Append(MarkdownWriting.GuardAutolinks(MarkdownWriting.GuardMath(MarkdownWriting.EscapeText(sheet.Name, inTable: false, lineStart: false).Replace('\n', ' ')))).Append("\n\n");
             WriteSheet(sheet, sb, ref formulas, ref styled, cancellationToken);
             merged += sheet.MergedCells.Count;
         }
@@ -200,11 +200,11 @@ internal static class MarkdownWorkbook
             default:
                 {
                     NumberFormat nf = formats.Get(style) ?? NumberFormat.General;
-                    return MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(nf.Format(v.Number, formatOptions), inTable: true, lineStart: false));
+                    return MarkdownWriting.GuardAutolinks(MarkdownWriting.GuardMath(MarkdownWriting.EscapeText(nf.Format(v.Number, formatOptions), inTable: true, lineStart: false)));
                 }
         }
 
         string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-        return string.Join("<br>", lines.Select(static l => MarkdownWriting.GuardAutolinks(MarkdownWriting.EscapeText(l, inTable: true, lineStart: false))));
+        return MarkdownWriting.GuardAutolinks(MarkdownWriting.GuardMath(string.Join("<br>", lines.Select(static l => MarkdownWriting.EscapeText(l, inTable: true, lineStart: false)))));
     }
 }

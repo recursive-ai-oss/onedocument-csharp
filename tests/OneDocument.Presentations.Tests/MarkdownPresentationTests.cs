@@ -30,4 +30,18 @@ public class MarkdownPresentationTests
         deck.SaveAs(ms, OfficeFormat.Markdown);
         Assert.Contains("## Slide 1: Only", Encoding.UTF8.GetString(ms.ToArray()), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SlideTextDoesNotBecomeAFormula()
+    {
+        using Presentation deck = Presentation.Create();
+        Decks.AddNotesMaster(deck);
+        Slide slide = deck.AddSlide(Decks.Layout(deck, "Title and Content"));
+        slide.Shapes[0].TextBody!.SetText("$x$");
+        slide.Shapes[1].TextBody!.SetText("pay $5 or $10");
+        slide.Shapes[1].TextBody!.AddParagraph("[x]");
+        slide.SetNotesText("[y]");
+        string md = deck.ToMarkdown();
+        Assert.StartsWith("## Slide 1: \\$x\\$\n\n- pay \\$5 or \\$10\n- &#91;x\\]\n\n### Notes\n\n&#91;y\\]", md, StringComparison.Ordinal);
+    }
 }

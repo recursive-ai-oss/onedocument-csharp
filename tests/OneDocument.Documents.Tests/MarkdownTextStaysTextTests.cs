@@ -66,10 +66,10 @@ public class MarkdownTextStaysTextTests
     private const string Markup = "<img src=x onerror=alert(1)>";
 
     [Theory]
-    [InlineData("$$", @"\$$", "$$")]
-    [InlineData("$$ x", @"\$$ x", "a $$")]
-    [InlineData("$$$", @"\$$$", "$$ (1)")]
-    [InlineData("$$ x $$ y", @"\$$ x $$ y", "$$")]
+    [InlineData("$$", @"\$\$", "$$")]
+    [InlineData("$$ x", @"\$\$ x", "a $$")]
+    [InlineData("$$$", @"\$\$\$", "$$ (1)")]
+    [InlineData("$$ x $$ y", @"\$\$ x \$\$ y", "$$")]
     public void Two_dollars_that_start_a_line_do_not_take_a_later_fence_into_a_formula(string text, string written, string codeLine)
     {
         string block = "```\n" + codeLine + "\n" + Markup + "\n```";
@@ -79,15 +79,62 @@ public class MarkdownTextStaysTextTests
     }
 
     [Theory]
-    [InlineData("$$ E = mc^2 $$", "$$")]
-    [InlineData("$$", "echo $$PATH")]
-    [InlineData("costs $5 and $10", "$$")]
-    public void Dollars_that_can_take_nothing_apart_are_written_as_they_are(string text, string codeLine)
+    [InlineData("$x^2$ here", @"\$x^2\$ here")]
+    [InlineData("$$a+b$$", @"\$\$a+b\$\$")]
+    [InlineData("pay $5 or $10", @"pay \$5 or \$10")]
+    [InlineData("$`x`$ here", @"\$\`x\`\$ here")]
+    [InlineData(@"\$x$ here", @"\\\$x\$ here")]
+    [InlineData(@"\(x^2\) here", @"\\(x^2\\) here")]
+    [InlineData(@"\[x^2\]", @"\\\[x^2\\\]")]
+    [InlineData("see [x^2] here", @"see \[x^2\] here")]
+    [InlineData("[x^2]", @"&#91;x^2\]")]
+    [InlineData("[1] and [2]", @"&#91;1\] and \[2\]")]
+    [InlineData("[1] Smith", @"&#91;1\] Smith")]
+    [InlineData("see [1]", @"see \[1\]")]
+    [InlineData("[draft", @"\[draft")]
+    [InlineData("only $5", "only $5")]
+    public void Text_does_not_become_a_formula(string text, string written)
     {
-        Assert.Equal(text + "\n\n```\n" + codeLine + "\n```", Markdown(P(Run(text)) + Block(codeLine)));
-        Assert.Equal("```\n$$\n```\n\n$$", Markdown(Block("$$") + P(Run("$$"))));
-        Assert.Equal("costs $5 and $10 [a](https://a.example/)", Markdown(P(Run("costs $5 and $10 "), Link("a")), "https://a.example/"));
-        Assert.Equal("![a $5](media/image1.png)", Markdown(P(Picture("a $5")), picture: true));
+        Assert.Equal(written, Markdown(P(Run(text))));
+        using Document back = Document.ParseMarkdown(written);
+        Assert.Equal(text, back.ExtractText().TrimEnd());
+    }
+
+    [Fact]
+    public void A_bracket_that_starts_a_block_is_not_closed_by_a_later_one()
+    {
+        Assert.Equal("&#91;a\n\nb\\]", Markdown(P(Run("[a")) + P(Run("b]"))));
+        Assert.Equal("&#91;a\n\n```\n\\]\n```", Markdown(P(Run("[a")) + Block(@"\]")));
+        Assert.Equal("```\n\\[x\\]\n```", Markdown(Block(@"\[x\]")));
+    }
+
+    [Fact]
+    public void Dollars_in_a_cell_or_a_footnote_do_not_become_a_formula()
+    {
+        Assert.EndsWith(@"| \$x\$ |", Markdown(Cell(P(Run("$x$")))), StringComparison.Ordinal);
+        Assert.Equal("[^1]\n\n[^1]: \\$x\\$", Markdown(P(Note), footnote: P(Run("$x$"))));
+    }
+
+    [Fact]
+    public void A_parenthesis_after_a_footnote_reference_does_not_open_a_formula() =>
+        Assert.StartsWith("[^1]&#40;see [w](", Markdown(P(Note, Run("(see "), Link("w")), "a(1)", footnote: P(Run("n."))), StringComparison.Ordinal);
+
+    [Fact]
+    public void Dollars_in_front_matter_do_not_become_a_formula()
+    {
+        var p = OpcPackage.Create(OfficeLimits.Default);
+        p.SetRelationships(null, [new Relationship("rId1", Rel + "officeDocument", "word/document.xml"),
+            new Relationship("rId2", "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties", "docProps/core.xml")]);
+        p.AddPart("/word/document.xml", Wml + "document.main+xml", Encoding.UTF8.GetBytes("<w:document xmlns:w=\"" + TestDocs.WNs + "\"><w:body/></w:document>"));
+        p.AddPart("/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml", Encoding.UTF8.GetBytes(
+            "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>a $x$</dc:title><dc:subject>\\(y\\)</dc:subject></cp:coreProperties>"));
+        using Document d = Document.FromPackage(p);
+        string markdown = d.ToMarkdown();
+        Assert.Contains(@"title: ""a \x24x\x24""", markdown, StringComparison.Ordinal);
+        Assert.Contains(@"subject: ""\\(y\\)""", markdown, StringComparison.Ordinal);
+        using Document back = Document.ParseMarkdown(markdown);
+        Assert.Equal("a $x$", back.Properties.Core.Title);
+        Assert.Equal(@"\(y\)", back.Properties.Core.Subject);
     }
 
     [Fact]

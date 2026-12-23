@@ -80,7 +80,7 @@ public sealed class MarkdownBlockTests
         Html(P(T("$"), T("$" + Tag, code: true)), out string markdown);
         Assert.Equal("\\$`$" + Tag + "`", markdown.Trim());
         Html(P(T("costs $5 and $6")), out markdown);
-        Assert.Equal("costs $5 and $6", markdown.Trim());
+        Assert.Equal("costs \\$5 and \\$6", markdown.Trim());
         Html("<w:tbl><w:tr><w:tc>" + P(T("$")) + P(T("$x", code: true)) + "</w:tc></w:tr></w:tbl>", out markdown);
         Assert.Contains("\\$<br>`$x`", markdown, StringComparison.Ordinal);
     }

@@ -87,6 +87,155 @@ internal static class MarkdownWriting
     }
 
     /// <summary>
+    /// Keeps text from reading as a formula in readers that take TeX math. Where finished inline Markdown holds two or more <c>$</c> (in text, code or an
+    /// address), every <c>$</c> outside code spans, autolinks and link destinations is written <c>\$</c>: a lone <c>$</c> has nothing to pair with and is
+    /// left as it is. A <c>\(</c> with a <c>\)</c> after it is written <c>&amp;#40;</c>. Both read the same without math. The argument is one block or
+    /// table cell, and this runs before <see cref="GuardAutolinks"/>, which has to see the backslashes.
+    /// </summary>
+    public static string GuardMath(string markdown)
+    {
+        bool dollars = markdown.AsSpan().Count('$') > 1;
+        if (!dollars && !(markdown.Contains("\\(", StringComparison.Ordinal) && markdown.Contains("\\)", StringComparison.Ordinal)))
+        {
+            return markdown;
+        }
+
+        var sb = new StringBuilder(markdown.Length + 8);
+        for (int i = 0; i < markdown.Length; i++)
+        {
+            int end = i;
+            char c = markdown[i];
+            if (c == '\\')
+            {
+                if (i + 1 < markdown.Length && markdown[i + 1] == '(' && markdown.IndexOf("\\)", i + 2, StringComparison.Ordinal) >= 0)
+                {
+                    sb.Append("&#40;");
+                    i++;
+                    continue;
+                }
+
+                end = Math.Min(i + 1, markdown.Length - 1);
+            }
+            else if (c == '`')
+            {
+                int run = 1;
+                while (i + run < markdown.Length && markdown[i + run] == '`')
+                {
+                    run++;
+                }
+
+                int close = ClosingRun(markdown, i + run, run);
+                end = (close < 0 ? i : close) + run - 1;
+            }
+            else if (c == '<' || (c == ']' && i + 1 < markdown.Length && markdown[i + 1] == '('))
+            {
+                // No escape works inside an autolink, so one that ends in a backslash still ends at its ">".
+                int from = i + 2;
+                if (c == ']' && from < markdown.Length && markdown[from] == '<')
+                {
+                    from = Unescaped(markdown, from + 1, '>') + 1;
+                }
+
+                int close = c == '<' ? markdown.IndexOf('>', i + 1) : Unescaped(markdown, from, ')');
+                end = close < 0 ? markdown.Length - 1 : close;
+            }
+            else if (c == '$' && dollars)
+            {
+                sb.Append('\\');
+            }
+
+            sb.Append(markdown, i, end - i + 1);
+            i = end;
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// A reader with TeX math takes a line that starts with <c>\[</c>, up to the next <c>\]</c> wherever it is, as a displayed formula, across
+    /// paragraphs and code blocks. An escaped bracket of the text that starts a line with a <c>\]</c> after it is written <c>&amp;#91;</c> instead. The
+    /// argument is the finished Markdown.
+    /// </summary>
+    public static string GuardDisplayMath(string markdown)
+    {
+        if (!markdown.Contains("\\[", StringComparison.Ordinal) || !markdown.Contains("\\]", StringComparison.Ordinal))
+        {
+            return markdown;
+        }
+
+        string[] lines = markdown.Split('\n');
+        int lastClosing = Array.FindLastIndex(lines, static l => l.Contains("\\]", StringComparison.Ordinal));
+
+        // The fences written here are backticks alone, indented at most; a line of text never is, because its backticks are escaped.
+        string? fence = null;
+        for (int i = 0; i <= lastClosing; i++)
+        {
+            ReadOnlySpan<char> line = lines[i].AsSpan().TrimStart(' ');
+            if (fence is not null)
+            {
+                fence = line.SequenceEqual(fence) ? null : fence;
+            }
+            else if (line.Length >= 3 && !line.ContainsAnyExcept('`'))
+            {
+                fence = line.ToString();
+            }
+            else
+            {
+                int at = ContentStart(lines[i]);
+                if (lines[i].AsSpan(at).StartsWith("\\[") && (i < lastClosing || lines[i].IndexOf("\\]", at + 2, StringComparison.Ordinal) >= 0))
+                {
+                    lines[i] = string.Concat(lines[i].AsSpan(0, at), "&#91;", lines[i].AsSpan(at + 2));
+                }
+            }
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    // Where the text of a line begins, after indentation, quote markers, list markers and a footnote label.
+    private static int ContentStart(string line)
+    {
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (char.IsWhiteSpace(line[i]) || line[i] == '>')
+            {
+                i++;
+                continue;
+            }
+
+            int end = i;
+            if (line[i] is '-' or '*' or '+')
+            {
+                end = i + 1;
+            }
+            else if (char.IsAsciiDigit(line[i]))
+            {
+                while (end < line.Length && char.IsAsciiDigit(line[end]))
+                {
+                    end++;
+                }
+
+                end = end < line.Length && line[end] is '.' or ')' ? end + 1 : i;
+            }
+            else if (line.AsSpan(i).StartsWith("[^"))
+            {
+                int close = line.IndexOf("]:", i + 2, StringComparison.Ordinal);
+                end = close < 0 ? i : close + 2;
+            }
+
+            if (end == i || end >= line.Length || line[end] is not (' ' or '\t'))
+            {
+                break;
+            }
+
+            i = end;
+        }
+
+        return i;
+    }
+
+    /// <summary>
     /// GFM turns a bare <c>http://</c>, <c>https://</c>, <c>ftp://</c> or <c>www.</c> in text into a link that runs to the next space or <c>&lt;</c>,
     /// taking with it the backslash of a following escape, the backtick that opens a code span or the bracket that opens a link, so that what they held back is read as Markdown.
     /// Where the run that follows such a start holds one of them, the start is escaped, which a reader shows unchanged but does not link. Code spans,

@@ -35,4 +35,16 @@ public class MarkdownWorkbookTests
         wb.SaveAs(ms, OfficeFormat.Markdown);
         Assert.StartsWith("## Sheet1", Encoding.UTF8.GetString(ms.ToArray()), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void CellsAndSheetNamesDoNotBecomeFormulas()
+    {
+        using Workbook wb = Workbook.Create();
+        Worksheet s = wb.Sheets[0];
+        s.Name = "$x$";
+        s["A1"].SetString("$x^2$");
+        s["B1"].SetString("only $5");
+        s["A2"].SetString("$a\nb$");
+        Assert.Equal("## \\$x\\$\n\n| \\$x^2\\$ | only $5 |\n| --- | --- |\n| \\$a<br>b\\$ |   |\n", wb.ToMarkdown());
+    }
 }

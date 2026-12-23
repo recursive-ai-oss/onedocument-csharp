@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Markdown output no longer lets the text of a document, workbook or presentation become a formula in readers with TeX math (`$...$`, `$$...$$`, ``$`...`$``, `\[...\]`), where a formula could also carry a script link. Where a paragraph, heading, cell or note holds two or more `$`, those in its text are now written `\$` (so `$5 and $10` is too); a single `$` is unchanged. An escaped `[` that starts a line with a `\]` after it, as in `[1] Smith`, is written `&#91;`. A bare web address holding two `$` is no longer linked by GitHub Flavored Markdown. Readers without math show the same text, except in the indented footnote text that readers without footnotes show as code.
 - The `onedocument` tool could replace its input with something else: `extract a.docx -o a.docx` overwrote the document with its plain text. An output that is the input file (also by another path or through a symbolic link) is now refused when it would change the format, and `template` never writes over its template or data file.
 - `render --pages` was ignored for PDF output and every page was written. It is now a usage error (exit 2, nothing written); `--pages all` is accepted.
 - Options that had no effect were accepted: an unknown `--profile`, image options with PDF output, options that do not suit the image format, a repeated option, `template --validate` with `-o` or `--strict`, a negative `--threads`. Each is now a usage error.

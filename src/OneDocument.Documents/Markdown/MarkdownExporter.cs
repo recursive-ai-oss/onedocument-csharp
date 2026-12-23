@@ -147,114 +147,7 @@ internal sealed partial class MarkdownExporter
             }
         }
 
-        return GuardBlockMath(sb.ToString());
-    }
-
-    // A reader with dollar math on takes a line that starts with "$$" and every line down to the next one that ends with "$$" (a label in
-    // parentheses may follow) as one formula. Where that line is inside a code block, the fence is swallowed and the rest of the code is read as
-    // Markdown, so such a start is escaped. Outside code blocks only the last line of a block can end that way, which leaves what follows whole.
-    private static string GuardBlockMath(string markdown)
-    {
-        if (!markdown.Contains("$$", StringComparison.Ordinal))
-        {
-            return markdown;
-        }
-
-        string[] lines = markdown.Split('\n');
-        var code = new bool[lines.Length];
-        string? fence = null;
-        int lastClosing = -1;
-        for (int i = 0; i < lines.Length; i++)
-        {
-            // The fences written here are backticks alone, indented at most; a line of text never is, because its backticks are escaped.
-            ReadOnlySpan<char> line = lines[i].AsSpan().TrimStart(' ');
-            if (fence is null)
-            {
-                if (line.Length >= 3 && !line.ContainsAnyExcept('`'))
-                {
-                    fence = line.ToString();
-                }
-            }
-            else if (line.SequenceEqual(fence))
-            {
-                fence = null;
-            }
-            else
-            {
-                code[i] = true;
-                ReadOnlySpan<char> end = line.TrimEnd();
-                if (end.EndsWith("$$") || (end.EndsWith(")") && end.Contains("$$", StringComparison.Ordinal)))
-                {
-                    lastClosing = i;
-                }
-            }
-        }
-
-        for (int i = 0; i < lastClosing; i++)
-        {
-            if (code[i])
-            {
-                continue;
-            }
-
-            int at = ContentStart(lines[i]);
-            ReadOnlySpan<char> content = lines[i].AsSpan(at).TrimEnd();
-
-            // A formula that opens and closes on its own line takes nothing else with it.
-            if (content.StartsWith("$$") && !(content.Length >= 4 && content.EndsWith("$$") && content[^3] != '\\'))
-            {
-                lines[i] = lines[i].Insert(at, "\\");
-            }
-        }
-
-        return string.Join('\n', lines);
-    }
-
-    // Where the text of a line begins, after indentation, quote markers, list and task markers and a footnote label.
-    private static int ContentStart(string line)
-    {
-        int i = 0;
-        while (i < line.Length)
-        {
-            if (line[i] is ' ' or '\t' or '>')
-            {
-                i++;
-                continue;
-            }
-
-            int end = i;
-            if (line[i] is '-' or '*' or '+')
-            {
-                end = i + 1;
-            }
-            else if (char.IsAsciiDigit(line[i]))
-            {
-                while (end < line.Length && char.IsAsciiDigit(line[end]))
-                {
-                    end++;
-                }
-
-                end = end < line.Length && line[end] is '.' or ')' ? end + 1 : i;
-            }
-            else if (line.AsSpan(i).StartsWith("[ ]") || line.AsSpan(i).StartsWith("[x]"))
-            {
-                end = i + 3;
-            }
-            else if (line.AsSpan(i).StartsWith("[^"))
-            {
-                int close = line.IndexOf("]:", i + 2, StringComparison.Ordinal);
-                end = close < 0 ? i : close + 2;
-            }
-
-            if (end == i || end >= line.Length || line[end] is not (' ' or '\t'))
-            {
-                break;
-            }
-
-            i = end;
-        }
-
-        return i;
+        return MarkdownWriting.GuardDisplayMath(sb.ToString());
     }
 
     // To a reader without footnotes "[^1]: text" defines a link when the text is a single word, with or without a title, so the first line of a
@@ -315,11 +208,13 @@ internal sealed partial class MarkdownExporter
     {
         CoreProperties core = _doc.Properties.Core;
         var lines = new List<string>();
+        // To a reader without front matter these lines are one paragraph, so two "$" anywhere among them could make a formula.
+        bool dollars = (core.Title + core.Creator + core.Subject + core.Description + core.Keywords).AsSpan().Count('$') > 1;
         void Add(string key, string? value)
         {
             if (!string.IsNullOrWhiteSpace(value))
             {
-                lines.Add(key + ": " + YamlValue(value.Trim()));
+                lines.Add(key + ": " + YamlValue(value.Trim(), dollars));
             }
         }
 
@@ -342,14 +237,15 @@ internal sealed partial class MarkdownExporter
         sb.Append("---\n\n");
     }
 
-    private static string YamlValue(string v)
+    private static string YamlValue(string v, bool dollars)
     {
         v = v.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
         bool plain = v.Length > 0 && char.IsLetterOrDigit(v[0]) && !v.Contains(": ", StringComparison.Ordinal) && !v.Contains(" #", StringComparison.Ordinal) && !v.EndsWith(':')
             && !v.StartsWith("---", StringComparison.Ordinal) && v.IndexOfAny(['"', '\'', '[', ']', '{', '}']) < 0;
         // A renderer that knows no front matter reads these lines as Markdown, so what would start a tag or a link there is written as a YAML escape.
         bool markup = v.Contains("](", StringComparison.Ordinal) || StartsTag(v);
-        if (plain && !markup)
+        bool math = (dollars && v.Contains('$', StringComparison.Ordinal)) || v.Contains("\\(", StringComparison.Ordinal);
+        if (plain && !markup && !math)
         {
             return v;
         }
@@ -358,6 +254,11 @@ internal sealed partial class MarkdownExporter
         if (markup)
         {
             v = v.Replace("<", "\\x3C", StringComparison.Ordinal).Replace("](", "]\\x28", StringComparison.Ordinal);
+        }
+
+        if (dollars)
+        {
+            v = v.Replace("$", "\\x24", StringComparison.Ordinal);
         }
 
         return "\"" + v + "\"";
@@ -630,7 +531,7 @@ internal sealed partial class MarkdownExporter
                     }
                 }
 
-                cells.Add(MarkdownWriting.GuardAutolinks(GuardDollars(string.Join("<br>", parts))));
+                cells.Add(MarkdownWriting.GuardAutolinks(MarkdownWriting.GuardMath(string.Join("<br>", parts))));
                 if (cell.GridSpan > 1)
                 {
                     Once("loss.markdown-merged-cells", "merged cells", "Merged table cells were written as one cell followed by empty cells.");

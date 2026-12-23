@@ -207,9 +207,10 @@ internal static class MarkdownText
                     continue;
                 }
 
-                if (string.CompareOrdinal(v, i + 1, "x3C", 0, 3) == 0 || string.CompareOrdinal(v, i + 1, "x28", 0, 3) == 0)
+                char written = string.CompareOrdinal(v, i + 1, "x3C", 0, 3) == 0 ? '<' : string.CompareOrdinal(v, i + 1, "x28", 0, 3) == 0 ? '(' : string.CompareOrdinal(v, i + 1, "x24", 0, 3) == 0 ? '$' : '\0';
+                if (written != '\0')
                 {
-                    sb.Append(v[i + 2] == '3' ? '<' : '(');
+                    sb.Append(written);
                     i += 3;
                     continue;
                 }
