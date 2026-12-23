@@ -106,6 +106,7 @@ public class XlsbTableReferenceTests
         using Workbook read = Workbook.Open(new MemoryStream(file));
         Assert.Equal("SUM(Stock[Qty])", read.Sheets["Summary"]["A1"].Formula);
         Assert.Equal("Stock[[#This Row],[Qty]]*2", read.Sheets["Data"]["C2"].Formula);
+        Assert.Equal("SUM(Stock[Qty])", read.Names.Single(n => n.Name == "AllQty").Formula);
     }
 
     [Fact]

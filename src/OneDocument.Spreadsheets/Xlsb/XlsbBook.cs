@@ -294,9 +294,10 @@ internal sealed class XlsbBook : IDisposable
             return null;
         }
 
+        // The names in the workbook part can refer to tables, so the lookup comes first.
+        Formulas.TableById = TableById;
         byte[] xml = XlsbWorkbookPart.ToXml(main.GetBytes(), _context, main.Name, Formulas, ExternalNames, out List<XlsbSheetEntry> sheets);
         _sheets = sheets;
-        Formulas.TableById = TableById;
         return xml;
     }
 
@@ -322,9 +323,9 @@ internal sealed class XlsbBook : IDisposable
         return _tablesById.GetValueOrDefault(id);
     }
 
-    /// <summary>The table identifiers by name, from the SpreadsheetML tables of the hub (formulas that are written use them).</summary>
     internal const string PythonPartName = "/xl/python.xml";
 
+    /// <summary>The table identifiers by name, from the SpreadsheetML tables of the hub (formulas that are written use them).</summary>
     internal static void TablesFromHub(IOpcPackage package, string workbookName, IReadOnlyList<XlsbSheetEntry> sheets, OpenContext context, XlsbFormulaContext cx)
     {
         // The sheet of each table part, by the sheet's place in the workbook.
