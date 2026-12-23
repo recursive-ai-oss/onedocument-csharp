@@ -128,6 +128,35 @@ public sealed class OutputSafetyTests : IDisposable
         Refused(data, "template", template, data, "-o", At("d.docx"));
     }
 
+    [Theory]
+    [InlineData("w.xlsx")]
+    [InlineData("w.xlsm")]
+    [InlineData("w.xlsb")]
+    [InlineData("w.xls")]
+    [InlineData("w.csv")]
+    public void Recalc_writes_a_workbook_back_to_its_own_file(string name)
+    {
+        string book = Book(name);
+        if (name == "w.csv")
+        {
+            // Delimited text is recognised from its content, which a single value does not show.
+            File.WriteAllText(book, "7,2\n3,4\n");
+        }
+
+        (int code, string error) = Run("recalc", book, "-o", book);
+        Assert.True(code == 0, error);
+
+        // Without an output only the OOXML and binary workbooks have a file to save to.
+        if (name is not ("w.xls" or "w.csv"))
+        {
+            (code, error) = Run("recalc", book);
+            Assert.True(code == 0, error);
+        }
+
+        using Workbook saved = Workbook.Open(book);
+        Assert.Equal(7, saved.Sheets[0]["A1"].Number);
+    }
+
     [Fact]
     public void A_pdf_is_not_written_when_only_some_pages_are_asked_for()
     {

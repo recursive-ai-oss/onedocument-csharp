@@ -245,15 +245,22 @@ internal static class Program
     private static int Recalc(Options o, DefectCollection defects)
     {
         var context = new OpenContext(defects: defects);
-        using Workbook wb = Workbook.Open(o.File, context);
+        // Windows cannot rename over a file that is open, and a workbook keeps its file open while it is used. One that is written
+        // back to its own file is read into memory first; Save() releases the file by itself, except for a binary workbook.
+        bool ownFile = o.Output is null ? Office.Detect(o.File) == OfficeFormat.Xlsb : OutputFile.IsSameFile(o.Output, o.File);
+        using Workbook wb = ownFile ? Workbook.Open(new MemoryStream(File.ReadAllBytes(o.File)), context) : Workbook.Open(o.File, context);
         RecalcResult r = wb.Recalculate(new RecalcOptions { Full = o.Full, MaxDegreeOfParallelism = o.Threads });
-        if (o.Output is null)
+        if (o.Output is not null)
         {
-            wb.Save();
+            wb.SaveAs(o.Output);
+        }
+        else if (ownFile)
+        {
+            wb.SaveAs(o.File, wb.Format);
         }
         else
         {
-            wb.SaveAs(o.Output);
+            wb.Save();
         }
 
         if (o.Json)

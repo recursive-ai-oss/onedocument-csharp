@@ -119,6 +119,7 @@ public abstract class OfficeFile : IDisposable
     /// The output is never encrypted. When the source needed a password to open, the output opens without one, and the file's
     /// <c>ExportLoss</c> (on <c>Document</c>, <c>Workbook</c> and <c>Presentation</c>) says so with <c>loss.password-protection</c>.
     /// See <c>docs/encryption.md</c>.
+    /// On Windows this cannot replace the file that is open: use <see cref="Save"/> for its own path (for an <c>.xlsb</c> workbook, open it from a stream).
     /// </remarks>
     public void SaveAs(string path, CancellationToken cancellationToken = default)
     {
