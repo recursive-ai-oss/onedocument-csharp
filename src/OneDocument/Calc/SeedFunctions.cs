@@ -40,6 +40,11 @@ internal static class SeedFunctions
     // SUM("3", TRUE) is 4 and SUM("x") is #VALUE! (Microsoft's SUM function reference).
     private static CalcValue Sum(Evaluator ev, ReadOnlySpan<CalcValue> args)
     {
+        if (args.Length == 1 && args[0].Kind == ValueKind.Reference && ev.TryRunningSum(args[0].Reference!, out CalcValue running))
+        {
+            return running;
+        }
+
         double sum = 0;
         for (int i = 0; i < args.Length; i++)
         {

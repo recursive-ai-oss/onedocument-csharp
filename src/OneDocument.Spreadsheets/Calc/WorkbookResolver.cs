@@ -62,7 +62,7 @@ internal sealed class CalcWorker
 }
 
 /// <summary>The <see cref="ICalcResolver"/> over a workbook's cell store, with names, tables, 3-D references and spill ranges.</summary>
-internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver
+internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunningSums
 {
     private const int MaxNameDepth = 16;
 
@@ -102,6 +102,18 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver
         }
 
         return CalcEngine.ToCalc(ws, v);
+    }
+
+    public bool TryRunningSum(in CellArea area, out CalcValue sum)
+    {
+        sum = default;
+        if (engine.RunningSums is not { } totals || Book.FindSheet(area.Sheet, 0) is var si && (si < 0 || Book.Sheets[si].Kind != SheetKind.Worksheet))
+        {
+            return false;
+        }
+
+        sum = totals.Sum(si, Book.Sheets[si], area);
+        return true;
     }
 
     public CalcArray GetRange(in CellArea area)

@@ -44,6 +44,7 @@ internal sealed partial class CalcEngine
     private RecalcResult _result = new();
     private List<(int, int, int)> _spillChanged = [];
     private int _evaluated;
+    private bool _useRunningSums;
     private IExternalWorkbookResolver? _externalResolver;
     private IWebServiceResolver? _webResolver;
     private ExternalBooks _books = null!;
@@ -51,6 +52,9 @@ internal sealed partial class CalcEngine
     public CalcEngine(Workbook workbook) => _wb = workbook;
 
     public Workbook Workbook => _wb;
+
+    // Set only while formulas are calculated whose results are written afterwards, so that the cells cannot change under the totals.
+    public RunningSums? RunningSums { get; private set; }
 
     public CalcBook Book { get; private set; } = null!;
 
@@ -71,6 +75,14 @@ internal sealed partial class CalcEngine
             _resolver = new WorkbookResolver(this);
             _books ??= new ExternalBooks(_wb, _externalResolver);
             _adHoc = null;
+        }
+
+        // Before the first calculation, and after sheets are added, the used extents have not been sized.
+        if (_lastRow.Length != Book.Sheets.Length)
+        {
+            _lastRow = new int[Book.Sheets.Length];
+            _lastColumn = new int[Book.Sheets.Length];
+            InvalidateExtents();
         }
 
         _adHoc ??= TemporaryWorker();
@@ -273,6 +285,7 @@ internal sealed partial class CalcEngine
         ReadIterationSettings();
         _externalResolver = options.ExternalWorkbooks;
         _webResolver = options.WebServices;
+        _useRunningSums = options.RunningSums;
         _books = new ExternalBooks(_wb, _externalResolver);
         FunctionRegistry registry = options.Functions ?? DefaultRegistry.Value;
         string signature = CalcBook.Signature(_wb);
@@ -559,6 +572,7 @@ internal sealed partial class CalcEngine
         }
 
         var results = new CalcValue[plain.Count];
+        RunningSums = _useRunningSums && _overlay is null ? new RunningSums() : null;
         if (plain.Count >= threshold && dop > 1)
         {
             var po = new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = ct };
@@ -601,6 +615,8 @@ internal sealed partial class CalcEngine
 
             _evaluated += plain.Count;
         }
+
+        RunningSums = null;
 
         // Writing the grid is sequential, in node order, so spills claim cells deterministically.
         for (int i = 0; i < plain.Count; i++)

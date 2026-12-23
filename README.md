@@ -2,9 +2,6 @@
 
 [Website](https://recursiveai.org/onedocument/) · [Docs](https://recursiveai.org/onedocument/docs/) · [Cookbook](https://recursiveai.org/onedocument/cookbook/)
 
-> [!WARNING]
-> **Don't rely on redaction yet.** In versions 1.0.0 to 1.0.3, redaction can leave some of the text in Word, Excel and PowerPoint files, even when the report says `Verified`. Treat files you have already redacted as if the text were still in them. We're working on a fix.
-
 **Read, edit, calculate and render Word, Excel and PowerPoint files in
 pure .NET: DOCX, XLSX and PPTX, the legacy DOC, XLS and PPT, RTF and
 OpenDocument. Every part you don't touch is written back byte for byte,

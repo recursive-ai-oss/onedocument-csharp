@@ -15,6 +15,9 @@ internal sealed class ListLabeler
     private readonly StyleSheet _styles;
     private readonly Dictionary<long, long?[]> _counters = [];
     private readonly HashSet<long> _started = [];
+    private readonly Dictionary<long, NumberingInstance?> _instances = [];
+    private readonly Dictionary<long, long?> _sources = [];
+    private readonly Dictionary<(long Instance, int Level), LevelDefinition?> _levels = [];
 
     public ListLabeler(NumberingDefinitions numbering)
     {
@@ -32,7 +35,7 @@ internal sealed class ListLabeler
                 continue;
             }
 
-            NumberingInstance? inst = _numbering.FindInstance(reference.NumberingId);
+            NumberingInstance? inst = Instance(reference.NumberingId);
             if (inst is null)
             {
                 _numbering.Report("docx.num-missing", DefectKind.Reference, reference.NumberingId.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -40,15 +43,15 @@ internal sealed class ListLabeler
                 continue;
             }
 
-            AbstractNumberingDefinition? abs = _numbering.FindAbstract(inst.AbstractNumberingId);
-            if (abs is null)
+            long? source = Source(inst.AbstractNumberingId);
+            if (source is null)
             {
                 _numbering.Report("docx.num-abstract-missing", DefectKind.Reference, inst.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     "Numbering instance " + inst.Id + " names abstract definition " + inst.AbstractNumberingId + ", which is not defined.", inst.Markup);
                 continue;
             }
 
-            LevelDefinition? level = _numbering.GetLevel(inst.Id, reference.Level);
+            LevelDefinition? level = Level(inst.Id, reference.Level);
             if (level is null)
             {
                 _numbering.Report("docx.num-level-missing", DefectKind.Reference, inst.Id + "/" + reference.Level,
@@ -57,7 +60,7 @@ internal sealed class ListLabeler
             }
 
             // Counters are shared by every instance of the definition that holds the levels.
-            long key = _numbering.ResolveLevelSource(abs).Id;
+            long key = source.Value;
             if (!_counters.TryGetValue(key, out long?[]? counters))
             {
                 counters = new long?[9];
@@ -82,7 +85,7 @@ internal sealed class ListLabeler
             // A deeper level starts again after this one unless its w:lvlRestart says otherwise.
             for (int j = lv + 1; j < 9; j++)
             {
-                LevelDefinition? deeper = _numbering.GetLevel(inst.Id, j);
+                LevelDefinition? deeper = Level(inst.Id, j);
                 long restartAfter = deeper?.RestartAfterLevel ?? j;
                 if (lv < restartAfter)
                 {
@@ -96,6 +99,38 @@ internal sealed class ListLabeler
         return labels;
     }
 
+    // A labeler lives for one reading of a story, during which the definitions do not change; finding one walks the numbering part.
+    private NumberingInstance? Instance(long id)
+    {
+        if (!_instances.TryGetValue(id, out NumberingInstance? found))
+        {
+            _instances[id] = found = _numbering.FindInstance(id);
+        }
+
+        return found;
+    }
+
+    // The id of the definition that holds the levels of an abstract definition, or null when that one does not exist.
+    private long? Source(long abstractId)
+    {
+        if (!_sources.TryGetValue(abstractId, out long? found))
+        {
+            _sources[abstractId] = found = _numbering.FindAbstract(abstractId) is { } definition ? _numbering.ResolveLevelSource(definition).Id : null;
+        }
+
+        return found;
+    }
+
+    private LevelDefinition? Level(long instance, int level)
+    {
+        if (!_levels.TryGetValue((instance, level), out LevelDefinition? found))
+        {
+            _levels[(instance, level)] = found = _numbering.GetLevel(instance, level);
+        }
+
+        return found;
+    }
+
     private ListLabel Build(Paragraph p, NumberingInstance inst, LevelDefinition level, long?[] counters)
     {
         string text = level.Text;
@@ -107,7 +142,7 @@ internal sealed class ListLabeler
             if (c == '%' && i + 1 < text.Length && text[i + 1] is >= '1' and <= '9')
             {
                 int k = text[i + 1] - '1';
-                LevelDefinition? referenced = k == level.Level ? level : _numbering.GetLevel(inst.Id, k);
+                LevelDefinition? referenced = k == level.Level ? level : Level(inst.Id, k);
                 long value = counters[k] ?? referenced?.Start ?? 0;
 
                 // §17.9.4 (isLgl): legal numbering shows the numbers of the other levels in Arabic digits.

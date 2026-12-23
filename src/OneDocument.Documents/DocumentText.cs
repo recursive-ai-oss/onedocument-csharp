@@ -27,6 +27,13 @@ public static class DocumentText
         }
 
         var byPart = new Dictionary<string, Dictionary<long, string>>(StringComparer.OrdinalIgnoreCase);
+
+        // Without list definitions there is no label to find, and no need to walk every story for one.
+        if (!document.Numbering.IsPresent)
+        {
+            return new Source(byPart);
+        }
+
         foreach (Numbering.StoryLabels story in document.Numbering.LabelStories())
         {
             foreach (Numbering.ListLabel label in story.Labels)

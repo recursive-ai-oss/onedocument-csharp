@@ -4,84 +4,72 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Fixed
+## [1.0.3] - 2026-12-23
 
-- Markdown output no longer lets the text of a document, workbook or presentation become a formula in readers with TeX math (`$...$`, `$$...$$`, ``$`...`$``, `\[...\]`), where a formula could also carry a script link. Where a paragraph, heading, cell or note holds two or more `$`, those in its text are now written `\$` (so `$5 and $10` is too); a single `$` is unchanged. An escaped `[` that starts a line with a `\]` after it, as in `[1] Smith`, is written `&#91;`. A bare web address holding two `$` is no longer linked by GitHub Flavored Markdown. Readers without math show the same text, except in the indented footnote text that readers without footnotes show as code.
-- The `onedocument` tool could replace its input with something else: `extract a.docx -o a.docx` overwrote the document with its plain text. An output that is the input file (also by another path or through a symbolic link) is now refused. Only `recalc` and `sanitize` may rewrite their input, and only in the same format; `template` never writes over its template or data file.
-- `render --pages` was ignored for PDF output and every page was written. It is now a usage error (exit 2, nothing written); `--pages all` is accepted.
-- Options that had no effect were accepted: an unknown `--profile`, image options with PDF output, options that do not suit the image format, a repeated option, `template --validate` with `-o` or `--strict`, a negative `--threads`. Each is now a usage error.
-- A missing input or directory, an unknown output extension or a denied write could end the tool with a stack trace. Each now prints an `error:` line and exits 1, or 2 for the extension.
-- A `render` that failed could leave an output file partly written, or some of its page images replaced.
-- Sanitising could leave content behind and still report it as removed or say nothing about it: text hidden through styles, off-slide shapes on layouts and masters, text on the notes and handout masters, hidden shapes inside Word groups, headers in custom sheet views, and what removed content had referred to (charts, stored diagram drawings, footnotes, endnotes, comments, unlisted sheets and slides). These are now removed.
-- Inspection and sanitising reports name what they don't check, such as XML comments and binary parts.
-- Excel showed `#NAME?` for newer functions such as `XLOOKUP`, `IFS`, `TEXTJOIN` or `STDEV.S` in workbooks saved as XLSX when the formula was given without Excel's internal prefix, and could not open a workbook with `FILTER` or `SORT` given that way. XLSX output now writes such functions, the names of `LET` and `LAMBDA` parameters, functions passed by name (`GROUPBY(…, SUM)`), `@` and `#` as Excel stores them. The workbook in memory keeps the text as given, and formulas already read from a file are not renamed. A workbook an earlier version saved this way is not repaired by opening and saving it; save it again from the original, or enter the formulas anew.
-- Excel showed `#REF!` and dropped the formula for `[@Column]`, `[@]` or `Table[@Column]` in workbooks saved as XLSX. They are now written as `Table[[#This Row],[Column]]`, with the name of the table the formula sits in; outside every table the text is kept.
-- Spreadsheets: Excel closed without a message when opening an `.xls` or `.xlsb` file written by 1.0.0, 1.0.1 or 1.0.2 that held an array formula over cells the sheet did not otherwise hold. Every cell of the range is now written, as are the cells of data tables in `.xls`.
-- Spreadsheets: formulas in `.xls` files written by 1.0.0, 1.0.1 or 1.0.2 could give `#VALUE!` in Excel, in array formulas and ordinary ones, because every reference was written as a reference where a value was asked for. References, values and arrays are now written as Excel writes them.
-- Spreadsheets: Excel could not open an `.xlsb` file holding `CHOOSE` or `IFERROR` written by 1.0.0, 1.0.1 or 1.0.2, and array formulas in `.xlsb` could give wrong results.
-- Spreadsheets: a formula that intersects, unions or builds a range could give `#VALUE!` in Excel from an `.xls` or `.xlsb` file written by 1.0.0, 1.0.1 or 1.0.2.
-- Spreadsheets: a newer function or a reference to another sheet used only by a data validation or conditional format was written to `.xls` without the entry it points to, in 1.0.0, 1.0.1 and 1.0.2.
-- Spreadsheets: `.xls` files written by 1.0.0, 1.0.1 or 1.0.2 could show the wrong text in a cell whose formula the format cannot hold. The spill operator `#` and `@` are now written, a formula using a name that cannot be written keeps its value, and defined names keep their array constants.
-- Spreadsheets: the variables of `LET` and `LAMBDA` are written to `.xlsb` with the prefix Excel uses, `PY` to `.xls` and `.xlsb` with its own, and functions passed by name (`BYROW(a,SUM)`) to `.xlsb` as Excel stores them.
-- Spreadsheets: Excel showed `#VALUE!` or `#NAME?` for a function passed by name in an `.xls` or `.xlsb` file written by 1.0.0, 1.0.1 or 1.0.2. In `.xls`, which Excel cannot read it from, the cell now keeps its value and the formula is reported in the loss list.
-- Spreadsheets: Excel read `SUM(A2#)`, and a newer function returning several values inside another (`SUM(SEQUENCE(3))`), as `@` of it, from `.xlsb` and `.xls`, and could give only one of the values.
-- Spreadsheets: Excel could not open an `.xls` file with an array formula whose first cell holds text.
-- Spreadsheets: Excel could not open an `.xlsb` file with a `PY` formula. It is now written as its value (`loss.xlsb-formula-python`), unless the workbook holds its script part (`xl/python.xml`), which is carried over with the formula.
-- Spreadsheets: Excel could not open an `.xls` or `.xlsb` file with a data validation or conditional format it cannot hold there: a union, an intersection, an array constant, a structured reference, a reference to another sheet (except a range as a list source), a range alone as a condition. Such a rule is now left out and reported in the loss list, as is an `.xls` rule calling an add-in function such as `EDATE`. The count of validations in `.xls` no longer includes rules that were left out.
-- Spreadsheets: Excel could not open an `.xlsb` file with a reference to a table (`Sales[Qty]`) written by 1.0.0, 1.0.1 or 1.0.2, and those versions wrote `[@Column]` to `.xlsb` as `#REF!`. A defined name that refers to a table was also read from `.xlsb` as `#REF!`.
-- Spreadsheets: Excel did not open a workbook in which a table made with this library (1.0.0, 1.0.1 or 1.0.2) had been given a totals row. Make such workbooks again and save them; saving a file that already has the fault corrects it only if the table itself is changed, for example resized.
-- Spreadsheets: a solid fill colour in a conditional format or table style did not show in Excel in `.xlsx` files written by 1.0.0, 1.0.1 or 1.0.2. Make such workbooks again and save them. A solid fill read from a differential format now has its colour as both `Foreground` and `Background`.
-- Spreadsheets: superscript and subscript in a conditional format were not written to `.xls`.
-- Spreadsheets: text in the cells of an array formula, other than the first, was written to `.xlsb` as a number by 1.0.0, 1.0.1 and 1.0.2.
+**Redact again from the original any file you redacted with 1.0.0, 1.0.1 or 1.0.2.** In those versions the text could stay in the file, even when the report said `Verified`.
 
-### Changed
+### Redaction
 
-- Sanitising refuses a package that stores parts in pieces (`OfficeUnsupportedException`, nothing written); earlier versions wrote a damaged file.
-- Sanitising always removes footnotes, endnotes and comments that nothing refers to, and charts, diagrams, headers, drawings, tables, sheets and slides that nothing names, whichever categories are selected. The report counts them.
-- Rows and columns of zero height or width count as hidden.
-- Saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).
-- PDF and image output of a Word document with many bookmarks open at once, or many cross-references and page fields in one long paragraph, took time and memory growing with the square of their number.
-- A limit reached while a large part was still being read, such as the expansion ratio of a very compressible worksheet, escaped as the archive library's exception. It is now `OfficeLimitException`, and damage found there is `OfficeFormatException`.
-- `MaxRecordSize` was not applied to the records of XLS files.
-- In 1.0.0 to 1.0.2 a conditional format with a solid fill colour, saved to XLSB, did not colour the cell in Excel. A custom number format, double underline, superscript or subscript in such a format was not stored in the form other programs read, and a number format stored as text was read wrongly.
-- Formulas that make text longer than a cell holds (32,767 characters) now do what Excel does: `&` and `CONCATENATE` keep the first 32,767 characters, and `CONCAT` and `TEXTJOIN` give `#CALC!` (they gave `#VALUE!`). Before, `&` built ever longer strings until memory ran out; long texts held in arrays now count against `MaxAllocationBytes`. In template expressions `&` still keeps all of the text, up to `MaxAllocationBytes`.
-- Recalculating an array formula or data table whose range covers a very large part of the sheet used gigabytes of memory. A range past the allocation limit is now reported as `calc.limit-exceeded` and left unfilled.
-- A Word paragraph with very many runs or field characters took time growing with the square of their number to read, walk or lay out. Time now grows with their number.
-- An OpenDocument spreadsheet whose repeat counts expand past the limits now raises `OfficeLimitException` at once instead of running for a very long time, and data validation over repeated cells no longer costs memory for each cell.
-- A very long run of text raised `ArgumentException` from PDF and image output of documents and presentations, and used much more memory than needed. A paragraph too long for `MaxAllocationBytes` (about four million characters by default) now raises `OfficeLimitException`.
+- Fixed: text could stay in redacted Word, Excel and PowerPoint files, and in files converted from older or OpenDocument formats, where it is shown by something other than plain adjacent characters (tracked changes, hidden or alternate text, formulas, fields, number formats, symbols, list labels, capitals, pictures, embedded or included files), and in places a region did not reach (table column names, filter values, pivot caches, diagrams, charts). These are now removed or reported.
+- New: a second, independent check reads the written file before the report says `Verified`. `Verified` now has a stated meaning: the removed text appears nowhere in the saved file, copies in headers, notes, comments, properties and caches included, and every part could be read. `docs/redaction.md` gives the exact sentence. Text inside ordinary pictures, audio and video is not read; the report lists them.
+- Changed: more files are not `Verified` than before, and the report names the place each time. This is so when the text a region removed also stands elsewhere, in ordinary body text too and in any letter case (`redaction.region-copy`; add the text as a match to remove it); when a region takes out content that can't be read, such as an embedded object; when the file holds something that can't be read, such as a macro project, an embedded object of an unknown kind or a thumbnail; and when a region names nothing or removes nothing. To get a macro-enabled file `Verified`, remove its macros first.
+- Not covered: the same fact in another form, such as a date written differently or a number spelled out. Search for each form you want removed.
+- Fixed: many redacted files did not open in Word or Excel. A mark is no longer written where only a number, date, type name or identifier can stand, or where names must differ. A chart point that held the text is removed, matched axis limits and numeric formatting rules are removed, and pivot fields and items, table columns and cell styles get distinct names such as `REDACTEDA`. In formulas a matched number is replaced whole by such a name, a number format that holds a match becomes `General`, and a pivot table grouped by matched numbers or dates is removed, leaving its cells. See "Places that cannot hold a mark" in `docs/redaction.md`.
+- Fixed: a match that spells a word or number of the file format, such as `inline`, `center` or a run of digits, rewrote cell types, positions, cell references or built-in names and damaged the file.
+- Changed: a plain-text search treats straight and curly quotes and apostrophes, ordinary and no-break spaces, and ordinary and no-break hyphens as the same, and ignores soft hyphens, so it can remove more than before. The report names each such difference (`redaction.typographic-variant`). Regular expressions are matched exactly, as before.
+- Changed: a formula is judged by its results, calculated and stored. One that can't be calculated is judged by the result it has stored (`redaction.formula-not-calculated`); without one, the report is not `Verified`.
+- Changed: redaction takes longer than in 1.0.2, because it reads the text in every way a reader could show it and then checks the written file.
 
-## [1.0.3] - 2026-12-22
+### Links and markup from documents
 
-### Fixed
+- Fixed: HTML, Markdown, SVG and PDF output could carry a link with a scheme such as `javascript:` from a document. Only `http`, `https`, `mailto`, `tel`, `ftp`, relative addresses and network paths are kept (`file` too, except in the HTML of a document, which already refused it). `ftps:` links are written as plain text.
+- Fixed: a document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text following a bare web address. Such text now stays text.
+- Fixed: text of a document, workbook or presentation could become a formula in Markdown readers with TeX math. Where a paragraph, heading, cell or note holds two or more `$`, those in its text are written `\$` (so `$5 and $10` is too); a single `$` is unchanged. `[1] Smith` at the start of a line is written `&#91;1] Smith` where a `\]` follows it.
+- Fixed: in Markdown output, a line break followed by a line such as `-|-` could make a table that broke a code span open. Text after a line break that starts with spaces and then `#`, `-`, a number or `=` is no longer read as a heading or a list.
+- Changed: SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
+- Changed: some Markdown is spelled differently and reads the same. A character reference in an address is written with `&amp;`; bars and backticks are escaped in links and tables; front matter values that look like a tag or a link are quoted; a bare web address that runs into an escape, or holds two `$`, is written so that it isn't linked; an unsafe address or a code block in a footnote goes on the lines below its label.
 
-- HTML, Markdown, SVG and PDF output keeps only links of known kinds (`http`, `https`, `mailto`, `tel`, `ftp`, relative addresses and network paths; `file` too, except in the HTML of a document, which refused it before). Earlier versions could write a link with another scheme, such as `javascript:`, from a document into the output.
-- In Markdown output, a line break followed by a line such as `-|-` could make a table that broke a code span open, and so could, in readers with dollar math, a `$` or `$$` before code, or a `$` before a link or in the alternative text of a picture. Text after a line break that starts with spaces and then `#`, `-`, a number or `=` is no longer read as a heading or a list.
-- A document could put markup or a script link into HTML output through a font name, and into Markdown output through a link address, a table cell, code, a footnote, front matter, or text or a link following a bare web address. Such text now stays text.
-- SVG pictures are no longer embedded in HTML as `data:` addresses; an image sink still receives them.
-- Excel could not open, or showed `#NAME?` for, workbooks saved with trim references (`A1.:B2`, `A1:.B2`, `A1.:.B2`). XLSX output now stores them as Excel does, and recalculating a workbook Excel saved that way keeps its values.
-- Excel could not open workbooks with a formula inside another cell's array formula or data table. Entering an array or table over formulas now replaces them, a copied array formula gets its own range, and saving a formula placed inside one throws `OfficeUnsupportedException`.
+### Sanitising and inspection
 
-### Changed
+- Fixed: sanitising could leave content behind and report it as removed, or say nothing about it: text hidden through styles, off-slide shapes on layouts and masters, text on the notes and handout masters, hidden shapes inside Word groups, headers in custom sheet views, and what removed content had referred to.
+- Changed: sanitising always removes footnotes, endnotes and comments that nothing refers to, and charts, diagrams, headers, drawings, tables, sheets and slides that nothing names, whichever categories are selected. The report counts them.
+- Changed: reports name what isn't checked, such as XML comments and binary parts. Rows and columns of zero height or width count as hidden. A package that stores parts in pieces is refused (`OfficeUnsupportedException`, nothing written) instead of being damaged.
+- Changed: Markdown output of a workbook or presentation leaves out hidden sheets and hidden slides with their notes; earlier versions wrote them. The other slides keep their numbers.
 
-Compared with 1.0.2, you may notice:
+### Workbooks that Excel did not open or showed wrongly
 
-- Markdown output of a workbook or a presentation now leaves out hidden and very hidden sheets and hidden slides (with their notes); earlier versions wrote their contents. The other slides keep their numbers.
-- `ftps:` links are written as plain text.
-- Spaces and control characters around a link address are trimmed.
-- In Markdown addresses, a character reference such as `&copy;` is written with `&amp;`, and backticks are escaped. Bars in table links and table code are escaped, and code holding `\|` in a table is written as two code spans.
-- Front matter values that would read as a tag or a link, such as some author names, are quoted and escaped.
-- A bare `http://`, `https://`, `ftp://` or `www.` address that runs straight into an escape or code is written as `http\://` or `www\.`, so GitHub Flavored Markdown shows it as text instead of linking it.
-- A footnote that is only an unsafe address, or starts with a code block, is written on the lines below its label. `!` or `^` before a link is escaped.
-- A `$` in Markdown output is written as `\$` where a reader with dollar math could pair it across code, a link or a picture, and so is a `$$` that starts a line when a later code block has a line ending in `$$`.
-- Links written `/\host` or `\/host` are written as plain text.
-- A no-break space at the end of a link address is kept in HTML from a document; earlier versions trimmed it.
-- SVG output quotes a font family name that CSS would not read as that name unquoted, such as `Exo 2`.
-- Quotes, `&` and `\` in font names are escaped in HTML from a document and from RTF, instead of being removed or left to change the name.
+Workbooks written by 1.0.0, 1.0.1 or 1.0.2 with one of these faults are not repaired by opening and saving them. Make them again.
 
+- XLSX: newer functions such as `XLOOKUP`, `IFS`, `TEXTJOIN` or `STDEV.S` showed `#NAME?` when the formula was given without Excel's internal prefix, and a workbook with `FILTER` or `SORT` given that way did not open. They are now stored as Excel stores them, as are the names of `LET` and `LAMBDA` parameters, functions passed by name (`GROUPBY(…, SUM)`), `@`, `#` and trim references (`A1.:B2`). `Cell.Formula` still returns the text as given.
+- XLSX: `[@Column]`, `[@]` and `Table[@Column]` showed `#REF!`.
+- XLSX: a formula inside another cell's array formula or data table made a workbook Excel could not open. Entering an array or table over formulas now replaces them, a copied array formula gets its own range, and saving a formula placed inside one throws `OfficeUnsupportedException`.
+- XLSX and XLSB: a table that had been given a totals row made a workbook Excel could not open.
+- XLSX and XLSB: a solid fill in a conditional format or table style did not show. In XLSB, neither did its number format, double underline, superscript or subscript. When read, such a fill has its colour as both `Foreground` and `Background`.
+- XLS and XLSB: Excel closed without a message on an array formula over cells the sheet did not otherwise hold.
+- XLS: formulas could give `#VALUE!`, because references were written in the wrong form, and an array formula whose first cell holds text made a file Excel could not open. Superscript and subscript in a conditional format were lost.
+- XLSB: a file with `CHOOSE`, `IFERROR`, `PY` or a reference to a table (`Sales[Qty]`) did not open; array formulas could give wrong results, text in their cells was written as a number, and defined names that refer to a table were read as `#REF!`. `PY` is written as its value (`loss.xlsb-formula-python`) unless the workbook holds its script part.
+- XLS and XLSB: `SUM(A2#)`, a newer function inside another (`SUM(SEQUENCE(3))`), functions passed by name, and formulas that intersect, unite or build a range could give a wrong result, `#VALUE!` or `#NAME?`. In XLS, a cell whose formula the format can't hold keeps its value, and the loss list names it.
+- XLS and XLSB: a data validation or conditional format Excel can't hold there (a union, an intersection, an array constant, a structured reference, most references to other sheets) made a file Excel could not open. It is now left out and reported.
 
-### Known issues
+### Calculation
 
-- Redaction still isn't reliable in this version; see the warning in the README.
+- Fixed: formulas that make text longer than a cell holds (32,767 characters) do what Excel does. `&` and `CONCATENATE` keep the first 32,767 characters; `CONCAT` and `TEXTJOIN` give `#CALC!`. In template expressions `&` keeps all of the text, up to `MaxAllocationBytes`.
+- Fixed: `Workbook.EvaluateFormula` of a formula over a range threw `IndexOutOfRangeException` on a workbook that had not been recalculated.
+
+### Files that took too long or too much memory
+
+- Fixed: `&` could build ever longer strings until memory ran out, and an array formula or data table over a very large part of a sheet used gigabytes. A range past the allocation limit is reported as `calc.limit-exceeded` and left unfilled.
+- Fixed: a Word paragraph with very many runs, field characters, bookmarks or cross-references took time growing with the square of their number.
+- Fixed: an OpenDocument spreadsheet whose repeat counts expand past the limits raises `OfficeLimitException` at once.
+- Fixed: a very long run of text raised `ArgumentException` from PDF and image output. A paragraph too long for `MaxAllocationBytes` (about four million characters by default) raises `OfficeLimitException`.
+- Fixed: `MaxRecordSize` was not applied to XLS records, and a limit met inside a compressed part escaped as the archive library's exception. Both are now `OfficeLimitException`.
+
+### Command-line tool and saving
+
+- Fixed: `extract a.docx -o a.docx` replaced the document with its plain text. An output that is the input file, also by another path or through a symbolic link, is now refused. Only `recalc` and `sanitize` may rewrite their input, and only in the same format.
+- Fixed: `render --pages` was ignored for PDF output and every page was written. It is now a usage error; `--pages all` is accepted. Other options that had no effect are usage errors too.
+- Fixed: a missing input or directory, an unknown output extension or a denied write could end the tool with a stack trace, and a failed `render` could leave a partly written file. Each now prints an `error:` line and leaves no partial output.
+- Changed: saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).
 
 ## [1.0.2] - 2026-12-22
 

@@ -125,7 +125,9 @@ public sealed class RedactionTests
         Assert.True(RawHits(input, S).Count > 5, "the torture file plants the secret in many places");
         Assert.Empty(RawHits(output, S));
         Assert.Empty(report.Survivors);
-        Assert.True(report.Verified);
+        // An embedded object cannot be read the way its application would, so a file that holds one is not verified.
+        Assert.All(report.Gaps.Where(static g => g.Code == "redaction.unchecked"), static g => Assert.EndsWith("oleObject1.bin", g.Location, StringComparison.Ordinal));
+        Assert.Equal(kind != OfficeKind.Document, report.Verified);
         Assert.True(report.TotalReplacements > 10);
         Assert.Equal(Normalise(TextOf(input, kind)), Normalise(TextOf(output, kind)));
     }
@@ -178,7 +180,7 @@ public sealed class RedactionTests
         plan.Matches.Add(RedactionMatch.Pattern(@"zebra\d{4}", ignoreCase: true));
         byte[] output = Redact(Document.Open(new MemoryStream(input)), plan, out RedactionReport report);
         Assert.Empty(RawHits(output, S));
-        Assert.True(report.Verified);
+        Assert.Equal("word/embeddings/oleObject1.bin", Assert.Single(report.Gaps, static g => g.Code == "redaction.unchecked").Location);
         Assert.Contains("\u2588\u2588\u2588\u2588\u2588", Entry(output, "/word/document.xml"), StringComparison.Ordinal);
         Assert.DoesNotContain("\u2588\u2588\u2588\u2588\u2588\u2588", Entry(output, "/word/document.xml"), StringComparison.Ordinal);
     }
@@ -232,7 +234,9 @@ public sealed class RedactionTests
         plan.Regions.Add(new ParagraphRegion(15, 15)); // the embedded object
         plan.Regions.Add(new ParagraphRegion(8, 8)); // the chart
         byte[] output = Redact(Document.Open(new MemoryStream(input)), plan, out RedactionReport report);
-        Assert.True(report.Verified); // no matches in this plan, so there is nothing to find
+        // The document's title and a picture's text chunk repeat removed text in another letter case.
+        Assert.False(report.Verified);
+        Assert.Equal(["/docProps/core.xml", "/word/media/image1.png"], report.Gaps.Where(static g => g.Code == "redaction.region-copy").Select(static g => g.Location).Order(StringComparer.Ordinal));
         string comments = Entry(output, "/word/comments.xml");
         Assert.DoesNotContain("comment " + S, comments, StringComparison.Ordinal);
         Assert.Contains("reply " + S, comments, StringComparison.Ordinal); // not anchored in the region

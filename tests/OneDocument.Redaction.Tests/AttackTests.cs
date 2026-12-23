@@ -41,14 +41,28 @@ public sealed class AttackTests
     {
         ["soft-hyphen-and-zero-width"] = "invisible characters inside the secret",
         ["decomposed-unicode"] = "the secret in another Unicode normalisation form",
-        ["non-breaking-space-in-name"] = "a no-break space where the plan has a space",
-        ["curly-apostrophe-in-name"] = "a typographic apostrophe where the plan has a straight one",
     };
 
     // Cases whose staged file the independent reader cannot read the secret from (RTF escapes, quoted-printable, folding of a typographic mark).
+    // Cases whose secret is removed but whose content no search can read as its application would.
+    private static readonly HashSet<string> NotReadable = new(StringComparer.Ordinal)
+    {
+        "ole-object-fragmented-compound-file",
+        "ole-object-fragmented-utf16",
+        "alt-chunk-html-with-entities",
+    };
+
     private static readonly HashSet<string> NoStagedReading = new(StringComparer.Ordinal)
     {
-        "orphan-thumbnail", "zip-entry-comments-and-archive-comment", "zip-unicode-path-extra-field", "alt-chunk-rtf-escapes", "alt-chunk-quoted-printable", "curly-apostrophe-in-name", "png-compressed-text-chunk",
+        "orphan-thumbnail", "zip-entry-comments-and-archive-comment", "zip-unicode-path-extra-field", "alt-chunk-rtf-escapes", "alt-chunk-quoted-printable", "curly-apostrophe-in-name", "non-breaking-space-in-name", "png-compressed-text-chunk",
+    };
+
+    // Cases that leave markup no reader of the file format knows; the text is removed, but the file is not verified.
+    private static readonly HashSet<string> NotRecognised = new(StringComparer.Ordinal)
+    {
+        "attribute-with-relationship-prefix-bound-elsewhere",
+        "unknown-namespace-prefixed-like-relationships",
+        "ext-list-in-properties",
     };
 
     public static TheoryData<string> Names()
@@ -138,8 +152,23 @@ public sealed class AttackTests
         }
 
         Assert.Empty(o.Recoverable);
-        Assert.True(o.Verified);
         Assert.Empty(o.Survivors);
+        if (NotReadable.Contains(name))
+        {
+            // Removed as far as the bytes show it, but the content cannot be read as its application would read it.
+            Assert.False(o.Verified);
+            Assert.Contains(o.Gaps, static g => g.Contains("redaction.unchecked", StringComparison.Ordinal));
+            return;
+        }
+
+        if (NotRecognised.Contains(name))
+        {
+            Assert.False(o.Verified);
+            Assert.Contains(o.Gaps, static g => g.Contains("redaction.unrecognised", StringComparison.Ordinal));
+            return;
+        }
+
+        Assert.True(o.Verified, string.Join("; ", o.Gaps));
     }
 
     [Fact]

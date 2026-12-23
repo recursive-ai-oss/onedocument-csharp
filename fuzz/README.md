@@ -69,6 +69,7 @@
 | `pptxlayout` | a mode byte and one part of a generated deck | slide rendering to an uncompressed PDF |
 | `xlsxprint` | worksheet, style sheet and workbook parts split at zero bytes | page planning and painting for print |
 | `metafile` | an EMF or WMF file | our painter over the interpreter's command stream, with and without the raster fallback |
+| `checkzip`, `checkpicture`, `checkmetafile` | a package, a picture, a metafile | the final redaction check: its zip reader and its picture and metafile readers |
 | `operations` | a kind byte, a part index and the bytes replacing that part of a generated file | inspect, sanitise, accessibility check and redaction by match and region |
 
 Only `OfficeException` may come out of a library call: it is the typed rejection of bad input. Any other exception, a failed invariant, a hang (`-timeout`) or a memory blow-up (`-rss_limit_mb`) is a finding.

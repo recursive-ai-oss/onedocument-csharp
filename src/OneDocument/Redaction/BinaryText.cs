@@ -131,24 +131,60 @@ internal static class BinaryText
         }
     }
 
+    // Where a literal is written in the bytes: as typed, in its plain form, and with the differences a plain-text search does not see.
+    // The caller may overwrite a place before asking for the next.
+    internal static IEnumerable<(int At, int Length, int Stride)> Hits(byte[] data, string literal)
+    {
+        string canonical = Typography.Canonical(literal);
+        foreach (string form in canonical == literal ? [literal] : (string[])[literal, canonical])
+        {
+            foreach ((byte[] needle, int stride) in Needles(form))
+            {
+                foreach (int at in Find(data, needle).ToArray())
+                {
+                    yield return (at, needle.Length, stride);
+                }
+            }
+        }
+
+        foreach ((int At, int Length, int Stride) hit in Typography.FindInBytes(data, literal).ToArray())
+        {
+            yield return hit;
+        }
+    }
+
+    // Does the data hold the literal?
+    public static bool Holds(byte[] data, string literal) => Hits(data, literal).Any();
+
+    // What a place in the bytes says, to report how it differs from the literal; a soft hyphen or a quote in Latin-1 is one byte.
+    private static string Decode(byte[] data, int at, int length, int stride, string literal)
+    {
+        if (stride != 1)
+        {
+            return (stride == 2 ? Encoding.Unicode : Encoding.BigEndianUnicode).GetString(data, at, length);
+        }
+
+        string utf8 = Encoding.UTF8.GetString(data, at, length);
+        return utf8.Contains('\uFFFD') && !literal.Contains('\uFFFD') ? Encoding.Latin1.GetString(data, at, length) : utf8;
+    }
+
     // Overwrites matches in place; returns how many.
     public static int Redact(byte[] data, RedactionContext ctx, bool literalOnly, string location, bool patterns = true)
     {
         int count = 0;
-        foreach (RedactionMatch m in ctx.Plan.Matches)
+        for (int i = 0; i < ctx.Plan.Matches.Count; i++)
         {
+            RedactionMatch m = ctx.Plan.Matches[i];
             if (m.IsRegex)
             {
                 continue;
             }
 
-            foreach ((byte[] needle, int stride) in Needles(m.PatternText))
+            foreach ((int at, int length, int stride) in Hits(data, m.PatternText))
             {
-                foreach (int at in Find(data, needle).ToArray())
-                {
-                    Overwrite(data, at, needle.Length, stride);
-                    count++;
-                }
+                ctx.NoteVariants(i, Decode(data, at, length, stride, m.PatternText), location);
+                Overwrite(data, at, length, stride);
+                count++;
             }
         }
 
@@ -188,7 +224,7 @@ internal static class BinaryText
     {
         foreach (RedactionMatch m in ctx.Plan.Matches)
         {
-            if (!m.IsRegex && string.Equals(m.PatternText, text, m.IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            if (!m.IsRegex && string.Equals(m.CanonicalText, Typography.Canonical(text), m.IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             {
                 return true;
             }

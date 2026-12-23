@@ -22,6 +22,9 @@ public sealed class RecalcOptions
 
     /// <summary>Gets the supplier of <c>WEBSERVICE</c> and <c>FILTERXML</c> answers. Null (the default) denies the call: the function gives Excel's offline result <c>#VALUE!</c>, and a cell that has a cached value keeps it.</summary>
     public IWebServiceResolver? WebServices { get; init; }
+
+    // Lets SUM over blocks with a common start read its data once; used where the results are only searched.
+    internal bool RunningSums { get; init; }
 }
 
 /// <summary>What one recalculation did.</summary>

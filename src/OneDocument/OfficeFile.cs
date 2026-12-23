@@ -234,6 +234,23 @@ public abstract class OfficeFile : IDisposable
         return Redaction.Redactor.Run(this, plan, destination, RedactRegions, cancellationToken);
     }
 
+    // Replaces what the application would rebuild (formulas, format text) before the matches are removed. Null: nothing to replace.
+    internal virtual byte[]? PrepareRedaction(byte[] staged, Redaction.RedactionContext context, CancellationToken cancellationToken) => null;
+
+    // The list labels of a package's paragraphs, which are shown as part of their text; null when the kind has none.
+    internal virtual TextExtraction.IListLabelSource? RedactionLabels(byte[] package) => null;
+
+    // Whether CheckRedaction calculates the written file's formulas.
+    internal virtual bool ChecksFormulas => false;
+
+    // What the written file would show that it does not store, worked out for the final check; null where nothing is computed.
+    internal virtual Redaction.Check.CheckCalculation? CalculateForCheck(byte[] output, CancellationToken cancellationToken) => null;
+
+    // Reads the written file as its application would, without changing it, and records survivors and what cannot be checked.
+    internal virtual void CheckRedaction(byte[] output, Redaction.RedactionContext context, CancellationToken cancellationToken)
+    {
+    }
+
     /// <summary>
     /// Applies the plan's regions to the staged OOXML package before the matches run. A kind overrides this for the regions that mean something
     /// in it; the default reports every region as not applicable.

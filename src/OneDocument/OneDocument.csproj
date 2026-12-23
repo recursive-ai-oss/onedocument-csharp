@@ -18,6 +18,7 @@
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Rendering" />
     <!-- The typed views look children up through the same remembered answers as the models. -->
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Schema" />
+    <InternalsVisibleTo Include="RecursiveAI.OneDocument.Redaction.Tests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -70,6 +70,9 @@ public sealed partial class Cell
 
     private NumberFormat Format() => _sheet.Workbook.Styles.GetNumberFormat(StyleIndex);
 
+    // Whether the cell's text is a date the file stores as ISO 8601 text (t="d"), which an application shows through the number format.
+    internal bool IsIsoDate => _sheet.Store.FindRow(_row) is { } row && row.Find(_column - 1) is >= 0 and int at && (row.Kinds[at] & RowData.IsoDateBit) != 0;
+
     /// <summary>Gets a value indicating whether the cell holds a number that its number format shows as a date or time.</summary>
     public bool IsDate => Value.Kind == CellValueKind.Number && Format().IsDateTime;
 

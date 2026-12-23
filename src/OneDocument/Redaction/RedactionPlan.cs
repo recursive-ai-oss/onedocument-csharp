@@ -13,6 +13,7 @@ public sealed class RedactionMatch
     private readonly bool _regex;
     private readonly bool _ignoreCase;
     private Regex? _compiled;
+    private string? _canonical;
     private int _compiledTimeout;
 
     private RedactionMatch(string pattern, bool regex, bool ignoreCase)
@@ -22,7 +23,11 @@ public sealed class RedactionMatch
         _ignoreCase = ignoreCase;
     }
 
-    /// <summary>Creates a match for a literal string, compared ordinally.</summary>
+    /// <summary>
+    /// Creates a match for a literal string, compared ordinally except that these are not told apart: straight and curly quotes and
+    /// apostrophes; ordinary and no-break spaces; ordinary and no-break hyphens. Soft hyphens are ignored, in the file and in
+    /// <paramref name="text"/>. The report names each such difference that was taken (<c>redaction.typographic-variant</c>).
+    /// </summary>
     /// <param name="text">The text to remove; must not be empty.</param>
     /// <param name="ignoreCase">Compare ignoring case (invariant culture).</param>
     /// <returns>The match.</returns>
@@ -54,6 +59,9 @@ public sealed class RedactionMatch
 
     internal string PatternText => _pattern;
 
+    // The pattern as a plain-text search compares it.
+    internal string CanonicalText => _canonical ??= _regex ? _pattern : Typography.Canonical(_pattern);
+
     private Regex GetRegex(int timeoutMilliseconds)
     {
         if (_compiled is null || _compiledTimeout != timeoutMilliseconds)
@@ -76,20 +84,7 @@ public sealed class RedactionMatch
 
         if (!_regex)
         {
-            StringComparison comparison = _ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            int from = 0;
-            while (from <= input.Length - _pattern.Length)
-            {
-                int at = input.IndexOf(_pattern, from, comparison);
-                if (at < 0)
-                {
-                    break;
-                }
-
-                spans.Add((at, _pattern.Length));
-                from = at + _pattern.Length;
-            }
-
+            Typography.FindAll(input, CanonicalText, _ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal, spans);
             return;
         }
 

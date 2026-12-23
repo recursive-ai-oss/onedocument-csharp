@@ -35,7 +35,7 @@ public sealed class RegionCopyTests
     }
 
     [Fact]
-    public void CachedFormulaResultsOfACellRangeAreReported()
+    public void CachedFormulaResultsOfACellRangeAreDropped()
     {
         byte[] input = Attacks.Xlsx("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"str\"><f>A1&amp;\"!\"</f><v>QUOKKA4419!</v></c></row>", "<si><t>QUOKKA4419</t></si>");
         var plan = new RedactionPlan();
@@ -43,7 +43,25 @@ public sealed class RegionCopyTests
         using var output = new MemoryStream();
         using Workbook wb = Workbook.Open(new MemoryStream(input));
         RedactionReport report = wb.Redact(plan, output);
-        Assert.Contains(report.Gaps, static g => g.Code == "redaction.region-copy");
+        // A stored result that follows from the removed cell is not a copy written on its own: it goes with the cell.
+        Assert.True(report.Verified);
+        Assert.Empty(Attacker.Recover(output.ToArray(), Attacks.T));
+    }
+
+    [Theory]
+    [InlineData("John Smith", "JOHN SMITH")]
+    [InlineData("JOHN SMITH", "Signed by john smith.")]
+    [InlineData("Anna", "BY ANNA TODAY")]
+    public void ACopyInAnotherLetterCaseStopsVerification(string removed, string copy)
+    {
+        byte[] input = Attacks.Docx("<w:p><w:r><w:t>" + removed + "</w:t></w:r></w:p><w:p><w:r><w:t>" + copy + "</w:t></w:r></w:p>");
+        var plan = new RedactionPlan();
+        plan.Regions.Add(new ParagraphRegion(0, 0));
+        using var output = new MemoryStream();
+        using Document doc = Document.Open(new MemoryStream(input));
+        RedactionReport report = doc.Redact(plan, output);
+        Assert.Contains(report.Gaps, static g => g.Code == "redaction.region-text-remains");
+        Assert.False(report.Verified);
     }
 
     [Fact]

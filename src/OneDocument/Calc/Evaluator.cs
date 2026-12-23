@@ -781,6 +781,20 @@ public sealed class Evaluator
         return CalcValue.FromError(CalcError.Value);
     }
 
+    // One plain block, for SUM to take from a resolver that keeps running totals.
+    internal bool TryRunningSum(CalcReference reference, out CalcValue sum)
+    {
+        sum = default;
+        if (_resolver is not IRunningSums totals || reference.IsSpill || reference.AreaCount != 1)
+        {
+            return false;
+        }
+
+        CellArea a = reference.First;
+        return a.LastSheet is null && a.Rows > 1 && a.Rows < CellArea.MaxRow && a.Columns < CellArea.MaxColumn
+            && totals.TryRunningSum(a with { Sheet = a.Sheet ?? _origin.Sheet }, out sum);
+    }
+
     /// <summary>Reads the cells of a reference into blocks, one per area (and per sheet for a 3-D area).</summary>
     /// <param name="reference">The reference.</param>
     /// <param name="blocks">The values of each block, in order.</param>

@@ -14,7 +14,16 @@ internal enum TextRole : byte
 }
 
 // Escaped: the text was decoded from SpreadsheetML _xHHHH_ escapes and goes back through EncodedText.EncodeX when it is written.
-internal readonly record struct TextSegment(MarkupNode Leaf, string Text, bool Code, bool Escaped = false);
+// Caps: the ways formatting may show the text in capitals.
+internal readonly record struct TextSegment(MarkupNode Leaf, string Text, bool Code, bool Escaped = false, Capitals Caps = Capitals.None)
+{
+    // What the leaf holds before this text and keeps when the text changes.
+    public string Prefix { get; init; } = string.Empty;
+
+    // Set where the font shows other characters than are stored: Text is what shows, this is what is written, one character for
+    // each. What a match does not cover is written from here.
+    public string? Stored { get; init; }
+}
 
 internal static class OoxmlText
 {
@@ -41,7 +50,7 @@ internal static class OoxmlText
                     return TextRole.CodeLeaf;
                 }
 
-                if (n.SequenceEqual("tab"u8))
+                if (n.SequenceEqual("tab"u8) || n.SequenceEqual("ptab"u8))
                 {
                     breakText = "\t";
                     return TextRole.Break;

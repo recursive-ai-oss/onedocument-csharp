@@ -94,6 +94,9 @@ internal static class Program
         ["pptxlayout"] = LayoutTargets.RunPptx,
         ["xlsxprint"] = SheetRenderTarget.RunWorkbook,
         ["metafile"] = MetafileTarget.Run,
+        ["checkzip"] = CheckTargets.RunZip,
+        ["checkpicture"] = CheckTargets.RunPicture,
+        ["checkmetafile"] = CheckTargets.RunMetafile,
         ["operations"] = OperationsTarget.Run,
     };
 
@@ -156,7 +159,9 @@ internal static class Program
                 "docxlayout" => LayoutTargets.WriteDocxSeeds(args[2]),
                 "pptxlayout" => LayoutTargets.WritePptxSeeds(args[2]),
                 "xlsxprint" => SheetRenderTarget.WriteWorkbookSeeds(args[2]),
-                "metafile" => MetafileTarget.WriteSeeds(args[2]),
+                "metafile" or "checkmetafile" => MetafileTarget.WriteSeeds(args[2]),
+                "checkzip" => CheckTargets.WriteZipSeeds(args[2]),
+                "checkpicture" => CheckTargets.WritePictureSeeds(args[2]),
                 "operations" => OperationsTarget.WriteSeeds(args[2]),
                 "vbacompress" or "vbadir" or "vbaproject" or "vbaremove" => VbaTarget.WriteSeeds(args[2]),
                 _ => 2,

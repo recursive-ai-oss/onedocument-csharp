@@ -27,4 +27,20 @@ public class EvaluateFormulaTests
         Assert.Equal(CalcError.Name, wb.EvaluateFormula("(((", s, 1, 1, 1, 1).Error);
         Assert.Equal(7, s["C1"].Number);
     }
+
+    [Fact]
+    public void ARangeFormulaWorksOnAWorkbookThatWasOnlyOpened()
+    {
+        using var saved = new MemoryStream();
+        using (Workbook wb = Workbook.Create())
+        {
+            wb.Sheets[0]["A1"].SetNumber(2);
+            wb.Sheets[0]["A2"].SetNumber(5);
+            wb.SaveAs(saved, OfficeFormat.Xlsx);
+        }
+
+        saved.Position = 0;
+        using Workbook opened = Workbook.Open(saved);
+        Assert.Equal(7, opened.EvaluateFormula("SUM(A:A)", opened.Sheets[0], 1, 3, 1, 3).Number);
+    }
 }

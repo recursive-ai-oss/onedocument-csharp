@@ -3,13 +3,14 @@ using System.Text;
 using RecursiveAI.OneDocument.IO;
 using RecursiveAI.OneDocument.Markup;
 using RecursiveAI.OneDocument.Packaging;
+using RecursiveAI.OneDocument.TextExtraction;
 
 namespace RecursiveAI.OneDocument.Redaction;
 
 // Removes matches from every part of an OPC package (and, recursively, from packages embedded in it).
 internal static class PackageRedactor
 {
-    private const string ThumbnailType = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";
+    internal const string ThumbnailType = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";
 
     public static void Run(OpcPackage package, RedactionContext ctx, string prefix, int depth)
     {
@@ -24,10 +25,18 @@ internal static class PackageRedactor
             DropThumbnails(package, ctx, prefix);
         }
 
+        HiddenStyles hidden = StylesThatHide(package, ctx);
+        var changedPackages = new List<string>();
         foreach (IPackagePart part in package.Parts.ToArray())
         {
-            Part(package, part, ctx, prefix, depth);
+            if (Part(package, part, hidden, ctx, prefix, depth))
+            {
+                changedPackages.Add(part.Name);
+            }
         }
+
+        PackageRepair.Run(package, ctx, prefix);
+        ObjectPreviews(package, changedPackages, ctx, prefix);
 
         Relationships(package, ctx, prefix);
         foreach (IPackagePart part in package.Parts)
@@ -38,6 +47,33 @@ internal static class PackageRedactor
             }
         }
     }
+
+    // A WordprocessingML styles part (the main document's, a glossary's, the one with effects).
+    internal static bool IsStylesPart(string name, string contentType) =>
+        name.EndsWith("styles.xml", StringComparison.OrdinalIgnoreCase) || name.EndsWith("stylesWithEffects.xml", StringComparison.OrdinalIgnoreCase)
+        || contentType.EndsWith("styles+xml", StringComparison.OrdinalIgnoreCase) || contentType.EndsWith("stylesWithEffects+xml", StringComparison.OrdinalIgnoreCase);
+
+    private static HiddenStyles StylesThatHide(OpcPackage package, RedactionContext ctx)
+    {
+        var hidden = new HiddenStyles();
+        foreach (IPackagePart part in package.Parts)
+        {
+            if (IsStylesPart(part.Name, part.ContentType)
+                && MarkupDocument.TryParse(part.GetBytes().ToArray(), out MarkupDocument? doc, new OpenContext(ctx.Limits), part.Name) && doc is not null
+                && !doc.Root.IsNull && Ns.Classify(doc.Root.NamespaceUriBytes) == NsKind.Wml)
+            {
+                hidden.Add(doc.Root);
+            }
+
+            hidden.DrawingCapitals |= SetsCapitals(part.GetBytes().Span);
+        }
+
+        return hidden;
+    }
+
+    // ECMA-376 Part 1 §20.1.10.79: the cap attribute of DrawingML run properties.
+    internal static bool SetsCapitals(ReadOnlySpan<byte> part) =>
+        part.IndexOf("cap=\"all\""u8) >= 0 || part.IndexOf("cap=\"small\""u8) >= 0 || part.IndexOf("cap='all'"u8) >= 0 || part.IndexOf("cap='small'"u8) >= 0;
 
     private static void DropThumbnails(OpcPackage package, RedactionContext ctx, string prefix)
     {
@@ -65,6 +101,28 @@ internal static class PackageRedactor
             package.SetRelationships(null, keep);
         }
 
+        // A part's own thumbnail shows that part as it was.
+        foreach (IPackagePart owner in package.Parts.ToArray())
+        {
+            IReadOnlyList<Relationship> own = package.GetRelationships(owner.Name);
+            if (!own.Any(static r => r.Type == ThumbnailType))
+            {
+                continue;
+            }
+
+            foreach (Relationship r in own.Where(static r => r.Type == ThumbnailType))
+            {
+                if (RedactionSupport.RelatedPart(package, owner.Name, r.Id) is { } target)
+                {
+                    package.RemovePart(target);
+                }
+
+                ctx.Report.Add("thumbnail", prefix + r.Target, 1);
+            }
+
+            package.SetRelationships(owner.Name, [.. own.Where(static r => r.Type != ThumbnailType)]);
+        }
+
         // A preview image that nothing points to is still a picture of the first page.
         foreach (IPackagePart part in package.Parts.ToArray())
         {
@@ -76,13 +134,14 @@ internal static class PackageRedactor
         }
     }
 
-    private static void Part(OpcPackage package, IPackagePart part, RedactionContext ctx, string prefix, int depth)
+    // True when the part is an embedded package in which something was removed.
+    private static bool Part(OpcPackage package, IPackagePart part, HiddenStyles hidden, RedactionContext ctx, string prefix, int depth)
     {
         string location = prefix + part.Name;
         byte[] bytes = part.GetBytes().ToArray();
         if (bytes.Length == 0)
         {
-            return;
+            return false;
         }
 
         if (BinaryText.IsZip(bytes))
@@ -91,7 +150,8 @@ internal static class PackageRedactor
             {
                 using var nested = OpcPackage.Open(new MemoryStream(bytes, writable: false), new OpenContext(ctx.Limits), leaveOpen: false);
                 Run(nested, ctx, location + "!", depth + 1);
-                if (nested.IsModified)
+                bool modified = nested.IsModified;
+                if (modified)
                 {
                     using var output = new MemoryStream();
                     nested.WriteTo(output);
@@ -111,7 +171,7 @@ internal static class PackageRedactor
                     ctx.Report.Add("zip-metadata", location, 1);
                 }
 
-                return;
+                return modified;
             }
             catch (OfficeException)
             {
@@ -121,13 +181,27 @@ internal static class PackageRedactor
 
         if (LooksLikeXml(part, bytes) && MarkupDocument.TryParse(bytes, out MarkupDocument? doc, new OpenContext(ctx.Limits), part.Name) && doc is not null)
         {
-            new XmlRedactor(ctx, location, Category(part.Name)).Run(doc);
+            MarkupDocument stored = doc;
+            if (SplitText.Join(doc.DocumentNode, (element, joined) => HoldsMatch(element, joined, ctx)))
+            {
+                bytes = doc.ToArray();
+                part.SetBytes(bytes);
+                doc = MarkupDocument.Parse(bytes, new OpenContext(ctx.Limits), part.Name);
+            }
+
+            var redactor = new XmlRedactor(ctx, hidden, location, Category(part.Name)) { Labels = prefix.Length == 0 ? ctx.LabelsFor(part.Name, stored, doc) : null };
+            redactor.Run(doc);
+            foreach (string id in redactor.StalePreviews)
+            {
+                StalePreview(package, part.Name, id, ctx, prefix);
+            }
+
             if (doc.IsModified)
             {
                 part.SetBytes(doc.ToArray());
             }
 
-            return;
+            return false;
         }
 
         if (IsXmlType(part.ContentType))
@@ -135,7 +209,98 @@ internal static class PackageRedactor
             ctx.Report.Gap("redaction.part-not-xml", location, "The part is declared as XML but is not well-formed; it was searched as raw bytes only.");
         }
 
+        if (PlainText.Is(part.ContentType) && PlainText.TryDecode(bytes, out string plain, out System.Text.Encoding encoding))
+        {
+            // Matched as characters, so a pattern or a name outside ASCII is found, and written back in the same encoding.
+            int count = ctx.Apply(plain, false, location, out string redacted);
+            if (count > 0)
+            {
+                part.SetBytes((byte[])[.. encoding.GetPreamble(), .. encoding.GetBytes(redacted)]);
+                ctx.Report.Add("text", location, count);
+            }
+
+            return false;
+        }
+
         Opaque(part, bytes, ctx, location);
+        return false;
+    }
+
+    // Would the later passes find a match in this text, in any of the ways they decode it?
+    private static bool HoldsMatch(MarkupNode element, string text, RedactionContext ctx)
+    {
+        if (ctx.Matches(text))
+        {
+            return true;
+        }
+
+        if (OoxmlText.IsSmlNode(element))
+        {
+            string decoded = EncodedText.DecodeX(text);
+            if (ctx.Matches(decoded) || (ReadingCheck.IsHeaderOrFooter(element) && ctx.Matches(ReadingCheck.WithoutCodes(decoded))))
+            {
+                return true;
+            }
+        }
+
+        return EncodedText.TryDecodeBase64(text, out byte[] bytes)
+            && ctx.Plan.Matches.Any(m => !m.IsRegex && BinaryText.Holds(bytes, m.PatternText));
+    }
+
+    // The relationship ids of the pictures referred to inside an element.
+    public static IEnumerable<string> PictureIds(MarkupNode element)
+    {
+        foreach (MarkupNode e in RedactionSupport.Descendants(element))
+        {
+            if (e.LocalNameString is "blip" or "imagedata" or "objectPr" && (RedactionSupport.Attr(e, "embed") ?? RedactionSupport.Attr(e, "id")) is { } id)
+            {
+                yield return id;
+            }
+        }
+    }
+
+    private static void StalePreview(OpcPackage package, string owner, string id, RedactionContext ctx, string prefix)
+    {
+        if (RedactionSupport.RelatedPart(package, owner, id) is { } picture)
+        {
+            ctx.Report.Unchecked("redaction.unchecked", prefix + picture, "A picture that may show content as it was before matches were removed (used by " + owner + ").");
+        }
+    }
+
+    // An embedded object is drawn by a picture of its content; when matches were removed from the content, the picture still shows them.
+    private static void ObjectPreviews(OpcPackage package, List<string> changed, RedactionContext ctx, string prefix)
+    {
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        foreach (IPackagePart owner in package.Parts.ToArray())
+        {
+            var ids = package.GetRelationships(owner.Name)
+                .Where(r => r.TargetMode == RelationshipTargetMode.Internal && RedactionSupport.RelatedPart(package, owner.Name, r.Id) is { } target && changed.Contains(target, StringComparer.OrdinalIgnoreCase))
+                .Select(static r => r.Id).ToHashSet(StringComparer.Ordinal);
+            if (ids.Count == 0 || !MarkupDocument.TryParse(owner.GetBytes(), out MarkupDocument? doc, new OpenContext(ctx.Limits), owner.Name) || doc is null)
+            {
+                continue;
+            }
+
+            foreach (MarkupNode user in RedactionSupport.Descendants(doc.Root).Where(e => RedactionSupport.Attr(e, "id") is { } v && ids.Contains(v)).ToArray())
+            {
+                for (MarkupNode n = user; !n.IsNull; n = n.Parent)
+                {
+                    if (n.LocalNameString is "object" or "graphicFrame" or "oleObject")
+                    {
+                        foreach (string picture in PictureIds(n))
+                        {
+                            StalePreview(package, owner.Name, picture, ctx, prefix);
+                        }
+
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     // Does a comment, an extra field or a name in the zip headers of a nested package hold a literal match?
@@ -146,7 +311,7 @@ internal static class PackageRedactor
             byte[] slice = zip.AsSpan(r.Start, r.Length).ToArray();
             foreach (RedactionMatch m in ctx.Plan.Matches)
             {
-                if (!m.IsRegex && BinaryText.Needles(m.PatternText).Any(n => BinaryText.Find(slice, n.Needle).Any()))
+                if (!m.IsRegex && BinaryText.Holds(slice, m.PatternText))
                 {
                     return true;
                 }
