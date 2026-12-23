@@ -431,7 +431,7 @@ internal static class RenderCommand
 
         try
         {
-            if (OutputFile.IsSameFile(args[1], args[0]) && !OutputFile.KeepsFormat(args[0], args[1]))
+            if (OutputFile.IsSameFile(args[1], args[0]))
             {
                 return OutputFile.WouldReplaceInput(error, args[1], args[0]);
             }

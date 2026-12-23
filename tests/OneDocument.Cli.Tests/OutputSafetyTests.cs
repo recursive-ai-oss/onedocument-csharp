@@ -99,7 +99,7 @@ public sealed class OutputSafetyTests : IDisposable
         File.CreateSymbolicLink(At("doc.pdf"), "a.docx");
         Refused(doc, "convert", doc, At("doc.pdf"));
         Refused(doc, "render", doc, "-o", At("doc.pdf"));
-        Assert.Equal(0, Run("convert", doc, doc).Code);
+        Refused(doc, "convert", doc, doc);
         Assert.Equal(0, Run("sanitize", doc, doc).Code);
 
         // A document under a misleading name is still a document.
