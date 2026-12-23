@@ -4,34 +4,48 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Fixed
+## [1.0.4] - 2026-12-23
 
-- Redaction: the report now says `redaction.region-short-values` whenever a region removed a value of one or two characters, also when the same characters stand inside a longer text.
-- Redaction: with regions only, each picture, sound and video is listed as `redaction.not-read` with its place, as with matches.
-- Redaction: text in the extra fields of a zip entry is removed. Only the zip64 sizes are kept.
-- Redaction: the guide said text of five or more characters counts anywhere after a region removed it; it is six or more.
+This release fixes files that can end your process and sanitising that left content behind. If you open files from others, update.
+
+**Check workbooks you sanitised with 1.0.0 to 1.0.3.** If a sheet had hidden rows or columns in a table or PivotTable, they were shown with their contents and reported as removed. This version leaves them hidden and lists them as kept: delete their contents in a spreadsheet program, then sanitise the original again. Visible form controls (buttons, check boxes, lists) were deleted: sanitise again from the original.
+
+### Files that end the process
+
+- **Any of 1.0.0 to 1.0.3 can be ended by a small, specially made file.** Opening or converting it overflowed the stack, and an application cannot catch that. The causes: long directory chains in an embedded compound file when redacting, very long formulas (also in `.xls` and `.xlsb`), names that refer to each other, nested values in document properties, table depths claimed by `.doc` files, chains of styles or related parts when documents or slides are appended or copied, pivot tables with thousands of row fields and charts with endless category levels. Each now ends in `OfficeLimitException`, a defect with its place, or an error value.
+- Appending, splitting, inserting and duplicating now follow at most `OfficeLimits.MaxRecursionDepth` (256) styles based on or naming each other, or parts below one another, and `.doc` tables and chart categories nest at most that deep.
+- Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
 - RTF: `OfficeLimits.MaxRecursionDepth` now takes effect. A file whose groups nest deeper is refused with `OfficeLimitException` instead of being read in part, a lower limit than 16 counts, and a higher one counts up to 1000. A redaction of a file that holds such RTF is not reported as verified.
+
+### Sanitising and inspection
+
+All of these are in 1.0.0 to 1.0.3.
+
+- **Visible form controls of a sheet (buttons, check boxes, lists and the like) were removed as hidden shapes**, because Excel marks their drawing shapes as hidden. They now stay. A control that is really hidden is listed as kept. If you sanitised a workbook with form controls, sanitise it again from the original.
+- Hidden rows and columns that run through a table or PivotTable, including ones of zero height or width and the cells beside the table, stay hidden and are listed as kept, with the sheet and range.
+- An XML part that is not well-formed and of a kind no category reads stayed without being named. Every such part is now a kept item, and inspection names it.
+- A part named only by a relationship of an unknown type stayed without being named, as did one labelled only as general XML where its kind is recognised by the label. Both are now kept items, and inspection names them.
+- These stayed although their category read as removed or as nothing found, and are now removed: session ids in styles; the user name on a PivotTable cache; files a sheet is published to; headers of macro and dialog sheets, their drawing pictures, chart print headers, and headers holding only a symbol; collapsed marks outside the main text; cells without a position in hidden columns; validation and format rules of cleared cells kept in the extension list; note text left in a drawing; hidden legacy shapes and hidden shapes on charts; the frame and fallback picture of an add-in.
+- These stayed without being named, and are now listed as kept: digital signatures; users of protected ranges; XML maps, sheet custom properties and smart tags; ink in legacy shapes; co-authoring conflict marks; hidden rows that a chart or PivotTable cache copies, hidden rows of macro and dialog sheets and rows or columns hidden by default; strings that could not be matched to cleared cells; off-slide shapes inside a group and pictures of off-slide placeholders.
+- A hidden sheet is now kept when a newer kind of chart or a PivotTable source naming one of its tables still copies from it.
+- Inspection: external addresses of other kinds than before, embedded packages stored elsewhere than usual, and imports into headers are now reported.
+
+### Redaction
+
+- The report now says `redaction.region-short-values` whenever a region removed a value of one or two characters, also when the same characters stand inside a longer text.
+- With regions only, each picture, sound and video is listed as `redaction.not-read` with its place, as with matches.
+- Text in the extra fields of a zip entry is removed. Only the zip64 sizes are kept.
+- The guide said text of five or more characters counts anywhere after a region removed it; it is six or more.
+
+### Workbooks and documents in the older formats
+
+- XLS, DOC and PPT: 1.0.0 to 1.0.3 could convert a file saved by Office with a broken list of sheet or part names in its document properties, and Excel then did not open the converted workbook. Convert such files again from the original. Lists that do not agree are now left out and named in the loss report.
+- XLS: a sheet saved without printer settings was converted with a print scale the file does not define (such as 290%). The scale is now left at its default, as the paper size and orientation already were.
 - Text boxes and other drawn shapes with text in `.xls` workbooks were dropped on conversion without an entry in the loss list. They are now kept, with their text, position, size, character formatting, fill, line, alignment and rotation, when saved as `.xlsx`, `.xlsb` or `.xls`. A damaged text record is reported as `biff.text-object-damaged`.
 - Shapes with text inside a group of an `.xls` workbook were lost. Groups now stay groups, with their pictures, when saved as `.xlsx`, `.xlsb` or `.xls`. A shape whose text follows a cell keeps that link. Loss entries name the shape, and name the macro a kept object ran and a drop-down form control.
 - In `.xls` workbooks saved by Excel with many drawn objects, the objects after the first few were lost without an entry, and pictures could be lost when the picture store was large. A drawing that holds fewer shapes than it counts is now reported as `biff.drawing-shapes-missing` and in the loss list.
 - Drawn objects of an `.xls` workbook that are not carried (shapes without text, lines, groups, WordArt, form controls) are all named in the loss list with their sheet and anchor cell, including on sheets that also hold pictures.
 - Saving a workbook with text boxes as `.xls` keeps them, and saving as `.xls` or `.ods` names every other drawn shape with its sheet and anchor cell.
-- A file could end the process with a stack overflow, which cannot be caught: long directory chains in an embedded compound file when redacting, very long formulas (also in `.xls` and `.xlsb`), names that refer to each other, nested values in document properties, table depths claimed by `.doc` files, chains of styles or related parts when documents or slides are appended or copied, pivot tables with thousands of row fields and charts with endless category levels. Each now ends in `OfficeLimitException`, a defect with its place, or an error value.
-- Appending, splitting, inserting and duplicating now follow at most `OfficeLimits.MaxRecursionDepth` (256) styles based on or naming each other, or parts below one another, and `.doc` tables and chart categories nest at most that deep.
-- Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
-- XLS: a sheet saved without printer settings was converted with a print scale the file does not define (such as 290%). The scale is now left at its default, as the paper size and orientation already were.
-- XLS, DOC and PPT: 1.0.0 to 1.0.3 could convert a file saved by Office with a broken list of sheet or part names in its document properties, and Excel then did not open the converted workbook. Convert such files again from the original. Lists that do not agree are now left out and named in the loss report.
-**Sanitise again, or check by hand, any spreadsheet with hidden rows or columns in a table or PivotTable that you sanitised with 1.0.0 to 1.0.3.** Those versions showed them, contents and all, and reported them as removed.
-
-- Sanitising (1.0.0 to 1.0.3): hidden rows and columns that run through a table or PivotTable, including ones of zero height or width and the cells beside the table, stay hidden and are listed as kept, with the sheet and range.
-- Sanitising (1.0.0 to 1.0.3): an XML part that is not well-formed and of a kind no category reads stayed without being named. Every such part is now a kept item, and inspection names it.
-- Sanitising (1.0.0 to 1.0.3): a part named only by a relationship of an unknown type stayed without being named, as did one labelled only as general XML where its kind is recognised by the label. Both are now kept items, and inspection names them.
-- Sanitising (1.0.0 to 1.0.3): these stayed although their category read as removed or as nothing found, and are now removed: session ids in styles; the user name on a PivotTable cache; files a sheet is published to; headers of macro and dialog sheets, their drawing pictures, chart print headers, and headers holding only a symbol; collapsed marks outside the main text; cells without a position in hidden columns; validation and format rules of cleared cells kept in the extension list; note text left in a drawing; hidden legacy shapes and hidden shapes on charts; the frame and fallback picture of an add-in.
-- Sanitising (1.0.0 to 1.0.3): these stayed without being named, and are now listed as kept: digital signatures; users of protected ranges; XML maps, sheet custom properties and smart tags; ink in legacy shapes; co-authoring conflict marks; hidden rows that a chart or PivotTable cache copies, hidden rows of macro and dialog sheets and rows or columns hidden by default; strings that could not be matched to cleared cells; off-slide shapes inside a group and pictures of off-slide placeholders.
-- Sanitising (1.0.0 to 1.0.3): a hidden sheet is now kept when a newer kind of chart or a PivotTable source naming one of its tables still copies from it.
-- Sanitising (1.0.0 to 1.0.3): **visible form controls of a sheet (buttons, check boxes, lists and the like) were removed as hidden shapes**, because Excel marks their drawing shapes as hidden. They now stay. A control that is really hidden is listed as kept. If you sanitised a workbook with form controls, sanitise it again from the original.
-- Inspection (1.0.0 to 1.0.3): external addresses of other kinds than before, embedded packages stored elsewhere than usual, and imports into headers are now reported.
-
 ## [1.0.3] - 2026-12-23
 
 **Redact again from the original any file you redacted with 1.0.0, 1.0.1 or 1.0.2.** In those versions the text could stay in the file, even when the report said `Verified`.
