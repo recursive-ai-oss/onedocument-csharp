@@ -35,7 +35,9 @@ public enum RtfTokenKind
 public sealed class RtfReaderOptions
 {
     /// <summary>The deepest group nesting accepted. Default 1000. Reading stops there with <see cref="RtfDefectKind.NestingLimitExceeded"/>.</summary>
-    public int MaxGroupDepth { get; init; } = 1000;
+    public int MaxGroupDepth { get; init; } = DefaultMaxGroupDepth;
+
+    internal const int DefaultMaxGroupDepth = 1000;
 }
 
 /// <summary>

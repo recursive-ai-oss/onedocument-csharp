@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Redaction: the report now says `redaction.region-short-values` whenever a region removed a value of one or two characters, also when the same characters stand inside a longer text.
+- Redaction: with regions only, each picture, sound and video is listed as `redaction.not-read` with its place, as with matches.
+- Redaction: text in the extra fields of a zip entry is removed. Only the zip64 sizes are kept.
+- Redaction: the guide said text of five or more characters counts anywhere after a region removed it; it is six or more.
+- RTF: `OfficeLimits.MaxRecursionDepth` now takes effect. A file whose groups nest deeper is refused with `OfficeLimitException` instead of being read in part, a lower limit than 16 counts, and a higher one counts up to 1000. A redaction of a file that holds such RTF is not reported as verified.
+
 ## [1.0.3] - 2026-12-23
 
 **Redact again from the original any file you redacted with 1.0.0, 1.0.1 or 1.0.2.** In those versions the text could stay in the file, even when the report said `Verified`.

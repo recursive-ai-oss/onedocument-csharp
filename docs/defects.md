@@ -373,7 +373,7 @@ Reported in `ContentBindingReport.Warnings`. See `docx-content-controls.md`.
 | `rtf.truncated-token` | repaired | The input ended inside a control word or escape. |
 | `rtf.unbalanced-group-end` | repaired | A `}` without a `{`; ignored. |
 | `rtf.unclosed-groups` | repaired | The input ended with groups still open; they are closed at the end. |
-| `rtf.nesting-limit-exceeded` | dropped | Group nesting reached the limit (`MaxRecursionDepth`, at most 1000); reading stopped there. |
+| `rtf.nesting-limit-exceeded` | dropped | Group nesting reached `MaxGroupDepth` of the RTF readers (`RtfTree`, `RtfHtmlConverter`, `RtfDeencapsulator`); reading stopped there. Opening RTF as a document raises `OfficeLimitException` instead. |
 | `rtf.content-limit-exceeded` | dropped | The file holds more nodes than `MaxRecordCount` allows; the rest is ignored. |
 | `rtf.invalid-picture-data` | dropped | Picture data is empty, not valid for its declared format or not a format that can be carried; the picture is left out. |
 | `rtf.picture-limit-exceeded` | dropped | A picture exceeds `MaxPartSize`, or the pictures together exceed `MaxAllocationBytes`; it is left out. |

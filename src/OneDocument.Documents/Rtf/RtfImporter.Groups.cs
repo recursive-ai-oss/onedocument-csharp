@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Rtf;
@@ -191,6 +192,7 @@ internal sealed partial class RtfImporter
 
     private void ReadFontItems(RtfNode container, ref FontEntry? cur, StringBuilder name, List<byte> bytes)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         foreach (RtfNode n in container.Children)
         {
             switch (n.Kind)

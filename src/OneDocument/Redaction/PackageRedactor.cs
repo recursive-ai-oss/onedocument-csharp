@@ -163,7 +163,7 @@ internal static class PackageRedactor
 
                     part.SetBytes(written);
                 }
-                else if (HeaderMatch(bytes, ctx))
+                else if (HeaderMatch(bytes, ctx, location))
                 {
                     byte[] copy = (byte[])bytes.Clone();
                     ZipMetadata.Clear(copy);
@@ -304,17 +304,14 @@ internal static class PackageRedactor
     }
 
     // Does a comment, an extra field or a name in the zip headers of a nested package hold a literal match?
-    private static bool HeaderMatch(byte[] zip, RedactionContext ctx)
+    private static bool HeaderMatch(byte[] zip, RedactionContext ctx, string location)
     {
         foreach (ZipMetadata.Region r in ZipMetadata.Regions(zip))
         {
-            byte[] slice = zip.AsSpan(r.Start, r.Length).ToArray();
-            foreach (RedactionMatch m in ctx.Plan.Matches)
+            // On a copy: this only asks whether anything matches.
+            if (BinaryText.Redact(zip.AsSpan(r.Start, r.Length).ToArray(), ctx, false, location) > 0)
             {
-                if (!m.IsRegex && BinaryText.Holds(slice, m.PatternText))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 

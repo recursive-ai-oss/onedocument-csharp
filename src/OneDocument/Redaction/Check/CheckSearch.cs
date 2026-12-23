@@ -936,6 +936,9 @@ internal sealed class CheckTerms
 
         public int Count => _whole.Count;
 
+        // A value of one or two characters counts only where it is all of a text, so its copies are not judged.
+        public bool HoldsSlight => _whole.Any(static v => v.Length <= 2);
+
         public bool MayHoldDates => _whole.Any(static v => v.Any(char.IsDigit));
 
         public bool PlainAscii => _whole.All(static v => System.Text.Ascii.IsValid(v));

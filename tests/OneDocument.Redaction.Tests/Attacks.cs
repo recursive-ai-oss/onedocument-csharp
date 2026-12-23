@@ -434,9 +434,21 @@ internal static class Attacks
     // in both the local and the central header. APPNOTE 4.6.9.
     private static byte[] ZipWithUnicodePathField(byte[] zip, string secret)
     {
+        byte[] Field(string entry)
+        {
+            byte[] alt = Encoding.UTF8.GetBytes(entry + "-" + secret);
+            return [0x75, 0x70, (byte)(5 + alt.Length), 0, 1, 0, 0, 0, 0, .. alt];
+        }
+
+        return ZipWithExtra(zip, Field, Field);
+    }
+
+    // The same entries, stored, with the given extra fields; with zip64, the sizes stand in a zip64 field in front of them.
+    internal static byte[] ZipWithExtra(byte[] zip, Func<string, byte[]> local, Func<string, byte[]> central, bool zip64 = false)
+    {
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
-        var central = new List<byte[]>();
+        var headers = new List<byte[]>();
         using var source = new System.IO.Compression.ZipArchive(new MemoryStream(zip), System.IO.Compression.ZipArchiveMode.Read);
         foreach (System.IO.Compression.ZipArchiveEntry e in source.Entries)
         {
@@ -452,8 +464,10 @@ internal static class Attacks
                 data = buffer.ToArray();
             }
 
-            byte[] alt = Encoding.UTF8.GetBytes(e.FullName + "-" + secret);
-            byte[] extra = [0x75, 0x70, (byte)(5 + alt.Length), 0, 1, 0, 0, 0, 0, .. alt];
+            byte[] size = zip64 ? [1, 0, 16, 0, .. BitConverter.GetBytes((long)data.Length), .. BitConverter.GetBytes((long)data.Length)] : [];
+            byte[] extra = [.. size, .. local(e.FullName)];
+            byte[] other = [.. size, .. central(e.FullName)];
+            uint stated = zip64 ? uint.MaxValue : (uint)data.Length;
             uint crc = Crc32(data);
             int offset = (int)ms.Position;
             w.Write(0x04034B50u);
@@ -463,8 +477,8 @@ internal static class Attacks
             w.Write((ushort)0);
             w.Write((ushort)0x21);
             w.Write(crc);
-            w.Write(data.Length);
-            w.Write(data.Length);
+            w.Write(stated);
+            w.Write(stated);
             w.Write((ushort)name.Length);
             w.Write((ushort)extra.Length);
             w.Write(name);
@@ -480,23 +494,23 @@ internal static class Attacks
             cw.Write((ushort)0);
             cw.Write((ushort)0x21);
             cw.Write(crc);
-            cw.Write(data.Length);
-            cw.Write(data.Length);
+            cw.Write(stated);
+            cw.Write(stated);
             cw.Write((ushort)name.Length);
-            cw.Write((ushort)extra.Length);
+            cw.Write((ushort)other.Length);
             cw.Write((ushort)0);
             cw.Write((ushort)0);
             cw.Write((ushort)0);
             cw.Write(0u);
             cw.Write(offset);
             cw.Write(name);
-            cw.Write(extra);
+            cw.Write(other);
             cw.Flush();
-            central.Add(c.ToArray());
+            headers.Add(c.ToArray());
         }
 
         int directory = (int)ms.Position;
-        foreach (byte[] c in central)
+        foreach (byte[] c in headers)
         {
             w.Write(c);
         }
@@ -504,9 +518,9 @@ internal static class Attacks
         w.Write(0x06054B50u);
         w.Write((ushort)0);
         w.Write((ushort)0);
-        w.Write((ushort)central.Count);
-        w.Write((ushort)central.Count);
-        w.Write(central.Sum(static c => c.Length));
+        w.Write((ushort)headers.Count);
+        w.Write((ushort)headers.Count);
+        w.Write(headers.Sum(static c => c.Length));
         w.Write(directory);
         w.Write((ushort)0);
         w.Flush();

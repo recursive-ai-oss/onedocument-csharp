@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using RecursiveAI.OneDocument.Rtf;
 
@@ -58,6 +59,7 @@ internal sealed partial class RtfImporter
     // The content of a math group: groups become elements, loose text becomes a run, and control words with a value become properties.
     private string MathChildren(RtfNode g, St st)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var sb = new StringBuilder();
         var text = new StringBuilder();
         var bytes = new List<byte>();

@@ -28,6 +28,8 @@ public sealed partial class Document
         }
     }
 
+    private const int MaxRtfGroupDepth = 1000;
+
     // The reader behind Document.Open for RTF and the registry entry for the format.
     internal static Document OpenRtf(IByteSource source, OpenContext context, string? filePath, CancellationToken cancellationToken)
     {
@@ -53,10 +55,17 @@ public sealed partial class Document
         }
 
         string stream = filePath ?? "rtf";
+        // The importer descends one level of calls per group, so a raised limit stops at what a thread's stack can carry.
+        int maxDepth = Math.Min(context.Limits.MaxRecursionDepth, MaxRtfGroupDepth);
         try
         {
-            var options = new RtfReaderOptions { MaxGroupDepth = Math.Clamp(context.Limits.MaxRecursionDepth, 16, 1000) };
+            var options = new RtfReaderOptions { MaxGroupDepth = maxDepth };
             RtfTree tree = RtfTree.Parse(bytes, options, (int)Math.Min(context.Limits.MaxRecordCount, int.MaxValue));
+            if (System.Linq.Enumerable.FirstOrDefault(tree.Defects, d => d.Kind == RtfDefectKind.NestingLimitExceeded) is { Kind: RtfDefectKind.NestingLimitExceeded } deep)
+            {
+                throw new OfficeLimitException(nameof(OfficeLimits.MaxRecursionDepth), maxDepth, maxDepth + 1L, DefectLocation.InRecord(stream, deep.Offset));
+            }
+
             RtfDefects.ReportTo(tree.Defects, context.Defects, stream);
             if (System.Linq.Enumerable.Any(tree.Defects, d => d.Kind == RtfDefectKind.NotRtf))
             {
@@ -82,6 +91,11 @@ public sealed partial class Document
                 package.Dispose();
                 throw;
             }
+        }
+        catch (InsufficientExecutionStackException ex)
+        {
+            // A thread with a small stack reaches its end before the limit does.
+            throw new OfficeLimitException(nameof(OfficeLimits.MaxRecursionDepth), maxDepth, -1, DefectLocation.InRecord(stream, 0), ex);
         }
         catch (Exception ex) when (ex is not (OfficeException or OperationCanceledException))
         {

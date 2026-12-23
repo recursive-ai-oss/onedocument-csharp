@@ -11,8 +11,7 @@ internal static class ZipMetadata
     private const uint EndOfCentralDirectory = 0x06054B50;
     private const uint CentralHeader = 0x02014B50;
     private const uint LocalHeader = 0x04034B50;
-    private const ushort UnicodePathExtra = 0x7075;
-    private const ushort UnicodeCommentExtra = 0x6375;
+    private const ushort Zip64Extra = 0x0001;
     private const ushort UnusedExtra = 0xF0F0;
 
     public readonly record struct Region(int Start, int Length, string What);
@@ -62,8 +61,9 @@ internal static class ZipMetadata
         return regions;
     }
 
-    // Blanks the comments and the extra fields that carry text (Info-ZIP's second copy of the name or comment) in place; names stay, they are the
-    // part names. Returns the number of comments blanked. A comment becomes spaces, so no offset or length in the file changes.
+    // Blanks the comments and the extra fields in place; names stay, they are the part names. An extra field can hold any bytes, so only the
+    // zip64 sizes, which reading needs, are kept. Returns the number of comments and extra fields blanked that held something of their own.
+    // A comment becomes spaces and an extra field keeps its length, so no offset or length in the file changes.
     public static int Clear(byte[] zip)
     {
         if (!TryFindDirectory(zip, out int eocd, out int count, out int directoryStart))
@@ -90,7 +90,13 @@ internal static class ZipMetadata
                 break;
             }
 
-            ClearExtra(zip.AsSpan(p + 46 + n, m));
+            int zip64 = (IsWide(zip, p + 20) ? 8 : 0) + (IsWide(zip, p + 24) ? 8 : 0) + (local == uint.MaxValue ? 8 : 0)
+                + (BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(p + 34)) == ushort.MaxValue ? 4 : 0);
+            if (ClearExtra(zip.AsSpan(p + 46 + n, m), zip64))
+            {
+                cleared++;
+            }
+
             if (k > 0 && Blank(zip.AsSpan(p + 46 + n + m, k)))
             {
                 cleared++;
@@ -102,7 +108,12 @@ internal static class ZipMetadata
                 int lm = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan((int)local + 28));
                 if (local + 30L + ln + lm <= zip.Length)
                 {
-                    ClearExtra(zip.AsSpan((int)local + 30 + ln, lm));
+                    // A local header holds both sizes or none [APPNOTE 4.5.3]; with a data descriptor the field also says the descriptor is wide.
+                    bool wide = IsWide(zip, (int)local + 18) || IsWide(zip, (int)local + 22) || (zip[(int)local + 6] & 8) != 0;
+                    if (ClearExtra(zip.AsSpan((int)local + 30 + ln, lm), wide ? 16 : 0))
+                    {
+                        cleared++;
+                    }
                 }
             }
 
@@ -128,8 +139,16 @@ internal static class ZipMetadata
         return any;
     }
 
-    private static void ClearExtra(Span<byte> extra)
+    private static bool IsWide(byte[] zip, int at) => BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(at)) == uint.MaxValue;
+
+    // Times, owners and alignment padding are not text; blanking them is no news to the caller.
+    private static bool IsBinaryExtra(ushort id) => id is 0x000A or 0x5455 or 0x5855 or 0x7855 or 0x7875 or 0xA220 or Zip64Extra or UnusedExtra;
+
+    // Rewrites an extra field as the zip64 values it needs followed by one field of zeros under an id nobody uses, which readers skip.
+    private static bool ClearExtra(Span<byte> extra, int zip64Length)
     {
+        bool held = false;
+        byte[]? zip64 = null;
         int at = 0;
         while (at + 4 <= extra.Length)
         {
@@ -140,15 +159,38 @@ internal static class ZipMetadata
                 break;
             }
 
-            if (id is UnicodePathExtra or UnicodeCommentExtra)
+            Span<byte> data = extra.Slice(at + 4, size);
+            if (id == Zip64Extra && zip64 is null && zip64Length > 0)
             {
-                // Info-ZIP keeps a second copy of the file name or comment here. The field stays the same length under an id nobody uses, so readers skip it.
-                extra.Slice(at + 4, size).Clear();
-                BinaryPrimitives.WriteUInt16LittleEndian(extra[at..], UnusedExtra);
+                zip64 = data[..Math.Min(size, zip64Length)].ToArray();
+            }
+            else if (!IsBinaryExtra(id) && data.ContainsAnyExcept((byte)0))
+            {
+                held = true;
             }
 
             at += 4 + size;
         }
+
+        // What is left is not a field at all.
+        held |= extra[at..].ContainsAnyExcept((byte)0);
+        extra.Clear();
+        int next = 0;
+        if (zip64 is not null)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(extra, Zip64Extra);
+            BinaryPrimitives.WriteUInt16LittleEndian(extra[2..], (ushort)zip64.Length);
+            zip64.CopyTo(extra[4..]);
+            next = 4 + zip64.Length;
+        }
+
+        if (extra.Length - next >= 4)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(extra[next..], UnusedExtra);
+            BinaryPrimitives.WriteUInt16LittleEndian(extra[(next + 2)..], (ushort)(extra.Length - next - 4));
+        }
+
+        return held;
     }
 
     private static bool TryFindDirectory(byte[] zip, out int eocd, out int count, out int directoryStart)

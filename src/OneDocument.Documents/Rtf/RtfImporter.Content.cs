@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
@@ -361,6 +362,7 @@ internal sealed partial class RtfImporter
 
     private static RtfNode? FindPict(RtfNode g)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         foreach (RtfNode c in g.Children)
         {
             if (c.Kind == RtfNodeKind.Group)

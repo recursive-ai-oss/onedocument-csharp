@@ -51,6 +51,12 @@ internal sealed class FinalCheck : ICheckSink
                 report.Unchecked("redaction.unrecognised", "match " + index.ToString(System.Globalization.CultureInfo.InvariantCulture), "A match made only of invisible characters cannot be searched for.");
             }
 
+            // Said whether or not a copy is found: inside a longer text such a value is not looked for.
+            if (removed.HoldsSlight)
+            {
+                check.Short();
+            }
+
             if (!CheckZip.IsZip(output))
             {
                 report.Unchecked("redaction.unrecognised", "/", "The written file is not a package.");
@@ -154,7 +160,7 @@ internal sealed class FinalCheck : ICheckSink
         if (!_short)
         {
             _short = true;
-            _report.Gap("redaction.region-short-values", "/", "A region removed values of one or two characters. The same characters stand elsewhere in the file and cannot be told apart from them.");
+            _report.Gap("redaction.region-short-values", "/", "A region removed values of one or two characters. They are too short to tell apart from the same characters elsewhere, so copies of them may remain.");
         }
     }
 

@@ -6,6 +6,7 @@ using RecursiveAI.OneCompress;
 using RecursiveAI.OneDocument.IO;
 using RecursiveAI.OneDocument.Markup;
 using RecursiveAI.OneDocument.Packaging;
+using RecursiveAI.OneDocument.Rtf;
 using RecursiveAI.OneDocument.TextExtraction;
 using RecursiveAI.OneDocument.Vba;
 
@@ -100,7 +101,7 @@ internal sealed partial class RedactionVerifier
                 string type = string.IsNullOrEmpty(contentType) && depth > 0 && Path.GetExtension(entry.Name).ToUpperInvariant() is ".TXT" or ".CSV" or ".TSV" or ".LOG"
                     ? "text/plain" : contentType ?? string.Empty;
                 bool media = type.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) || type.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
-                if (content.Length > 0 && !read && (image || media) && _ctx.Plan.Matches.Count > 0)
+                if (content.Length > 0 && !read && (image || media))
                 {
                     Picture(content, typed, "/" + entry.Name, location, image);
                 }
@@ -226,7 +227,8 @@ internal sealed partial class RedactionVerifier
         Pictures.Content content = image ? Pictures.Inspect(bytes, _ctx.Limits.MaxPartSize, drawn) : Pictures.Content.None;
 
         Drawn(drawn, location);
-        if (content != Pictures.Content.None)
+        // With regions alone there is nothing to search for, and every picture is only listed as not read.
+        if (content != Pictures.Content.None && _ctx.Plan.Matches.Count > 0)
         {
             Unread("redaction.unchecked", location, (content == Pictures.Content.Text ? "A vector picture with text records that cannot be read back as characters" : "A picture in a form that is not searched for text") + " (" + where + ").");
             return;
@@ -343,7 +345,14 @@ internal sealed partial class RedactionVerifier
 
         if (bytes.Length >= 5 && bytes[0] == (byte)'{' && bytes[1] == (byte)'\\' && bytes[2] == (byte)'r' && bytes[3] == (byte)'t' && bytes[4] == (byte)'f')
         {
-            Report(Survivor(RecursiveAI.OneDocument.Rtf.RtfHtmlConverter.Convert(bytes).Text), location, "rtf text");
+            var options = new RtfHtmlOptions { MaxGroupDepth = Math.Min(_ctx.Limits.MaxRecursionDepth, RtfReaderOptions.DefaultMaxGroupDepth) };
+            RtfHtmlResult rtf = RtfHtmlConverter.Convert(bytes, options);
+            if (rtf.Defects.Any(static d => d.Kind == RtfDefectKind.NestingLimitExceeded))
+            {
+                Unread("redaction.depth", location, "RTF groups nest deeper than the recursion limit; the text beyond it was not verified.");
+            }
+
+            Report(Survivor(rtf.Text), location, "rtf text");
             return;
         }
 

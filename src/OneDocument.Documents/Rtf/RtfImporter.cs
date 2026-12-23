@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Rtf;
@@ -99,6 +100,7 @@ internal sealed partial class RtfImporter
 
     private void Walk(RtfNode group, St st, int from)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         IReadOnlyList<RtfNode> kids = group.Children;
         for (int i = from; i < kids.Count; i++)
         {
@@ -249,6 +251,7 @@ internal sealed partial class RtfImporter
 
     private void PlainWalk(RtfNode group, St st)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         foreach (RtfNode n in group.Children)
         {
             switch (n.Kind)
