@@ -90,7 +90,7 @@ public sealed class XlsSheetCursor : ICellCursor
         _recordLimit = _context.Limits.MaxRecordCount;
         SheetName = sheetName;
         _data = owner.OpenData();
-        _rs = new BiffRecordStream(_data);
+        _rs = new BiffRecordStream(_data, _context.Limits, owner.StreamPath);
         _rs.Seek(offset);
         if (!_rs.Read() || _rs.Type is not (0x0809 or 0x0409 or 0x0209 or 0x0009))
         {

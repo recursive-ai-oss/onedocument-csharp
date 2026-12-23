@@ -661,7 +661,7 @@ public sealed class CfbPackage : IPackage
             OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxPartSize), Limits.MaxPartSize, part.Length, DefectLocation.InRecord(part.Name));
             try
             {
-                return new LockedStream(_sync, _reader.OpenEntryStream(part.Source ?? throw new InvalidOperationException("The stream has no source.")));
+                return new LockedStream(_sync, _reader.OpenEntryStream(part.Source ?? throw new InvalidOperationException("The stream has no source.")), part.Name);
             }
             catch (CompressionException ex)
             {

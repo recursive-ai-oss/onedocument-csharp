@@ -1345,7 +1345,7 @@ public sealed class OpcPackage : IOpcPackage
                 OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxTotalUncompressedSize), _owner.Limits.MaxTotalUncompressedSize, _length, DefectLocation.InPart(Name));
                 lock (_owner._sync)
                 {
-                    return new LockedStream(_owner._sync, _owner.OpenSourceStream(this));
+                    return new LockedStream(_owner._sync, _owner.OpenSourceStream(this), Name);
                 }
             }
 

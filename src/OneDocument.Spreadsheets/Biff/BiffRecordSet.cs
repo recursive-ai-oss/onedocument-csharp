@@ -53,7 +53,7 @@ public sealed class BiffRecordSet
     /// <param name="context">Limits and defect sink. <see cref="OfficeLimits.MaxRecordCount"/> bounds the records.</param>
     /// <param name="path">The stream path for defect locations.</param>
     /// <returns>The stream.</returns>
-    /// <exception cref="OfficeLimitException">The stream has more records than <see cref="OfficeLimits.MaxRecordCount"/>.</exception>
+    /// <exception cref="OfficeLimitException">The stream has more records than <see cref="OfficeLimits.MaxRecordCount"/>, or a record larger than <see cref="OfficeLimits.MaxRecordSize"/>.</exception>
     public static BiffRecordSet Parse(ReadOnlyMemory<byte> bytes, OpenContext context, string path = "/")
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -72,6 +72,7 @@ public sealed class BiffRecordSet
                 return new BiffRecordSet(bytes, records, path);
             }
 
+            OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordSize), context.Limits.MaxRecordSize, len, DefectLocation.InRecord(path, pos));
             OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordCount), context.Limits.MaxRecordCount, records.Count + 1L, DefectLocation.InRecord(path, pos));
             records.Add(new BiffRecord(type, pos, len));
             pos += 4 + len;

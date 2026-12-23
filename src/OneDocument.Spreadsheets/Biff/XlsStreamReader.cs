@@ -150,7 +150,7 @@ public sealed class XlsStreamReader : IDisposable
     private void ReadGlobals(bool decrypted)
     {
         using Stream data = OpenData();
-        var rs = new BiffRecordStream(data);
+        var rs = new BiffRecordStream(data, Context.Limits, _path);
         if (!rs.Read() || !IsBof(rs.Type))
         {
             throw new OfficeFormatException(DefectKind.Record, "biff.no-bof", "The stream does not begin with a BOF record.", DefectLocation.InRecord(_path, 0));

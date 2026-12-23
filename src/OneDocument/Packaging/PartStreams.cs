@@ -1,3 +1,6 @@
+using RecursiveAI.OneCompress;
+using RecursiveAI.OneDocument.Diagnostics;
+
 namespace RecursiveAI.OneDocument.Packaging;
 
 /// <summary>A read-only, seekable stream over memory that is not copied.</summary>
@@ -63,7 +66,7 @@ internal sealed class MemoryReadStream(ReadOnlyMemory<byte> memory) : Stream
 /// Passes reads to a stream that belongs to a shared container reader, one read at a time under the container's lock, so several
 /// threads (or several open parts on one thread) never use the reader at once.
 /// </summary>
-internal sealed class LockedStream(object gate, Stream inner) : Stream
+internal sealed class LockedStream(object gate, Stream inner, string part) : Stream
 {
     public override bool CanRead => true;
 
@@ -109,7 +112,15 @@ internal sealed class LockedStream(object gate, Stream inner) : Stream
     {
         lock (gate)
         {
-            return inner.Read(buffer);
+            // The container checks its limits and the data as it goes, long after the stream was opened.
+            try
+            {
+                return inner.Read(buffer);
+            }
+            catch (CompressionException ex)
+            {
+                throw ArchiveErrors.Translate(ex, DefectLocation.InPart(part));
+            }
         }
     }
 
@@ -121,7 +132,14 @@ internal sealed class LockedStream(object gate, Stream inner) : Stream
     {
         lock (gate)
         {
-            return inner.Seek(offset, origin);
+            try
+            {
+                return inner.Seek(offset, origin);
+            }
+            catch (CompressionException ex)
+            {
+                throw ArchiveErrors.Translate(ex, DefectLocation.InPart(part));
+            }
         }
     }
 

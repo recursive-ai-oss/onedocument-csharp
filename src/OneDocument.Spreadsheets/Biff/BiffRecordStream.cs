@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using RecursiveAI.OneDocument.Diagnostics;
 
 namespace RecursiveAI.OneDocument.Spreadsheets.Biff;
 
@@ -18,10 +19,14 @@ internal sealed class BiffRecordStream
     private int _keepFrom;
     private int _dataAt;
     private long _bufferOffset;
+    private readonly OfficeLimits _limits;
+    private readonly string _path;
 
-    public BiffRecordStream(Stream stream)
+    public BiffRecordStream(Stream stream, OfficeLimits limits, string path)
     {
         _stream = stream;
+        _limits = limits;
+        _path = path;
         _bufferOffset = stream.CanSeek ? stream.Position : 0;
     }
 
@@ -57,6 +62,11 @@ internal sealed class BiffRecordStream
 
         int type = BinaryPrimitives.ReadUInt16LittleEndian(_buffer.AsSpan(_start));
         int length = BinaryPrimitives.ReadUInt16LittleEndian(_buffer.AsSpan(_start + 2));
+        if (length > _limits.MaxRecordSize)
+        {
+            OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordSize), _limits.MaxRecordSize, length, DefectLocation.InRecord(_path, _bufferOffset + _start));
+        }
+
         if (!Ensure(4 + length))
         {
             Truncated = true;
