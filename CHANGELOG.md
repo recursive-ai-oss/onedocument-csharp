@@ -21,6 +21,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
 - XLS: a sheet saved without printer settings was converted with a print scale the file does not define (such as 290%). The scale is now left at its default, as the paper size and orientation already were.
 - XLS, DOC and PPT: 1.0.0 to 1.0.3 could convert a file saved by Office with a broken list of sheet or part names in its document properties, and Excel then did not open the converted workbook. Convert such files again from the original. Lists that do not agree are now left out and named in the loss report.
+**Sanitise again, or check by hand, any spreadsheet with hidden rows or columns in a table or PivotTable that you sanitised with 1.0.0 to 1.0.3.** Those versions showed them, contents and all, and reported them as removed.
+
+- Sanitising (1.0.0 to 1.0.3): hidden rows and columns that run through a table or PivotTable, including ones of zero height or width and the cells beside the table, stay hidden and are listed as kept, with the sheet and range.
+- Sanitising (1.0.0 to 1.0.3): an XML part that is not well-formed and of a kind no category reads stayed without being named. Every such part is now a kept item, and inspection names it.
+- Sanitising (1.0.0 to 1.0.3): a part named only by a relationship of an unknown type stayed without being named, as did one labelled only as general XML where its kind is recognised by the label. Both are now kept items, and inspection names them.
 
 ## [1.0.3] - 2026-12-23
 

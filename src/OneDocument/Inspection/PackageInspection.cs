@@ -353,11 +353,18 @@ internal static class PackageInspection
                 if (r.Type.EndsWith("/image", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/oleObject", StringComparison.OrdinalIgnoreCase)
                     || r.Type.EndsWith("/frame", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/subDocument", StringComparison.OrdinalIgnoreCase)
                     || r.Type.EndsWith("/mailMergeSource", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/video", StringComparison.OrdinalIgnoreCase)
-                    || r.Type.EndsWith("/audio", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/media", StringComparison.OrdinalIgnoreCase))
+                    || r.Type.EndsWith("/audio", StringComparison.OrdinalIgnoreCase) || r.Type.EndsWith("/media", StringComparison.OrdinalIgnoreCase)
+                    || !RelationshipTypes.IsKnown(r.Type))
                 {
                     string kind = r.Type[(r.Type.LastIndexOf('/') + 1)..];
                     s.Add(InspectionCategory.ExternalLinks, where, "linked " + kind, 1, InspectionXml.Brief(r.Target, 120));
-                    if (Doing(z, InspectionCategory.ExternalLinks) && owner is not null)
+                    // An address that nothing in its part names by id goes with the other unused relationships.
+                    if (Doing(z, InspectionCategory.ExternalLinks) && owner is not null && s.Package.FindPart(owner) is { } holder
+                        && Inspector.IsMarkup(holder.ContentType) && s.Markup(holder) is { } markup && !Names(markup, r.Id))
+                    {
+                        z!.Removed(InspectionCategory.ExternalLinks, where, "address of a linked " + kind + " that nothing used");
+                    }
+                    else if (Doing(z, InspectionCategory.ExternalLinks))
                     {
                         z!.NotRemoved(InspectionCategory.ExternalLinks, "sanitize.unsupported-construct", where, "A linked " + kind + " is bound to the content that shows it; removing the link would remove or break that content.");
                     }
@@ -370,6 +377,22 @@ internal static class PackageInspection
                 z.Removed(InspectionCategory.RemoteTemplates, owner ?? "/", "attached template", templateIds.Count);
             }
         }
+    }
+
+    private static bool Names(MarkupDocument doc, string id) =>
+        InspectionXml.Descendants(doc.DocumentNode).Any(e => HasValue(e, id));
+
+    private static bool HasValue(MarkupNode e, string value)
+    {
+        foreach (MarkupAttributeRef a in e.Attributes)
+        {
+            if (!a.IsNamespaceDeclaration && a.Value == value)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void WebExtensions(InspectionSession s, SanitizeSession? z)

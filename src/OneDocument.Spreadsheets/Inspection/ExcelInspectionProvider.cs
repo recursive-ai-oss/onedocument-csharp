@@ -27,6 +27,8 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
 
     private static bool Doing(SanitizeSession? z, InspectionCategory c) => z is not null && z.Selected(c);
 
+    private sealed record KeptOnSheet(string Part, InspectionCategory Category, string Code, string Location, string Reason);
+
     private sealed record SheetEntry(MarkupNode Element, string Name, string State, string? Id, IPackagePart? Part, int Index, bool IsMacro);
 
     private static void Run(InspectionSession s, SanitizeSession? z)
@@ -55,12 +57,23 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         PersonalInformation(s, z, main, wb);
         WorkbookProperties(s, z, main, wb, sheets);
         HeadersFooters(s, z, sheets);
-        bool changed = HiddenRowsColumns(s, z, sheets);
+        var kept = new List<KeptOnSheet>();
+        bool changed = HiddenRowsColumns(s, z, sheets, kept);
         DataConnections(s, z);
         changed |= ExternalLinks(s, z, main, wb, sheets);
 
         // Sheet and name removal comes last: it needs the other edits flushed so that the reference check sees the final formulas.
         changed |= HiddenSheetsAndNames(s, z, main, sheets);
+
+        // What stays on a sheet is recorded only now: a sheet that was just removed holds nothing any more.
+        foreach (KeptOnSheet k in kept)
+        {
+            if (z is not null && z.Package.FindPart(k.Part) is not null)
+            {
+                z.NotRemoved(k.Category, k.Code, k.Location, k.Reason);
+            }
+        }
+
         if (z is not null && changed)
         {
             TidyAfterRemoval(z);
@@ -602,7 +615,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         return sb.ToString();
     }
 
-    private static bool HiddenRowsColumns(InspectionSession s, SanitizeSession? z, List<SheetEntry> sheets)
+    private static bool HiddenRowsColumns(InspectionSession s, SanitizeSession? z, List<SheetEntry> sheets, List<KeptOnSheet> kept)
     {
         bool doing = Doing(z, InspectionCategory.HiddenRowsColumns);
         bool changed = false;
@@ -676,7 +689,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 s.Add(InspectionCategory.HiddenRowsColumns, sh.Name + "!default row height", "rows hidden by default");
                 if (doing)
                 {
-                    z!.NotRemoved(InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name + "!default row height", "The sheet hides rows by default.");
+                    kept.Add(new KeptOnSheet(sh.Part!.Name, InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name + "!default row height", "The sheet hides rows by default."));
                 }
             }
 
@@ -685,41 +698,54 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 continue;
             }
 
-            // Office shows, and does not delete, hidden rows and columns that belong to a table or a PivotTable. The same here.
+            // Rows and columns through a table or a PivotTable are left as they are, hidden, and named as kept: clearing their cells would
+            // break the table, and showing them would put on screen what was meant to be out of sight.
             List<(int C1, int R1, int C2, int R2)> guarded = GuardedRanges(z!, sh.Part!);
             var clearRows = new HashSet<int>();
-            var showOnlyRows = new List<MarkupNode>();
-            for (int i = 0; i < rowEls.Count; i++)
+            var keptRows = new List<int>();
+            foreach (int rn in rowNumbers)
             {
-                if (guarded.Any(g => rowNumbers[i] >= g.R1 && rowNumbers[i] <= g.R2))
+                if (guarded.Any(g => rn >= g.R1 && rn <= g.R2))
                 {
-                    showOnlyRows.Add(rowEls[i]);
+                    keptRows.Add(rn);
                 }
                 else
                 {
-                    clearRows.Add(rowNumbers[i]);
+                    clearRows.Add(rn);
                 }
             }
 
             var clearCols = new List<(int Min, int Max)>();
-            var showOnlyCols = new List<MarkupNode>();
+            var clearColElements = new List<MarkupNode>();
+            var keptCols = new List<(int Min, int Max)>();
             foreach ((int mn, int mx, MarkupNode el) in colRanges)
             {
                 if (guarded.Any(g => mn <= g.C2 && mx >= g.C1))
                 {
-                    showOnlyCols.Add(el);
+                    keptCols.Add((mn, mx));
                 }
                 else
                 {
                     clearCols.Add((mn, mx));
+                    clearColElements.Add(el);
                 }
+            }
+
+            if (keptRows.Count > 0)
+            {
+                KeepHidden(kept, sh, "!rows " + Ranges(keptRows, n => n.ToString(CultureInfo.InvariantCulture)), "rows");
+            }
+
+            if (keptCols.Count > 0)
+            {
+                KeepHidden(kept, sh, "!columns " + string.Join(", ", keptCols.Select(c => ColumnLetters(c.Min) + (c.Max > c.Min ? ":" + ColumnLetters(c.Max) : string.Empty))), "columns");
             }
 
             // ECMA-376 Part 1 §18.3.1.40 (f): a shared formula's master cell carries ref and the text; dependents carry only si. A master
             // that is cleared with dependents that stay would leave them without a formula, so such a sheet is left alone.
             if (HasSharedConflict(data, clearRows, clearCols))
             {
-                z!.NotRemoved(InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name, "A shared formula starts in a hidden row or column and continues in visible cells.");
+                kept.Add(new KeptOnSheet(sh.Part!.Name, InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name, "A shared formula starts in a hidden row or column and continues in visible cells."));
                 continue;
             }
 
@@ -744,7 +770,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                         }
                     }
 
-                    if (IsHiddenRow(r))
+                    if (clearRow)
                     {
                         Show(r, "ht"u8, "ht", "customHeight");
                         r.RemoveAttribute("hidden");
@@ -752,28 +778,30 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 }
             }
 
-            foreach ((int _, int _, MarkupNode el) in colRanges)
+            foreach (MarkupNode el in clearColElements)
             {
                 Show(el, "width"u8, "width", "customWidth");
                 el.RemoveAttribute("hidden");
             }
 
             int cleared = clearRows.Count + clearCols.Sum(c => c.Max - c.Min + 1);
-            int shown = showOnlyRows.Count + showOnlyCols.Count;
             changed |= cleared > 0;
             if (cleared > 0)
             {
                 z!.Removed(InspectionCategory.HiddenRowsColumns, sh.Name, "hidden rows and columns cleared and shown (contents removed; rows and columns keep their positions so references stay valid)", cleared);
             }
-
-            if (shown > 0)
-            {
-                z!.Removed(InspectionCategory.HiddenRowsColumns, sh.Name, "hidden rows and columns of a table or PivotTable shown (contents kept)", shown);
-            }
         }
 
         return changed;
     }
+
+    private static void KeepHidden(List<KeptOnSheet> kept, SheetEntry sh, string where, string what) =>
+        kept.Add(new KeptOnSheet(
+            sh.Part!.Name,
+            InspectionCategory.HiddenRowsColumns,
+            "sanitize.referenced",
+            sh.Name + where,
+            "These hidden " + what + " run through a table or PivotTable and are left hidden with their contents. Delete them or their contents in a spreadsheet program, then sanitise again."));
 
     // The text of a cleared cell can also be stored beside the cell: in a hyperlink, a data-validation list or a conditional format that
     // applies only to cleared cells. Those go with the cell.
@@ -932,7 +960,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         foreach (MarkupNode r in InspectionXml.Children(data))
         {
             _ = int.TryParse(InspectionXml.Attr(r, "r"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int rn);
-            bool hiddenRow = clearRows.Contains(rn) && InspectionXml.AttrTrue(r, "hidden"u8);
+            bool hiddenRow = clearRows.Contains(rn) && IsHiddenRow(r);
             foreach (MarkupNode c in InspectionXml.Children(r))
             {
                 bool removed = hiddenRow || InColumns(c, cols);

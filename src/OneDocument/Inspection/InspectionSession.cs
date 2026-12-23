@@ -234,6 +234,58 @@ public class InspectionSession
         return result;
     }
 
+    // Parts that no category looks into although they stay in the file: those that only a relationship of an unknown type leads to
+    // (or a part reached that way), and those a known relationship names whose declared type hides what they are from the categories.
+    internal List<(string Name, string Why)> UncheckedParts()
+    {
+        var result = new List<(string, string)>();
+        if (MainPartName is null)
+        {
+            return result;
+        }
+
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var mislabelled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string?>();
+        queue.Enqueue(null);
+        while (queue.Count > 0)
+        {
+            string? source = queue.Dequeue();
+            foreach (Relationship r in Package.GetRelationships(source))
+            {
+                if (!RelationshipTypes.IsKnown(r.Type) || !OpcPackage.TryResolveTarget(source, r, out PartUri t))
+                {
+                    continue;
+                }
+
+                if (RelationshipTypes.NeedsContentType(r.Type) && Package.FindPart(t.Value) is { ContentType: "application/xml" or "text/xml" })
+                {
+                    mislabelled.Add(t.Value);
+                }
+
+                if (known.Add(t.Value))
+                {
+                    queue.Enqueue(t.Value);
+                }
+            }
+        }
+
+        var orphans = new HashSet<string>(UnreachableParts(), StringComparer.OrdinalIgnoreCase);
+        foreach (IPackagePart p in Package.Parts)
+        {
+            if (!known.Contains(p.Name) && !orphans.Contains(p.Name))
+            {
+                result.Add((p.Name, "only a relationship of an unknown type leads to it."));
+            }
+            else if (mislabelled.Contains(p.Name))
+            {
+                result.Add((p.Name, "its content type (" + p.ContentType + ") does not say what it is."));
+            }
+        }
+
+        return result;
+    }
+
     // Relationships that nothing in their source uses but that still name something: removed content leaves behind the address of its
     // hyperlink, its picture, chart or diagram, and a sheet or slide may never have been listed. Only relationships that are used by
     // id count here; the others (styles, theme, comments and the like) are found by their type and always stay.

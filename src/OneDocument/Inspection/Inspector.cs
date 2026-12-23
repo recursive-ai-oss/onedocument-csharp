@@ -90,6 +90,13 @@ public static class Inspector
             Guard(session, kind.ToString(), () => provider.Inspect(session));
         }
 
+        // Every XML part is read, whether or not a category looks at it: a part that cannot be read has to be named.
+        ParseAll(session);
+        foreach ((string name, string why) in session.UncheckedParts())
+        {
+            session.Note(name + " is not checked: " + why);
+        }
+
         List<string> unreachable = session.UnreachableParts();
         if (unreachable.Count > 0)
         {
@@ -131,8 +138,16 @@ public static class Inspector
         return Build(session, format, sourceFormat, kind, notes);
     }
 
+    private static void ParseAll(InspectionSession session)
+    {
+        foreach (IPackagePart part in session.Package.Parts.Where(p => IsMarkup(p.ContentType)).ToList())
+        {
+            session.Markup(part);
+        }
+    }
+
     // XHTML is included content that no category reads, so it counts with the other data that is not markup of the document.
-    private static bool IsMarkup(string contentType) =>
+    internal static bool IsMarkup(string contentType) =>
         (contentType.EndsWith("xml", StringComparison.OrdinalIgnoreCase) && !contentType.Contains("xhtml", StringComparison.OrdinalIgnoreCase))
         || contentType.Contains("vml", StringComparison.OrdinalIgnoreCase);
 
@@ -234,12 +249,21 @@ public static class Sanitizer
             PackageInspection.Run(z, z);
             unreachable = z.Finish();
 
-            // A category cannot be said to be clean when a part could not be read.
-            foreach (string name in z.UnreadableParts.Where(n => package.FindPart(n) is not null))
+            // A category cannot be said to be clean when a part was not looked into.
+            foreach (IPackagePart part in package.Parts.Where(p => Inspector.IsMarkup(p.ContentType)).ToList())
+            {
+                z.Markup(part);
+            }
+
+            List<(string Name, string Why)> unchecked_ = [.. z.UnreadableParts.Where(n => package.FindPart(n) is not null)
+                .Select(n => (n, "The part is not well-formed XML, so it was not checked."))];
+            unchecked_.AddRange(z.UncheckedParts().Where(u => !z.UnreadableParts.Contains(u.Name, StringComparer.OrdinalIgnoreCase))
+                .Select(u => (u.Name, "The part was not checked: " + u.Why)));
+            foreach ((string name, string why) in unchecked_)
             {
                 foreach (InspectionCategory c in options.Categories.Where(c => !InspectionCategories.IsReportOnly(c)))
                 {
-                    z.NotRemoved(c, "sanitize.not-checked", name, "The part is not well-formed XML, so it was not checked.");
+                    z.NotRemoved(c, "sanitize.not-checked", name, why);
                 }
             }
         }
