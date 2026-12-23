@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using RecursiveAI.OneArchive;
 using RecursiveAI.OneArchive.Zip;
@@ -976,6 +977,56 @@ public sealed class OpcPackage : IOpcPackage
         }
     }
 
+    // True when some stored items are pieces of parts, which are kept as stored and not reassembled.
+    internal bool HasInterleavedParts => _all.Any(e => e.Kind == EntryKind.Foreign && IsPiece(e.ZipName));
+
+    // Set by sanitising: from then on a written zip carries only the names and content of its items.
+    private bool _plainContainer;
+
+    // Leaves behind everything in the container that is not a part, its relationships or the content-type list: stored items that are
+    // not parts (folders, stray files, second copies of a name), relationship parts of parts that do not exist and content-type entries
+    // for them. Later writes store each item anew, so ZIP comments, extra fields, times and any bytes between or after entries are
+    // gone too. Returns the names of the stored files that were dropped.
+    internal List<string> DropContainerLeftovers()
+    {
+        lock (_sync)
+        {
+            Materialize();
+            var dropped = new List<string>();
+            foreach (Entry e in _all.Where(e => e.Kind == EntryKind.Foreign).ToList())
+            {
+                if (!e.IsDirectory || e.Length > 0)
+                {
+                    dropped.Add(e.ZipName);
+                }
+
+                _all.Remove(e);
+                _removed = true;
+            }
+
+            foreach (RelState state in _rels.Values.ToList())
+            {
+                if (state.Source is { } source && FindPart(source) is null && state.Entry is not null)
+                {
+                    dropped.Add(state.Entry.ZipName);
+                    SetRelationships(source, []);
+                }
+            }
+
+            foreach (ContentTypeOverride o in _contentTypes.Overrides.ToList())
+            {
+                if (FindPart(o.PartName) is null && !_byKey.ContainsKey(OpcNames.Key(o.PartName)))
+                {
+                    _contentTypes.RemoveOverride(o.PartName);
+                }
+            }
+
+            Materialize();
+            _plainContainer = true;
+            return dropped;
+        }
+    }
+
     // The one place that decides how an item gets into the output zip. An untouched item whose source is a seekable zip read
     // without recovery is copied raw: the stored bytes, CRC, method, flags, extra fields and DOS time pass through unchanged,
     // so nothing is decompressed or recompressed. The fallbacks recompress, and the bytes read back are still the input's:
@@ -984,7 +1035,7 @@ public sealed class OpcPackage : IOpcPackage
     //  - an item that was edited, or created in memory, has no stored form to copy.
     private void CopyOrWrite(ZipWriter zw, Entry e)
     {
-        if (e.IsUntouched && e.SourceIndex >= 0 && _zip is { CanCopyRaw: true } zip && !zip.Preloaded.ContainsKey(e.SourceIndex))
+        if (!_plainContainer && e.IsUntouched && e.SourceIndex >= 0 && _zip is { CanCopyRaw: true } zip && !zip.Preloaded.ContainsKey(e.SourceIndex))
         {
             ZipEntry source = zip.Entries[e.SourceIndex];
             if (source.IsSizeKnown)
@@ -1004,12 +1055,12 @@ public sealed class OpcPackage : IOpcPackage
 
         if (e.TryGetCached(out ReadOnlyMemory<byte> bytes))
         {
-            zw.WriteEntry(new ZipEntry { Name = e.ZipName, Size = bytes.Length, ModifiedTime = e.Modified }, bytes);
+            zw.WriteEntry(new ZipEntry { Name = e.ZipName, Size = bytes.Length, ModifiedTime = _plainContainer ? null : e.Modified }, bytes);
             return;
         }
 
         using Stream source2 = OpenSourceStream(e);
-        zw.WriteEntry(new ZipEntry { Name = e.ZipName, Size = e.Length, ModifiedTime = e.Modified }, source2);
+        zw.WriteEntry(new ZipEntry { Name = e.ZipName, Size = e.Length, ModifiedTime = _plainContainer ? null : e.Modified }, source2);
     }
 
     // ---- part content -------------------------------------------------------------------------------------------------------

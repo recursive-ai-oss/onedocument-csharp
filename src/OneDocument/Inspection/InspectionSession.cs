@@ -52,6 +52,10 @@ public class InspectionSession
 
     internal IReadOnlyList<string> Notes => _notes;
 
+    private readonly HashSet<string> _unreadable = new(StringComparer.OrdinalIgnoreCase);
+
+    internal IReadOnlyCollection<string> UnreadableParts => _unreadable;
+
     /// <summary>Adds a finding.</summary>
     /// <param name="category">The category.</param>
     /// <param name="location">Where it is.</param>
@@ -164,7 +168,10 @@ public class InspectionSession
         }
         catch (OfficeException ex)
         {
-            _notes.Add(part.Name + " could not be read as XML: " + ex.Defect.Code);
+            if (_unreadable.Add(part.Name))
+            {
+                _notes.Add(part.Name + " could not be read as XML: " + ex.Defect.Code);
+            }
         }
 
         _markup[part.Name] = doc;
@@ -227,6 +234,167 @@ public class InspectionSession
         return result;
     }
 
+    // Relationships that nothing in their source uses but that still name something: removed content leaves behind the address of its
+    // hyperlink, its picture, chart or diagram, and a sheet or slide may never have been listed. Only relationships that are used by
+    // id count here; the others (styles, theme, comments and the like) are found by their type and always stay.
+    internal List<(string? Source, Relationship Relationship)> UnusedRelationships()
+    {
+        var unused = new List<(string?, Relationship)>();
+        foreach (Relationship r in Package.GetRelationships(null))
+        {
+            if (r.TargetMode == RelationshipTargetMode.External && IsUsedById(null, r))
+            {
+                unused.Add((null, r));
+            }
+        }
+
+        foreach (IPackagePart p in Package.Parts.ToList())
+        {
+            List<Relationship> candidates = [.. Package.GetRelationships(p.Name).Where(r => r.TargetMode == RelationshipTargetMode.External || IsUsedById(p, r))];
+            if (candidates.Count == 0 || !(p.ContentType.Contains("xml", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("vml", StringComparison.OrdinalIgnoreCase))
+                || Markup(p) is not { } doc)
+            {
+                continue;
+            }
+
+            var ids = new HashSet<string>(candidates.Select(r => r.Id), StringComparer.Ordinal);
+            RemoveNamed(doc, ids);
+
+            // [MS-ODRAWXML] §2.3.1 (dataModelExt): the stored drawing of a diagram is named by the diagram's data part, not by the part
+            // that holds the relationship, so it lives exactly as long as a data part in use names it.
+            if (candidates.Any(r => TypeName(r) == "diagramDrawing"))
+            {
+                foreach (Relationship data in Package.GetRelationships(p.Name).Where(r => TypeName(r) == "diagramData" && !ids.Contains(r.Id)))
+                {
+                    if (Target(p.Name, data) is { } part && Markup(part) is { } model)
+                    {
+                        RemoveNamed(model, ids);
+                    }
+                }
+            }
+
+            unused.AddRange(candidates.Where(r => ids.Contains(r.Id)).Select(r => ((string?)p.Name, r)));
+        }
+
+        return unused;
+    }
+
+    // Any attribute that equals an id counts as a use: some vocabularies name a relationship outside its namespace.
+    private static void RemoveNamed(MarkupDocument doc, HashSet<string> ids)
+    {
+        foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
+        {
+            foreach (MarkupAttributeRef a in e.Attributes)
+            {
+                if (!a.IsNamespaceDeclaration)
+                {
+                    ids.Remove(a.Value);
+                }
+            }
+        }
+    }
+
+    private static string TypeName(Relationship r) => r.Type[(r.Type.LastIndexOf('/') + 1)..];
+
+    private bool IsUsedById(IPackagePart? source, Relationship r)
+    {
+        bool main = source is not null && string.Equals(source.Name, MainPartName, StringComparison.OrdinalIgnoreCase);
+        string from = source?.ContentType ?? string.Empty;
+        return TypeName(r) switch
+        {
+            "hyperlink" or "image" or "oleObject" or "package" or "video" or "audio" or "media" or "frame" or "subDocument" or "aFChunk" or "attachedTemplate" => true,
+            "chart" or "chartEx" or "chartUserShapes" or "diagramData" or "diagramLayout" or "diagramQuickStyle" or "diagramColors" or "diagramDrawing" => true,
+            "header" or "footer" or "drawing" or "table" or "tags" => true,
+            "vmlDrawing" => from.EndsWith("sheet+xml", StringComparison.OrdinalIgnoreCase),
+            "worksheet" or "chartsheet" or "dialogsheet" or "xlMacrosheet" or "xlIntlMacrosheet" => main,
+            "slide" => main || from.EndsWith("presentationml.slide+xml", StringComparison.OrdinalIgnoreCase),
+            "customXml" => source is not null && Target(source.Name, r)?.ContentType == "application/inkml+xml",
+            _ => false,
+        };
+    }
+
+    // Footnotes, endnotes and comments are entries of one shared part, referred to by number from the text. An entry nothing refers to
+    // is never shown, and its words are still in the file.
+    internal List<(IPackagePart Part, MarkupNode Entry)> UnreferencedNotes()
+    {
+        var found = new List<(IPackagePart, MarkupNode)>();
+        if (Kind != OfficeKind.Document || MainPartName is null)
+        {
+            return found;
+        }
+
+        var owners = new List<string> { MainPartName };
+        owners.AddRange(TargetsOf(MainPartName, "/glossaryDocument").Select(p => p.Name));
+        foreach (string owner in owners)
+        {
+            if (Package.FindPart(owner) is not { } body)
+            {
+                continue;
+            }
+
+            var stories = new List<IPackagePart> { body };
+            foreach (string type in (string[])["/header", "/footer", "/footnotes", "/endnotes"])
+            {
+                stories.AddRange(TargetsOf(owner, type));
+            }
+
+            var referenced = new HashSet<(string, string)>();
+            bool readable = true;
+            foreach (IPackagePart story in stories)
+            {
+                if (Markup(story) is not { } doc)
+                {
+                    readable = false;
+                    break;
+                }
+
+                foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
+                {
+                    string kind = e.LocalNameString switch
+                    {
+                        "footnoteReference" => "footnote",
+                        "endnoteReference" => "endnote",
+                        "commentReference" or "commentRangeStart" or "commentRangeEnd" => "comment",
+                        _ => string.Empty,
+                    };
+                    if (kind.Length > 0 && InspectionXml.Attr(e, "id"u8) is { } id)
+                    {
+                        referenced.Add((kind, id));
+                    }
+                }
+            }
+
+            if (!readable)
+            {
+                continue;
+            }
+
+            foreach (string type in (string[])["/footnotes", "/endnotes", "/comments"])
+            {
+                foreach (IPackagePart part in TargetsOf(owner, type))
+                {
+                    if (Markup(part) is not { } doc)
+                    {
+                        continue;
+                    }
+
+                    foreach (MarkupNode entry in InspectionXml.Children(doc.Root))
+                    {
+                        // ECMA-376 Part 1 §17.11 (footnotes): the separator entries are found by their type, not referred to from the text.
+                        string kind = entry.LocalNameString;
+                        if (kind is "footnote" or "endnote" or "comment" && InspectionXml.Attr(entry, "type"u8) is null or "normal"
+                            && InspectionXml.Attr(entry, "id"u8) is { } id && !referenced.Contains((kind, id)))
+                        {
+                            found.Add((part, entry));
+                        }
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>Forgets every parsed part, after something else changed the package (the hub models write their edits into the package).</summary>
     protected void DropMarkupCache() => _markup.Clear();
 
@@ -245,6 +413,12 @@ public sealed class SanitizeSession : InspectionSession
     private readonly List<NotRemovedItem> _notRemoved = [];
     private readonly HashSet<string> _pruneCandidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
+    private int _unusedRemoved;
+    private int _notesRemoved;
+
+    internal int UnreferencedNotesRemoved => _notesRemoved;
+
+    internal int UnusedRelationshipsRemoved => _unusedRemoved;
 
     internal SanitizeSession(IOpcPackage package, OfficeFormat format, OfficeKind kind, OpenContext context, string? mainPartName, IEnumerable<InspectionCategory> selected)
         : base(package, format, kind, context, mainPartName)
@@ -506,6 +680,32 @@ public sealed class SanitizeSession : InspectionSession
     internal List<string> Finish()
     {
         Flush();
+
+        // Entries of shared parts go first: what only they referred to is then unused too.
+        foreach ((IPackagePart part, MarkupNode entry) in UnreferencedNotes())
+        {
+            MarkEdited(part.Name);
+            entry.Remove();
+            _notesRemoved++;
+        }
+
+        Flush();
+        foreach (IGrouping<string?, (string? Source, Relationship Relationship)> owner in UnusedRelationships().GroupBy(u => u.Source).ToList())
+        {
+            var ids = new HashSet<string>(owner.Select(u => u.Relationship.Id), StringComparer.Ordinal);
+            foreach ((string? _, Relationship r) in owner)
+            {
+                if (r.TargetMode != RelationshipTargetMode.External && OpcPackage.TryResolveTarget(owner.Key, r, out PartUri t))
+                {
+                    _pruneCandidates.Add(t.Value);
+                }
+            }
+
+            Package.SetRelationships(owner.Key, [.. Package.GetRelationships(owner.Key).Where(r => !ids.Contains(r.Id))]);
+            _unusedRemoved += ids.Count;
+        }
+
+        DropMarkupCache();
         var queue = new Queue<string>(_pruneCandidates);
         _pruneCandidates.Clear();
         var referenced = ReferencedTargets();

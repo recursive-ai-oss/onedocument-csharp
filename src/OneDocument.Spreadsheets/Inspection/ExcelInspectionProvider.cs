@@ -38,7 +38,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
 
         if (s.Format == OfficeFormat.Xlsb)
         {
-            s.Note("Binary workbook: only the categories shared by every package are inspected.");
+            NotChecked(s, z);
             return;
         }
 
@@ -65,6 +65,31 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
         {
             TidyAfterRemoval(z);
         }
+        else
+        {
+            z?.Flush();
+            EmptyUnusedStrings(s, z, removedFor: null);
+        }
+    }
+
+    // The sheets, strings and names of a binary workbook are not read here, so no sheet category may read as nothing found.
+    private static void NotChecked(InspectionSession s, SanitizeSession? z)
+    {
+        InspectionCategory[] unread =
+        [
+            InspectionCategory.Comments, InspectionCategory.Revisions, InspectionCategory.Properties, InspectionCategory.PersonalInformation,
+            InspectionCategory.HeadersFooters, InspectionCategory.HiddenRowsColumns, InspectionCategory.HiddenSheets, InspectionCategory.HiddenNames,
+            InspectionCategory.ExternalLinks, InspectionCategory.DataConnections, InspectionCategory.Macros,
+        ];
+        s.Note("Binary workbook: only what every package shares is inspected. Not checked in the workbook, its sheets and its strings: "
+            + string.Join(", ", unread.Select(InspectionCategories.Name)) + ".");
+        foreach (InspectionCategory c in unread)
+        {
+            if (z is not null && z.Selected(c))
+            {
+                z.NotRemoved(c, "sanitize.not-checked", s.MainPartName!, "The sheets of a binary workbook are not read.");
+            }
+        }
     }
 
     // Removing cells, formulas or sheets leaves two things behind that still describe them: the calculation chain lists cells that no
@@ -78,18 +103,54 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             z.RemoveEverywhere(chain.Name);
         }
 
-        var used = new HashSet<int>();
-        foreach (IPackagePart p in z.Package.Parts.ToList())
+        EmptyUnusedStrings(z, z, InspectionCategory.HiddenRowsColumns);
+    }
+
+    // A string table entry no cell uses is invisible in Excel and still readable in the file, so sanitising always empties it, in place
+    // to keep the indexes of the others. With no session to edit, the entries are only counted and named in a note.
+    private static void EmptyUnusedStrings(InspectionSession s, SanitizeSession? z, InspectionCategory? removedFor)
+    {
+        List<IPackagePart> tables = s.PartsWhere(ct => ct.EndsWith("spreadsheetml.sharedStrings+xml", StringComparison.OrdinalIgnoreCase));
+        if (tables.Count == 0)
         {
-            if (!(p.ContentType.Contains("worksheet+xml", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("macrosheet", StringComparison.OrdinalIgnoreCase)
-                || p.ContentType.Contains("dialogsheet", StringComparison.OrdinalIgnoreCase)))
+            return;
+        }
+
+        // Sheets are known by their content type and by how the workbook refers to them, so that a mislabelled sheet keeps its strings.
+        // A sheet the workbook does not list is removed later, so it keeps no string.
+        var sheetParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unlisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (s.MainPartName is not null && s.Markup(s.MainPartName) is { } workbook)
+        {
+            var named = new HashSet<string>(InspectionXml.Descendants(workbook.DocumentNode).Where(e => e.LocalName.SequenceEqual("sheet"u8))
+                .Select(e => InspectionXml.Attr(e, "id"u8) ?? string.Empty), StringComparer.Ordinal);
+            foreach (Relationship r in s.Package.GetRelationships(s.MainPartName))
+            {
+                if (r.Type.EndsWith("sheet", StringComparison.OrdinalIgnoreCase) && s.Target(s.MainPartName, r) is { } target)
+                {
+                    (named.Contains(r.Id) ? sheetParts : unlisted).Add(target.Name);
+                }
+            }
+        }
+
+        var used = new HashSet<int>();
+        foreach (IPackagePart p in s.Package.Parts.ToList())
+        {
+            if (unlisted.Contains(p.Name) && !sheetParts.Contains(p.Name))
             {
                 continue;
             }
 
-            if (z.Markup(p) is not { } doc)
+            if (!(sheetParts.Contains(p.Name) || p.ContentType.Contains("worksheet+xml", StringComparison.OrdinalIgnoreCase)
+                || p.ContentType.Contains("macrosheet", StringComparison.OrdinalIgnoreCase) || p.ContentType.Contains("dialogsheet", StringComparison.OrdinalIgnoreCase)))
             {
-                return; // a sheet that cannot be read may use any string, so none is emptied
+                continue;
+            }
+
+            if (s.Markup(p) is not { } doc)
+            {
+                s.Note(p.Name + " cannot be read, so unused shared strings are not checked."); // it may use any string
+                return;
             }
 
             foreach (MarkupNode c in InspectionXml.Descendants(doc.DocumentNode))
@@ -98,45 +159,71 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 {
                     foreach (MarkupNode v in InspectionXml.Children(c))
                     {
-                        if (v.LocalName.SequenceEqual("v"u8) && int.TryParse(v.InnerText, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+                        if (!v.LocalName.SequenceEqual("v"u8))
                         {
-                            used.Add(index);
+                            continue;
                         }
+
+                        if (!int.TryParse(v.InnerText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index))
+                        {
+                            s.Note(p.Name + " has a shared-string cell whose index cannot be read, so unused shared strings are not checked.");
+                            return;
+                        }
+
+                        used.Add(index);
                     }
                 }
             }
         }
 
-        foreach (IPackagePart sst in z.PartsWhere(ct => ct.EndsWith("spreadsheetml.sharedStrings+xml", StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (IPackagePart sst in tables)
         {
-            if (z.Edit(sst) is not { } doc)
+            if ((z is null ? s.Markup(sst) : z.Edit(sst)) is not { } doc)
             {
                 continue;
             }
 
             int i = 0;
-            int emptied = 0;
+            int unused = 0;
             foreach (MarkupNode si in InspectionXml.Children(doc.Root))
             {
                 if (si.LocalName.SequenceEqual("si"u8))
                 {
                     if (!used.Contains(i) && (InspectionXml.HasChildElements(si) || si.InnerText.Length > 0))
                     {
-                        si.SetText(string.Empty);
-                        emptied++;
+                        if (z is not null)
+                        {
+                            si.SetText(string.Empty);
+                        }
+
+                        unused++;
                     }
 
                     i++;
                 }
             }
 
-            if (emptied > 0)
+            if (unused == 0)
             {
-                z.Removed(InspectionCategory.HiddenRowsColumns, sst.Name, "strings that no cell uses any more emptied in the shared string table", emptied);
+                continue;
+            }
+
+            string count = unused.ToString(CultureInfo.InvariantCulture);
+            if (z is null)
+            {
+                s.Note(sst.Name + ": " + count + " shared string(s) that no cell uses. Sanitising empties them.");
+            }
+            else if (removedFor is { } category)
+            {
+                z.Removed(category, sst.Name, "strings that no cell uses any more emptied in the shared string table", unused);
+            }
+            else
+            {
+                s.Note(sst.Name + ": " + count + " shared string(s) that no cell used were emptied.");
             }
         }
 
-        z.Flush();
+        z?.Flush();
     }
 
     private static List<SheetEntry> ReadSheets(InspectionSession s, IPackagePart main, MarkupDocument wb)
@@ -437,7 +524,8 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 continue;
             }
 
-            foreach (MarkupNode e in InspectionXml.Children(doc.Root))
+            // Custom sheet views carry headers and footers of their own.
+            foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
             {
                 if (e.LocalName.SequenceEqual("headerFooter"u8) && e.InnerText.Trim().Length > 0)
                 {
@@ -463,6 +551,21 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                     }
                 }
             }
+        }
+    }
+
+    // A row of no height or a column of no width cannot be seen, whether or not it says it is hidden.
+    private static bool IsZero(MarkupNode e, ReadOnlySpan<byte> size) =>
+        double.TryParse(InspectionXml.Attr(e, size), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v == 0;
+
+    private static bool IsHiddenRow(MarkupNode row) => InspectionXml.AttrTrue(row, "hidden"u8) || IsZero(row, "ht"u8);
+
+    private static void Show(MarkupNode e, ReadOnlySpan<byte> size, string sizeName, string customName)
+    {
+        if (IsZero(e, size))
+        {
+            e.RemoveAttribute(sizeName);
+            e.RemoveAttribute(customName);
         }
     }
 
@@ -530,7 +633,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                 {
                     foreach (MarkupNode c in InspectionXml.Children(e))
                     {
-                        if (c.LocalName.SequenceEqual("col"u8) && InspectionXml.AttrTrue(c, "hidden"u8)
+                        if (c.LocalName.SequenceEqual("col"u8) && (InspectionXml.AttrTrue(c, "hidden"u8) || IsZero(c, "width"u8))
                             && int.TryParse(InspectionXml.Attr(c, "min"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int mn)
                             && int.TryParse(InspectionXml.Attr(c, "max"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int mx))
                         {
@@ -546,7 +649,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             {
                 foreach (MarkupNode r in InspectionXml.Children(data))
                 {
-                    if (r.LocalName.SequenceEqual("row"u8) && InspectionXml.AttrTrue(r, "hidden"u8))
+                    if (r.LocalName.SequenceEqual("row"u8) && IsHiddenRow(r))
                     {
                         rowEls.Add(r);
                         _ = int.TryParse(InspectionXml.Attr(r, "r"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int rn);
@@ -564,6 +667,17 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
             {
                 int total = colRanges.Sum(c => c.Max - c.Min + 1);
                 s.Add(InspectionCategory.HiddenRowsColumns, sh.Name + "!columns", "hidden columns", total, string.Join(", ", colRanges.Take(10).Select(c => ColumnLetters(c.Min) + (c.Max > c.Min ? ":" + ColumnLetters(c.Max) : string.Empty))));
+            }
+
+            // ECMA-376 Part 1 §18.3.1.81 (sheetFormatPr zeroHeight): every row without its own entry is hidden. Which cells that covers
+            // is not worked out here, so the sheet's default is reported and left.
+            if (InspectionXml.Children(doc.Root).Any(e => e.LocalName.SequenceEqual("sheetFormatPr"u8) && InspectionXml.AttrTrue(e, "zeroHeight"u8)))
+            {
+                s.Add(InspectionCategory.HiddenRowsColumns, sh.Name + "!default row height", "rows hidden by default");
+                if (doing)
+                {
+                    z!.NotRemoved(InspectionCategory.HiddenRowsColumns, "sanitize.unsupported-construct", sh.Name + "!default row height", "The sheet hides rows by default.");
+                }
             }
 
             if (!doing || (rowEls.Count == 0 && colEls.Count == 0))
@@ -621,7 +735,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                     }
 
                     _ = int.TryParse(InspectionXml.Attr(r, "r"u8), NumberStyles.None, CultureInfo.InvariantCulture, out int rn);
-                    bool clearRow = clearRows.Contains(rn) && InspectionXml.AttrTrue(r, "hidden"u8);
+                    bool clearRow = clearRows.Contains(rn) && IsHiddenRow(r);
                     foreach (MarkupNode c in InspectionXml.Children(r))
                     {
                         if (c.LocalName.SequenceEqual("c"u8) && (clearRow || InColumns(c, clearCols)))
@@ -630,8 +744,9 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
                         }
                     }
 
-                    if (InspectionXml.AttrTrue(r, "hidden"u8))
+                    if (IsHiddenRow(r))
                     {
+                        Show(r, "ht"u8, "ht", "customHeight");
                         r.RemoveAttribute("hidden");
                     }
                 }
@@ -639,6 +754,7 @@ internal sealed partial class ExcelInspectionProvider : IInspectionProvider
 
             foreach ((int _, int _, MarkupNode el) in colRanges)
             {
+                Show(el, "width"u8, "width", "customWidth");
                 el.RemoveAttribute("hidden");
             }
 

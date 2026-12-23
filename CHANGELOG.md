@@ -11,9 +11,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Options that had no effect were accepted: an unknown `--profile`, image options with PDF output, options that do not suit the image format, a repeated option, `template --validate` with `-o` or `--strict`, a negative `--threads`. Each is now a usage error.
 - A missing input or directory, an unknown output extension or a denied write could end the tool with a stack trace. Each now prints an `error:` line and exits 1, or 2 for the extension.
 - A `render` that failed could leave an output file partly written, or some of its page images replaced.
+- Sanitising could leave content behind and still report it as removed or say nothing about it: text hidden through styles, off-slide shapes on layouts and masters, text on the notes and handout masters, hidden shapes inside Word groups, headers in custom sheet views, and what removed content had referred to (charts, stored diagram drawings, footnotes, endnotes, comments, unlisted sheets and slides). These are now removed.
+- Inspection and sanitising reports name what they don't check, such as XML comments and binary parts.
 
 ### Changed
 
+- Sanitising refuses a package that stores parts in pieces (`OfficeUnsupportedException`, nothing written); earlier versions wrote a damaged file.
+- Sanitising always removes footnotes, endnotes and comments that nothing refers to, and charts, diagrams, headers, drawings, tables, sheets and slides that nothing names, whichever categories are selected. The report counts them.
+- Rows and columns of zero height or width count as hidden.
 - Saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).
 
 ## [1.0.3] - 2026-12-22

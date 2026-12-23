@@ -40,7 +40,13 @@ public static class Inspector
         ArgumentNullException.ThrowIfNull(stream);
         context ??= new OpenContext();
         using PreparedPackage prepared = PreparedPackage.Open(stream, context, cancellationToken);
-        return Run(prepared.Package, prepared.Format, prepared.SourceFormat, prepared.Kind, context, prepared.Notes, prepared.LegacyMacros);
+        List<string> notes = [.. prepared.Notes];
+        if (prepared.SourceFormat == prepared.Format && !prepared.Package.IsFlatOpc)
+        {
+            notes.Add("Data in the ZIP container outside the parts (comments, extra fields, other stored items, bytes between entries) is not inspected. Sanitising does not carry it over.");
+        }
+
+        return Run(prepared.Package, prepared.Format, prepared.SourceFormat, prepared.Kind, context, notes, prepared.LegacyMacros);
     }
 
     /// <summary>Inspects an OOXML package that is already open (for example the package of a <c>Document</c>, <c>Workbook</c> or <c>Presentation</c>).</summary>
@@ -90,6 +96,33 @@ public static class Inspector
             session.Note(unreachable.Count + " part(s) are not reachable through any relationship and are never read by Office: " + string.Join(", ", unreachable.Take(5)) + (unreachable.Count > 5 ? ", ..." : string.Empty) + ". Sanitising removes them.");
         }
 
+        List<(string? Source, Relationship Relationship)> unused = session.UnusedRelationships();
+        if (unused.Count > 0)
+        {
+            session.Note(unused.Count + " relationship(s) that nothing uses still name a target. Sanitising removes them.");
+        }
+
+        // What is only bytes to this inspection is named, so that no category's answer is taken to cover it.
+        List<string> binary = [.. package.Parts.Where(p => !IsMarkup(p.ContentType)).Select(p => p.Name)];
+        if (binary.Count > 0)
+        {
+            session.Note("The contents of " + binary.Count + " part(s) are not checked (pictures, media, embedded documents and other binary or non-XML data): "
+                + string.Join(", ", binary.Take(5)) + (binary.Count > 5 ? ", ..." : string.Empty) + ".");
+        }
+
+        session.Note("XML comments, processing instructions and markup that is not part of the document format are not checked.");
+
+        int entries = session.UnreferencedNotes().Count;
+        if (entries > 0)
+        {
+            session.Note(entries + " footnote(s), endnote(s) or comment(s) that nothing refers to still hold their text. Sanitising removes them.");
+        }
+
+        if (package is OpcPackage { HasInterleavedParts: true })
+        {
+            session.Note("The package stores some parts in pieces, which are not read: nothing in them is checked, and sanitising refuses the file.");
+        }
+
         if (legacyMacros is not null)
         {
             session.Add(InspectionCategory.Macros, legacyMacros.Container, "VBA project in the original file (not carried into the converted document)", Math.Max(1, legacyMacros.Modules.Count), legacyMacros.Name);
@@ -97,6 +130,11 @@ public static class Inspector
 
         return Build(session, format, sourceFormat, kind, notes);
     }
+
+    // XHTML is included content that no category reads, so it counts with the other data that is not markup of the document.
+    private static bool IsMarkup(string contentType) =>
+        (contentType.EndsWith("xml", StringComparison.OrdinalIgnoreCase) && !contentType.Contains("xhtml", StringComparison.OrdinalIgnoreCase))
+        || contentType.Contains("vml", StringComparison.OrdinalIgnoreCase);
 
     // A provider that meets markup it cannot handle must not take the whole report down: what it found so far stays and the report says
     // that the inspection of that part of the file is incomplete.
@@ -160,6 +198,7 @@ public static class Sanitizer
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The report.</returns>
     /// <exception cref="SanitizeVerificationException">The result still holds something in a category that was reported as removed; nothing was written.</exception>
+    /// <exception cref="OfficeUnsupportedException">The package stores parts in pieces (ECMA-376 Part 2 §7.2.4); nothing was written.</exception>
     public static SanitizeReport Sanitize(Stream input, Stream output, SanitizeOptions? options = null, OpenContext? context = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -170,6 +209,12 @@ public static class Sanitizer
         OpcPackage package = prepared.Package;
         OfficeFormat format = prepared.Format;
         OfficeKind kind = prepared.Kind;
+        if (package.HasInterleavedParts)
+        {
+            // Writing the package anew would leave the pieces out while relationships still name the part.
+            throw new OfficeUnsupportedException("Sanitising a package that stores parts in pieces (ECMA-376 Part 2 §7.2.4)");
+        }
+
         string? main = Inspector.MainPartOf(package);
         List<string> notes = [.. prepared.Notes];
 
@@ -188,11 +233,44 @@ public static class Sanitizer
 
             PackageInspection.Run(z, z);
             unreachable = z.Finish();
+
+            // A category cannot be said to be clean when a part could not be read.
+            foreach (string name in z.UnreadableParts.Where(n => package.FindPart(n) is not null))
+            {
+                foreach (InspectionCategory c in options.Categories.Where(c => !InspectionCategories.IsReportOnly(c)))
+                {
+                    z.NotRemoved(c, "sanitize.not-checked", name, "The part is not well-formed XML, so it was not checked.");
+                }
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IndexOutOfRangeException or KeyNotFoundException or FormatException or OverflowException)
         {
             // Half-edited markup is never written: the file stays as it was.
             throw new OfficeFormatException(DefectKind.Structure, "sanitize.failed", "Sanitising stopped on markup it could not edit (" + ex.GetType().Name + ": " + ex.Message + "); nothing was written.", DefectLocation.None, ex);
+        }
+
+        foreach (string note in z.Notes)
+        {
+            if (!notes.Contains(note))
+            {
+                notes.Add(note);
+            }
+        }
+
+        List<string> dropped = package.DropContainerLeftovers();
+        if (dropped.Count > 0)
+        {
+            notes.Add(dropped.Count + " stored item(s) that are not parts were left out: " + string.Join(", ", dropped.Take(10)) + (dropped.Count > 10 ? ", ..." : string.Empty) + ".");
+        }
+
+        if (z.UnreferencedNotesRemoved > 0)
+        {
+            notes.Add(z.UnreferencedNotesRemoved + " footnote(s), endnote(s) or comment(s) that nothing referred to were removed.");
+        }
+
+        if (z.UnusedRelationshipsRemoved > 0)
+        {
+            notes.Add(z.UnusedRelationshipsRemoved + " relationship(s) that nothing used were removed.");
         }
 
         if (unreachable.Count > 0)
@@ -231,17 +309,6 @@ public static class Sanitizer
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (InspectionCategory c in InspectionCategories.All)
-        {
-            if (options.Includes(c) && InspectionCategories.IsReportOnly(c))
-            {
-                foreach (InspectionFinding f in before.FindingsOf(c))
-                {
-                    z.NotRemoved(c, "sanitize.report-only", f.Location, "Sanitising never removes " + InspectionCategories.Name(c) + "; it is reported only.");
-                }
-            }
-        }
-
         using var written = new MemoryStream();
         package.WriteTo(written, cancellationToken);
         written.Position = 0;
@@ -253,6 +320,17 @@ public static class Sanitizer
             after = Inspector.Run(again, afterFormat == OfficeFormat.Unknown ? outputFormat : afterFormat, afterFormat, kind, context, [], null);
         }
 
+        foreach (InspectionCategory c in InspectionCategories.All)
+        {
+            if (options.Includes(c) && InspectionCategories.IsReportOnly(c))
+            {
+                foreach (InspectionFinding f in after.FindingsOf(c))
+                {
+                    z.NotRemoved(c, "sanitize.report-only", f.Location, "Sanitising never removes " + InspectionCategories.Name(c) + "; it is reported only.");
+                }
+            }
+        }
+
         var status = new Dictionary<InspectionCategory, SanitizeStatus>();
         foreach (InspectionCategory c in InspectionCategories.All)
         {
@@ -262,7 +340,8 @@ public static class Sanitizer
             }
             else if (InspectionCategories.IsReportOnly(c))
             {
-                status[c] = before.CountOf(c) == 0 ? SanitizeStatus.NothingFound : SanitizeStatus.ReportOnly;
+                // A report-only item that nothing referred to goes with the other orphaned content.
+                status[c] = before.CountOf(c) == 0 ? SanitizeStatus.NothingFound : after.CountOf(c) == 0 ? SanitizeStatus.Removed : SanitizeStatus.ReportOnly;
             }
             else if (z.NotRemovedItems.Any(n => n.Category == c))
             {

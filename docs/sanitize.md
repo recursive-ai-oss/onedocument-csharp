@@ -1,6 +1,6 @@
 # Inspecting and sanitising: hidden data and personal information
 
-`Office.Inspect(path)` reports what a file holds that a reader does not see; `Office.Sanitize(input, output)` removes it into a new file, inspects the written file again and refuses to write it if a removed category is not empty. That check covers what inspection can see; the coverage review lists three known gaps (rows hidden by default, layout and master off-slide content, notes and handout master text) in `docs/sanitize-review.md`, "Remaining gaps". `Inspector` and `Sanitizer` (namespace `RecursiveAI.OneDocument.Inspection`) take streams, an open package and the options. The categories follow the groups of Office's Document Inspector as Microsoft describes them in "Remove hidden data and personal information by inspecting documents, presentations, or workbooks" (support.microsoft.com, read 2026-11-05); the article is read as a list of categories, none of its text is reproduced.
+`Office.Inspect(path)` reports what a file holds that a reader does not see; `Office.Sanitize(input, output)` removes it into a new file, inspects the written file again and refuses to write it if a removed category is not empty. That check covers what inspection can see; what it does not look into is named in the report's notes and, where it affects a category, as a kept item (see "Not checked"). `Inspector` and `Sanitizer` (namespace `RecursiveAI.OneDocument.Inspection`) take streams, an open package and the options. The categories follow the groups of Office's Document Inspector as Microsoft describes them in "Remove hidden data and personal information by inspecting documents, presentations, or workbooks" (support.microsoft.com, read 2026-11-05); the article is read as a list of categories, none of its text is reproduced.
 
 ```
 onedocument inspect <file> [--json] [--password <p>]
@@ -12,7 +12,7 @@ onedocument sanitize <in> <out> [--all] [--keep <categories>] [--only <categorie
 ## What the operations promise
 
 - **Inspect** never changes, runs or fetches anything. Every finding has a category, a location (part name, optionally `!` and a position inside it: a sheet and rows, a slide number, an element name), a description, a count, and for short values the value itself (an author, a property).
-- **Sanitise** writes a new file (an atomic replace of `<out>`). Parts it does not touch are copied byte for byte; edited parts keep unknown elements, prefixes, `mc:AlternateContent` and `extLst` in order. Output is deterministic.
+- **Sanitise** writes a new file (an atomic replace of `<out>`). Parts it does not touch keep their bytes; the ZIP container is written anew (see below); edited parts keep unknown elements, prefixes, `mc:AlternateContent` and `extLst` in order. Output is deterministic.
 - **Verification.** The written bytes are opened again and inspected. Every selected category with no `NotRemovedItem` must be empty in them, or `SanitizeVerificationException` (`sanitize.verification-failed`) is thrown and the destination is not written. A category with kept items is `PartlyRemoved`, and each kept item has a code and a reason.
 - **Report.** `SanitizeReport` lists, per category, the status (`Removed`, `NothingFound`, `PartlyRemoved`, `ReportOnly`, `NotSelected`), what was removed (location, description, count), what was kept and why (`sanitize.referenced`: something else uses it; `sanitize.unsupported-construct`; `sanitize.report-only`), the inspections before and after, the format written, and notes.
 - **Other formats in.** Legacy binary, RTF and 2003 XML files are converted through the document model first and the report says so (`WasConverted`); sanitising writes OOXML (DOC to DOCX, XLS to XLSX, PPT to PPTX). A macro project in the original DOC, XLS or PPT is reported but is not carried into the conversion. An encrypted file is decrypted with the context's password and written unencrypted. Binary workbooks (XLSB) get the categories shared by every package only.
@@ -30,16 +30,16 @@ onedocument sanitize <in> <out> [--all] [--keep <categories>] [--only <categorie
 | `personal-information` | Person parts (names and sign-in ids), range permissions that name a user (kept, reported), printer settings, Word `rsid` editing-session ids, file-sharing user name, the stored absolute path of the last save | Removed; the page-setup reference to printer settings is dropped, the page setup stays | removes (user name, printer path) | yes |
 | `custom-xml` | Custom XML data parts (including document-management and server properties), Word content-control data bindings, inline `customXml` and `smartTag` wrappers | Parts, relationships, `dataBinding` elements and wrappers (PowerPoint tags are parts of this kind); the controls and wrapped content keep their text. A wrapper that declares its own namespaces stays (`sanitize.unsupported-construct`) | removes | yes |
 | `headers-footers` | Non-empty Word headers, footers and watermarks; sheet page-setup headers and footers and header pictures | References, parts, and the sheet elements | removes | yes |
-| `hidden-text` | Word runs with `vanish`/`specVanish` (not inside a change record), runs hidden through their character style or their paragraph style (followed up the `basedOn` chain; a run's own `vanish` setting wins), hidden paragraph marks. Tip: white text is listed in `Tips` only | Hidden runs removed; hidden marks shown. A hidden run holding a field character stays (`sanitize.unsupported-construct`) | removes | yes |
+| `hidden-text` | Word runs with `vanish`/`specVanish` (not inside a change record), runs hidden by their styles (below), the words of a list number whose level hides it, hidden paragraph marks. Tip: white text is listed in `Tips` only | Hidden runs removed; hidden marks shown. A hidden run holding a field character stays (`sanitize.unsupported-construct`) | removes | yes |
 | `invisible-content` | Shapes, pictures and drawings with `hidden="1"` (slides, sheet drawings, Word drawings), Word VML shapes styled `visibility:hidden` | The shape (in a sheet, with its anchor) and relationships only it used; a shape an animation targets stays (`sanitize.referenced`) | removes | yes |
-| `off-slide-content` | Top-level slide shapes lying wholly outside the slide, rotated shapes excepted | As above; a shape an animation targets stays | removes (not animated ones) | yes |
+| `off-slide-content` | Top-level shapes of slides, layouts and masters lying wholly outside the slide (a rotated shape by the box it is drawn in; a placeholder without its own position by the one it inherits) | As above; a shape an animation targets stays. A placeholder on a layout or master keeps its box and loses its text | removes (not animated ones) | yes |
 | `hidden-rows-columns` | Rows and columns with `hidden` | Cells in them are removed and the rows and columns are shown, so references stay valid; those in a table or PivotTable are shown with their contents. A sheet where a shared formula starts in a cleared cell and continues in a kept one is kept (`sanitize.unsupported-construct`). Formulas elsewhere keep their cached values until recalculated | removes (deletes; shows table and PivotTable ones) | yes |
 | `hidden-sheets` | Hidden and very hidden sheets | The sheet with its drawings, comments and tables, names scoped to it, `calcChain` and the titles list in the extended properties; later names' sheet positions move up. Kept when a formula, name, chart, pivot source or hyperlink in another place refers to it, or to a table on it (`sanitize.referenced`) | removes | yes |
 | `hidden-names` | Hidden defined names other than the ones Excel hides (`_xl...`) | The name. Kept when a formula, rule or chart uses it | finds, cannot remove | no |
 | `hidden-slides` | Slides with `show="0"` | The slide, its notes, its entry in the slide list, sections and custom shows. Kept when another slide links to it, and when every slide is hidden | not in the list | no |
-| `speaker-notes` | Notes pages with text | All notes pages | removes (not pictures in notes) | yes |
+| `speaker-notes` | Notes pages with text; text on the notes and handout masters outside the notes-body and slide-image placeholders | All notes pages, and that master text | removes (not pictures in notes) | yes |
 | `ink` | Ink parts (`application/inkml+xml`) | The content-part element and the part | removes | yes |
-| `embedded-objects` | OLE objects and embedded packages | Not removed | finds, cannot remove | report only |
+| `embedded-objects` | OLE objects and embedded packages | Not removed (one that nothing refers to is removed with the other orphaned content) | finds, cannot remove | report only |
 | `macros` | A VBA project, XLM macro sheets | VBA through `VbaRemoval` (`docs/vba.md`); the main part is retyped to the macro-free format and `OutputFormat` says so. Macro sheets go like hidden sheets | finds, cannot remove | no (it changes the format) |
 | `active-x` | ActiveX control parts | Not removed | finds, cannot remove | report only |
 | `external-links` | Workbook links to other workbooks; linked pictures, objects, frames, sub-documents and media; mail-merge sources | Word mail-merge data sources (connection string, query, source file) in the settings. Workbook links are broken: formulas that read them become their last values, names that read them go, the link parts go. A mail-merge data source is taken out of the settings and the document is no longer bound to it. Kept when validation, conditional formatting or a chart still reads the other workbook. Linked pictures and objects stay (`sanitize.unsupported-construct`) | finds, cannot remove | no |
@@ -54,6 +54,34 @@ onedocument sanitize <in> <out> [--all] [--keep <categories>] [--only <categorie
 
 `--only` with a report-only category records one `sanitize.report-only` item per finding.
 
+## Hidden text through styles
+
+A run's own `vanish` or `specVanish` setting wins. Otherwise the table style (its whole-table formatting and the conditional regions the cell is in, along `basedOn`), the paragraph style and the character style each say yes, no or nothing; the default style of a type applies when none is named; a reference to a style of the other type follows its `link`. `vanish` is a toggle (ECMA-376 Part 1 §17.7.3): the levels that set it combine by exclusive or, so two that hide leave the text visible. When no level sets it, the document defaults decide. The glossary document uses its own styles.
+
+## Container and orphaned content
+
+Whatever categories are chosen, sanitising also:
+
+- writes the ZIP container anew, so comments, extra fields, entry times, bytes between or after entries, folders and stored items that are not parts are gone (also for `Document.Sanitize()` and its workbook and presentation equivalents, at the next save);
+- removes relationships that nothing uses and that name an external address, or point by id at a picture, media, embedded file, hyperlink, imported chunk, template, chart, diagram (with its stored drawing), header, footer, sheet drawing, table, ink, slide tags, or a sheet or slide the workbook or presentation does not list; relationships found by their type (styles, theme, comments and the like) stay;
+- removes footnotes, endnotes and comments that nothing in the text refers to, whether or not their category is selected;
+- removes parts that no relationship reaches;
+- empties shared strings that no cell uses.
+
+## Packages stored in pieces
+
+A package that stores a part in interleaved pieces (ECMA-376 Part 2 §7.2.4) is not sanitised (`OfficeUnsupportedException`, nothing written): the pieces are not reassembled.
+
+## Not checked
+
+- Binary parts (pictures and their metadata, media, embedded documents, fonts) and other non-XML parts are named in a note.
+- In the ZIP container, inspection does not read what lies outside the parts; a note says so.
+- Binary workbooks (XLSB): the sheet categories are kept items (`sanitize.not-checked`).
+- A part that is not well-formed XML makes every selected category a kept item.
+- The prompt text of the notes-body placeholder on the notes and handout masters is not printed and is left; a note names it.
+- Rows hidden by default (`sheetFormatPr zeroHeight`) are reported and kept (`sanitize.unsupported-construct`).
+- XML comments, processing instructions and markup from other vocabularies are not checked; every report says so.
+
 ## Gaps and deviations
 
 - **Hidden rows and columns are cleared, not deleted.** Deleting shifts every reference below and to the right; clearing keeps them. Results of formulas that depended on the cleared cells change at the next recalculation, not at sanitising.
@@ -62,10 +90,9 @@ onedocument sanitize <in> <out> [--all] [--keep <categories>] [--only <categorie
 - **Not covered:** document versions (Word's pre-2007 versions have no OOXML form), email headers and routing slips (legacy), Excel surveys and Scenario Manager scenarios beyond their authors, filters, cube formula caches, text boxes' linked chains, hidden objects covered by other objects, text in white or tiny type, metadata inside embedded pictures (EXIF), and the contents of embedded documents.
 - **Not read:** ODF files (a later stage of the ODF work adds them through the hub), and parts that are not well-formed XML (noted in the report).
 - Sheet shapes of a *hidden row or column* are not detected, as in Office.
-- **Parts no relationship reaches** are never read by Office. Inspection notes them; sanitising drops them (and the notes of a sanitise report name them).
 - **Cleared cells and removed sheets** also lose their strings in the shared string table (emptied in place, so indexes hold), their hyperlinks, validation lists and conditional formats, and the calculation chain is dropped.
 - **Kept items do not excuse leftovers.** After writing, a category with kept items is re-checked: every finding must be explained by a kept item, or verification fails.
-- **Known gaps, each a skipped test in `SanitizeReviewTests`:** rows hidden by default (`sheetFormatPr zeroHeight`); text on notes and handout masters; off-slide shapes on layouts and masters. A tracked change in a Word glossary document is found but kept. See `docs/sanitize-review.md`.
+- **Known gaps:** rows hidden by default (above, a skipped test in `SanitizeReviewTests`); shapes inside a group are judged by the group's box; the instruction of a complex field whose result is hidden stays (its field characters cannot be removed alone); a part named only by a relationship of a type not listed above is kept whether or not anything uses it. A tracked change in a Word glossary document is found but kept. See `docs/sanitize-review.md`.
 
 ## Checking a category
 

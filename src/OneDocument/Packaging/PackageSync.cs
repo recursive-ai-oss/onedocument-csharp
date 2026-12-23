@@ -105,6 +105,7 @@ internal static class PackageSync
         output.Position = 0;
         using OpcPackage result = OpcPackage.Open(output, context, leaveOpen: true);
         Apply(package, result);
+        (package as OpcPackage)?.DropContainerLeftovers();
         return report;
     }
 }

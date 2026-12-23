@@ -404,21 +404,17 @@ internal sealed class WordInspectionProvider : IInspectionProvider
     private static void HiddenText(InspectionSession s, SanitizeSession? z)
     {
         bool doing = Doing(z, InspectionCategory.HiddenText);
-        Dictionary<string, StyleHiding>? styles = null;
+        var styles = new HidingStyleSets(s);
         foreach (IPackagePart p in s.PartsWhere(IsContent))
         {
-            if (p.ContentType.EndsWith("comments+xml", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
             MarkupDocument? doc = doing ? z!.Edit(p) : s.Markup(p);
             if (doc is null)
             {
                 continue;
             }
 
-            var runs = new List<MarkupNode>();
+            var runs = new HashSet<MarkupNode>();
+            var order = new List<MarkupNode>();
             var marks = new List<MarkupNode>();
             int white = 0;
             foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
@@ -449,6 +445,7 @@ internal sealed class WordInspectionProvider : IInspectionProvider
                 if (host.LocalName.SequenceEqual("r"u8) && !runs.Contains(host) && !IsInChange(host))
                 {
                     runs.Add(host);
+                    order.Add(host);
                 }
                 else if (host.LocalName.SequenceEqual("pPr"u8) && !marks.Contains(e) && !IsInChange(host))
                 {
@@ -456,14 +453,14 @@ internal sealed class WordInspectionProvider : IInspectionProvider
                 }
             }
 
-            HiddenByStyle(doc, styles ??= ReadHidingStyles(s), runs);
+            HiddenByStyle(doc, styles.For(p), runs, order);
 
             if (white > 0)
             {
                 s.Tip(p.Name + ": " + white + " runs have white text; if the page is white they are invisible but are not hidden text, so inspection does not report them.");
             }
 
-            foreach (MarkupNode r in runs)
+            foreach (MarkupNode r in order)
             {
                 s.Add(InspectionCategory.HiddenText, p.Name, "hidden run", 1, InspectionXml.Brief(r.InnerText, 60));
             }
@@ -479,7 +476,7 @@ internal sealed class WordInspectionProvider : IInspectionProvider
             }
 
             int removed = 0;
-            foreach (MarkupNode r in runs)
+            foreach (MarkupNode r in order)
             {
                 bool field = false;
                 foreach (MarkupNode d in InspectionXml.Descendants(r))
@@ -497,8 +494,15 @@ internal sealed class WordInspectionProvider : IInspectionProvider
                     continue;
                 }
 
+                MarkupNode holder = r.Parent;
                 r.Remove();
                 removed++;
+
+                // A simple field whose whole result was hidden goes with it, instruction included.
+                if (!holder.IsNull && holder.LocalName.SequenceEqual("fldSimple"u8) && !InspectionXml.HasChildElements(holder) && InspectionXml.IsAttached(holder))
+                {
+                    holder.Remove();
+                }
             }
 
             foreach (MarkupNode m in marks)
@@ -518,135 +522,154 @@ internal sealed class WordInspectionProvider : IInspectionProvider
                 z!.Removed(InspectionCategory.HiddenText, p.Name, "hidden text", removed);
             }
         }
+
+        HiddenNumbers(s, z, styles);
     }
 
-    private sealed record StyleHiding(string? BasedOn, bool? Vanish);
-
-    // ECMA-376 Part 1 §17.7.2 (style hierarchy) and §17.3.2.41 vanish: a style's run properties can hide the text that uses it; a style
-    // without its own setting inherits from the style it is based on. Keys are style ids.
-    private static Dictionary<string, StyleHiding> ReadHidingStyles(InspectionSession s)
+    // The styles that govern a content part: the glossary document and its stories have their own (ECMA-376 Part 1 §17.12).
+    private sealed class HidingStyleSets
     {
-        var map = new Dictionary<string, StyleHiding>(StringComparer.Ordinal);
-        foreach (IPackagePart p in s.PartsWhere(ct => InspectionXml.IsWordMarkupType(ct) && ct.EndsWith("styles+xml", StringComparison.OrdinalIgnoreCase)))
+        private readonly InspectionSession _session;
+        private readonly HashSet<string> _glossaryStories = new(StringComparer.OrdinalIgnoreCase);
+        private readonly string? _glossary;
+        private WordHiddenStyles? _main;
+        private WordHiddenStyles? _other;
+
+        internal HidingStyleSets(InspectionSession s)
         {
-            if (s.Markup(p) is not { } doc)
+            _session = s;
+            foreach (IPackagePart g in s.TargetsOf(s.MainPartName, "/glossaryDocument"))
             {
-                continue;
-            }
-
-            foreach (MarkupNode st in InspectionXml.Children(doc.Root))
-            {
-                if (!st.LocalName.SequenceEqual("style"u8) || InspectionXml.Attr(st, "styleId"u8) is not { } id)
+                _glossary = g.Name;
+                _glossaryStories.Add(g.Name);
+                foreach (Relationship r in s.Package.GetRelationships(g.Name))
                 {
-                    continue;
-                }
-
-                string? basedOn = null;
-                bool? vanish = null;
-                foreach (MarkupNode c in InspectionXml.Children(st))
-                {
-                    if (c.LocalName.SequenceEqual("basedOn"u8))
+                    if (s.Target(g.Name, r) is { } story)
                     {
-                        basedOn = InspectionXml.Attr(c, "val"u8);
-                    }
-                    else if (c.LocalName.SequenceEqual("rPr"u8))
-                    {
-                        foreach (MarkupNode f in InspectionXml.Children(c))
-                        {
-                            if (f.LocalName.SequenceEqual("vanish"u8))
-                            {
-                                vanish = IsActive(f);
-                            }
-                        }
+                        _glossaryStories.Add(story.Name);
                     }
                 }
-
-                map[id] = new StyleHiding(basedOn, vanish);
             }
         }
 
-        return map;
-    }
+        internal WordHiddenStyles For(IPackagePart story) =>
+            _glossaryStories.Contains(story.Name) ? _other ??= Read(_glossary) : _main ??= Read(_session.MainPartName);
 
-    // The first setting found on the style or the styles it is based on; null when none sets it. The depth cap stops a basedOn cycle.
-    private static bool? ResolveHiding(Dictionary<string, StyleHiding> styles, string? id)
-    {
-        for (int depth = 0; id is not null && depth < 64 && styles.TryGetValue(id, out StyleHiding? st); depth++)
+        private WordHiddenStyles Read(string? owner)
         {
-            if (st.Vanish is { } v)
-            {
-                return v;
-            }
-
-            id = st.BasedOn;
+            List<IPackagePart> parts = _session.TargetsOf(owner, "/styles");
+            return new WordHiddenStyles(parts.Count > 0 ? _session.Markup(parts[0]) : null);
         }
-
-        return null;
     }
 
-    private static string? StyleOf(MarkupNode properties, ReadOnlySpan<byte> name)
+    // A run is hidden by style when it sets no vanish of its own and the styles that reach it hide it.
+    private static void HiddenByStyle(MarkupDocument doc, WordHiddenStyles styles, HashSet<MarkupNode> runs, List<MarkupNode> order)
     {
-        foreach (MarkupNode c in InspectionXml.Children(properties))
-        {
-            if (c.LocalName.SequenceEqual(name))
-            {
-                return InspectionXml.Attr(c, "val"u8);
-            }
-        }
-
-        return null;
-    }
-
-    // A run is hidden by style when it sets no vanish of its own and its character style, or else its paragraph's style, hides it.
-    private static void HiddenByStyle(MarkupDocument doc, Dictionary<string, StyleHiding> styles, List<MarkupNode> runs)
-    {
-        if (!styles.Values.Any(v => v.Vanish == true))
+        if (!styles.CanHide)
         {
             return;
         }
 
         foreach (MarkupNode r in InspectionXml.Descendants(doc.DocumentNode))
         {
-            if (!InspectionXml.Is(r, "wordprocessingml"u8, "r"u8) || runs.Contains(r) || IsInChange(r) || !InspectionXml.Ancestor(r, "styles"u8).IsNull)
+            bool isRun = InspectionXml.Is(r, "wordprocessingml"u8, "r"u8) || InspectionXml.Is(r, "officeDocument"u8, "r"u8);
+            if (!isRun || runs.Contains(r) || IsInChange(r) || !InspectionXml.Ancestor(r, "styles"u8).IsNull)
             {
                 continue;
             }
 
-            MarkupNode rPr = default;
-            foreach (MarkupNode c in InspectionXml.Children(r))
-            {
-                if (c.LocalName.SequenceEqual("rPr"u8))
-                {
-                    rPr = c;
-                }
-            }
-
-            if (!rPr.IsNull && InspectionXml.Children(rPr).Any(c => c.LocalName.SequenceEqual("vanish"u8)))
-            {
-                continue; // the run decides for itself
-            }
-
-            bool? hidden = rPr.IsNull ? null : ResolveHiding(styles, StyleOf(rPr, "rStyle"u8));
-            if (hidden is null)
-            {
-                MarkupNode para = InspectionXml.Ancestor(r, "p"u8);
-                if (!para.IsNull)
-                {
-                    foreach (MarkupNode c in InspectionXml.Children(para))
-                    {
-                        if (c.LocalName.SequenceEqual("pPr"u8))
-                        {
-                            hidden = ResolveHiding(styles, StyleOf(c, "pStyle"u8));
-                        }
-                    }
-                }
-            }
-
-            if (hidden == true && !r.InnerText.AsSpan().IsWhiteSpace())
+            // Only the run's own setting decides when there is one; a run that says it is hidden was collected already.
+            if (WordHiddenStyles.Vanish(WordHiddenStyles.RunProperties(r)) is null && styles.Hides(r) && RunHasContent(r))
             {
                 runs.Add(r);
+                order.Add(r);
             }
         }
+    }
+
+    // Removing a hidden run that holds only white space, tabs or breaks would change nothing a reader could find.
+    private static bool RunHasContent(MarkupNode run)
+    {
+        if (!run.InnerText.AsSpan().IsWhiteSpace())
+        {
+            return true;
+        }
+
+        foreach (MarkupNode c in run.ChildElements)
+        {
+            ReadOnlySpan<byte> n = c.LocalName;
+            if (!(n.SequenceEqual("rPr"u8) || n.SequenceEqual("t"u8) || n.SequenceEqual("delText"u8) || n.SequenceEqual("tab"u8)
+                || n.SequenceEqual("br"u8) || n.SequenceEqual("cr"u8) || n.SequenceEqual("lastRenderedPageBreak"u8)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // ECMA-376 Part 1 §17.9.11 (lvlText): the literal text of a list number is in the numbering part, not in the paragraphs. When the
+    // level's formatting hides the number, the words in it are hidden text; the level counters (%1 to %9) and punctuation stay.
+    private static void HiddenNumbers(InspectionSession s, SanitizeSession? z, HidingStyleSets styles)
+    {
+        bool doing = Doing(z, InspectionCategory.HiddenText);
+        foreach (IPackagePart p in s.PartsWhere(ct => InspectionXml.IsWordMarkupType(ct) && ct.EndsWith("numbering+xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            MarkupDocument? doc = doing ? z!.Edit(p) : s.Markup(p);
+            if (doc is null)
+            {
+                continue;
+            }
+
+            WordHiddenStyles set = styles.For(p);
+            foreach (MarkupNode level in InspectionXml.Descendants(doc.DocumentNode))
+            {
+                if (!level.LocalName.SequenceEqual("lvl"u8) || !set.HidesNumber(level))
+                {
+                    continue;
+                }
+
+                MarkupNode text = WordHiddenStyles.Child(level, "lvlText"u8);
+                if (text.IsNull || InspectionXml.Attr(text, "val"u8) is not { } value || WithoutWords(value) == value)
+                {
+                    continue;
+                }
+
+                s.Add(InspectionCategory.HiddenText, p.Name, "text of a hidden list number", 1, InspectionXml.Brief(value, 60));
+                if (doing)
+                {
+                    foreach (MarkupAttributeRef a in text.Attributes)
+                    {
+                        if (!a.IsNamespaceDeclaration && a.LocalName.SequenceEqual("val"u8))
+                        {
+                            text.SetAttribute(System.Text.Encoding.UTF8.GetString(a.RawName), WithoutWords(value));
+                            break;
+                        }
+                    }
+
+                    z!.Removed(InspectionCategory.HiddenText, p.Name, "text of a hidden list number");
+                }
+            }
+        }
+    }
+
+    private static string WithoutWords(string text)
+    {
+        var kept = new System.Text.StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '%' && i + 1 < text.Length && char.IsAsciiDigit(text[i + 1]))
+            {
+                kept.Append(text, i, 2);
+                i++;
+            }
+            else if (!char.IsLetterOrDigit(text[i]) && !char.IsSurrogate(text[i]))
+            {
+                kept.Append(text[i]);
+            }
+        }
+
+        return kept.ToString();
     }
 
     private static bool IsInChange(MarkupNode e)

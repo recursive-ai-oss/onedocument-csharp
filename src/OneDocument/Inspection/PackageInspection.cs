@@ -453,7 +453,7 @@ internal static class PackageInspection
             {
                 bool nvPr = (e.LocalName.SequenceEqual("cNvPr"u8) || e.LocalName.SequenceEqual("docPr"u8)) && InspectionXml.AttrTrue(e, "hidden"u8);
                 bool vml = word && e.LocalName.SequenceEqual("shape"u8) && e.NamespaceUriBytes.IndexOf("vml"u8) >= 0
-                    && (InspectionXml.Attr(e, "style"u8)?.Contains("visibility:hidden", StringComparison.OrdinalIgnoreCase) ?? false);
+                    && InspectionXml.Attr(e, "style"u8) is { } style && IsHiddenStyle(style);
                 if ((!nvPr && !vml) || !InspectionXml.IsAttached(e))
                 {
                     continue;
@@ -478,6 +478,15 @@ internal static class PackageInspection
                 {
                     z!.NotRemoved(InspectionCategory.InvisibleContent, "sanitize.referenced", where, "An animation refers to the shape; removing it would leave the timeline pointing at nothing.");
                     continue;
+                }
+
+                // The fallback of markup-compatibility content draws the same objects, hidden one included, from an older copy.
+                if (word && InspectionXml.Ancestor(target, "Choice"u8) is { IsNull: false } choice)
+                {
+                    foreach (MarkupNode other in InspectionXml.Children(choice.Parent).Where(c => c.LocalName.SequenceEqual("Fallback"u8) && InspectionXml.IsAttached(c)))
+                    {
+                        z!.RemoveSubtree(p.Name, other);
+                    }
                 }
 
                 z!.RemoveSubtree(p.Name, target);
@@ -505,6 +514,16 @@ internal static class PackageInspection
     }
 
     // The shape that a cNvPr/docPr describes, or a null node when it is something this does not remove.
+    private static bool IsHiddenStyle(string style)
+    {
+        string packed = string.Concat(style.Where(c => !char.IsWhiteSpace(c)));
+        return packed.Contains("visibility:hidden", StringComparison.OrdinalIgnoreCase) || packed.Contains("display:none", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsShapeElement(ReadOnlySpan<byte> n) =>
+        n.SequenceEqual("sp"u8) || n.SequenceEqual("pic"u8) || n.SequenceEqual("grpSp"u8) || n.SequenceEqual("graphicFrame"u8) || n.SequenceEqual("cxnSp"u8)
+        || n.SequenceEqual("wsp"u8) || n.SequenceEqual("wgp"u8);
+
     private static MarkupNode ShapeOf(MarkupNode e, bool vml)
     {
         if (vml)
@@ -532,17 +551,19 @@ internal static class PackageInspection
             return drawing;
         }
 
+        // Word's own shapes and groups carry cNvPr directly; the others inside a wrapper (nvSpPr and the like).
         MarkupNode nv = e.Parent;
-        MarkupNode shape = nv.IsNull ? default : nv.Parent;
-        if (shape.IsNull || shape.Kind != MarkupNodeKind.Element)
+        MarkupNode shape = nv.IsNull || IsShapeElement(nv.LocalName) ? nv : nv.Parent;
+        if (shape.IsNull || shape.Kind != MarkupNodeKind.Element || !IsShapeElement(shape.LocalName))
         {
             return default;
         }
 
-        ReadOnlySpan<byte> n = shape.LocalName;
-        if (!(n.SequenceEqual("sp"u8) || n.SequenceEqual("pic"u8) || n.SequenceEqual("grpSp"u8) || n.SequenceEqual("graphicFrame"u8) || n.SequenceEqual("cxnSp"u8)))
+        // A shape that is all a Word drawing holds goes with the drawing.
+        if (!shape.Parent.IsNull && shape.Parent.LocalName.SequenceEqual("graphicData"u8) && InspectionXml.Ancestor(shape, "drawing"u8) is { IsNull: false } holder)
         {
-            return default;
+            MarkupNode run = holder.Parent;
+            return !run.IsNull && run.LocalName.SequenceEqual("r"u8) && OnlyRunProperties(run, holder) ? run : holder;
         }
 
         // A drawing-sheet shape sits in an anchor that holds only it; the anchor goes with it.

@@ -41,7 +41,8 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
         Tags(s, z);
         RevisionData(s, z);
         SpeakerNotes(s, z, slides);
-        OffSlide(s, z, main, pres, slides);
+        NotesMasterText(s, z);
+        OffSlide(s, z, pres, slides);
         HiddenSlides(s, z, main, pres, slides);
     }
 
@@ -217,6 +218,63 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
         }
     }
 
+    // Text typed onto the notes master or the handout master prints on every page. The body placeholder's prompt text is not printed
+    // and every master has it, so it is left and named as not checked.
+    private static void NotesMasterText(InspectionSession s, SanitizeSession? z)
+    {
+        bool doing = Doing(z, InspectionCategory.SpeakerNotes);
+        foreach (IPackagePart p in s.PartsWhere(ct => ct.EndsWith("presentationml.notesMaster+xml", StringComparison.OrdinalIgnoreCase)
+            || ct.EndsWith("presentationml.handoutMaster+xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            MarkupDocument? doc = doing ? z!.Edit(p) : s.Markup(p);
+            if (doc is null)
+            {
+                continue;
+            }
+
+            var runs = new List<MarkupNode>();
+            bool prompts = false;
+            foreach (MarkupNode run in TextRuns(doc.DocumentNode))
+            {
+                MarkupNode shape = run.Parent;
+                while (!shape.IsNull && !IsShape(shape))
+                {
+                    shape = shape.Parent;
+                }
+
+                if (!shape.IsNull && PlaceholderOf(shape) is { Type: "body" or "sldImg" })
+                {
+                    prompts = true;
+                }
+                else
+                {
+                    runs.Add(run);
+                }
+            }
+
+            if (prompts)
+            {
+                s.Note(p.Name + ": the prompt text of the master's notes placeholder is not checked.");
+            }
+
+            if (runs.Count == 0)
+            {
+                continue;
+            }
+
+            s.Add(InspectionCategory.SpeakerNotes, p.Name, "text on the notes or handout master", runs.Count, InspectionXml.Brief(string.Join(' ', runs.Select(r => r.InnerText))));
+            if (doing)
+            {
+                foreach (MarkupNode run in runs)
+                {
+                    run.Remove();
+                }
+
+                z!.Removed(InspectionCategory.SpeakerNotes, p.Name, "text on the notes or handout master", runs.Count);
+            }
+        }
+    }
+
     private static void SpeakerNotes(InspectionSession s, SanitizeSession? z, List<SlideEntry> slides)
     {
         bool doing = Doing(z, InspectionCategory.SpeakerNotes);
@@ -278,9 +336,9 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
         return (0, 0);
     }
 
-    // ECMA-376 Part 1 §19.2.1.34 sldSz and §20.1.7.4 xfrm: a shape whose box (off, ext) lies wholly outside 0..cx, 0..cy is never seen
-    // in a show. Rotated shapes are left alone because their drawn box differs from the stored one.
-    private static void OffSlide(InspectionSession s, SanitizeSession? z, IPackagePart main, MarkupDocument pres, List<SlideEntry> slides)
+    // ECMA-376 Part 1 §19.2.1.34 sldSz and §20.1.7.4 xfrm: a shape whose drawn box lies wholly outside 0..cx, 0..cy is never seen in a
+    // show. Layouts and masters are looked at too; a placeholder there keeps its box, which slides inherit, and loses only its words.
+    private static void OffSlide(InspectionSession s, SanitizeSession? z, MarkupDocument pres, List<SlideEntry> slides)
     {
         bool doing = Doing(z, InspectionCategory.OffSlideContent);
         (long w, long h) = SlideSize(pres);
@@ -289,50 +347,68 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
             return;
         }
 
+        var surfaces = new List<(IPackagePart Part, string Where, bool Slide)>();
         foreach (SlideEntry sl in slides)
         {
-            MarkupDocument? doc = doing ? z!.Edit(sl.Part) : s.Markup(sl.Part);
+            surfaces.Add((sl.Part, "slide " + sl.Number.ToString(CultureInfo.InvariantCulture) + " (" + sl.Part.Name + ")", true));
+        }
+
+        foreach (IPackagePart p in s.PartsWhere(ct => ct.EndsWith("presentationml.slideLayout+xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            surfaces.Add((p, "slide layout (" + p.Name + ")", false));
+        }
+
+        foreach (IPackagePart p in s.PartsWhere(ct => ct.EndsWith("presentationml.slideMaster+xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            surfaces.Add((p, "slide master (" + p.Name + ")", false));
+        }
+
+        foreach ((IPackagePart part, string surface, bool isSlide) in surfaces)
+        {
+            MarkupDocument? doc = doing ? z!.Edit(part) : s.Markup(part);
             if (doc is null)
             {
                 continue;
             }
 
-            MarkupNode tree = default;
-            foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
-            {
-                if (e.LocalName.SequenceEqual("spTree"u8))
-                {
-                    tree = e;
-                    break;
-                }
-            }
-
+            MarkupNode tree = ShapeTree(doc);
             if (tree.IsNull)
             {
                 continue;
             }
 
-            foreach (MarkupNode shape in InspectionXml.Children(tree))
+            foreach (MarkupNode item in InspectionXml.Children(tree))
             {
-                ReadOnlySpan<byte> n = shape.LocalName;
-                if (!(n.SequenceEqual("sp"u8) || n.SequenceEqual("pic"u8) || n.SequenceEqual("grpSp"u8) || n.SequenceEqual("graphicFrame"u8) || n.SequenceEqual("cxnSp"u8)))
+                // Markup-compatibility alternatives are one object: it is off the slide when every alternative that has a box is.
+                List<MarkupNode> shapes = item.LocalName.SequenceEqual("AlternateContent"u8)
+                    ? [.. InspectionXml.Descendants(item).Where(e => IsShape(e) && (e.Parent.LocalName.SequenceEqual("Choice"u8) || e.Parent.LocalName.SequenceEqual("Fallback"u8)))]
+                    : IsShape(item) ? [item] : [];
+                bool boxed = false;
+                bool outside = true;
+                foreach (MarkupNode shape in shapes)
+                {
+                    if (TryBox(shape, out Box box) || (PlaceholderOf(shape) is { } ph && TryInheritedBox(s, part, ph, out box)))
+                    {
+                        boxed = true;
+                        outside &= box.Outside(w, h);
+                    }
+                }
+
+                if (!boxed || !outside)
                 {
                     continue;
                 }
 
-                if (!TryBox(shape, out long x, out long y, out long cx, out long cy, out bool rotated) || rotated)
-                {
-                    continue;
-                }
-
-                if (!(x + cx <= 0 || x >= w || y + cy <= 0 || y >= h))
+                bool keepBox = !isSlide && shapes.Any(e => PlaceholderOf(e) is not null);
+                List<MarkupNode> words = keepBox ? TextRuns(item) : [];
+                if (keepBox && words.Count == 0)
                 {
                     continue;
                 }
 
                 string id = "?";
                 string name = "shape";
-                foreach (MarkupNode c in InspectionXml.Descendants(shape))
+                foreach (MarkupNode c in InspectionXml.Descendants(item))
                 {
                     if (c.LocalName.SequenceEqual("cNvPr"u8))
                     {
@@ -342,10 +418,21 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
                     }
                 }
 
-                string where = "slide " + sl.Number.ToString(CultureInfo.InvariantCulture) + " (" + sl.Part.Name + ")!" + name;
-                s.Add(InspectionCategory.OffSlideContent, where, "shape outside the slide", 1, InspectionXml.Brief(shape.InnerText));
+                string where = surface + "!" + name;
+                s.Add(InspectionCategory.OffSlideContent, where, keepBox ? "text of a placeholder outside the slide" : "shape outside the slide", 1, InspectionXml.Brief(item.InnerText));
                 if (!doing)
                 {
+                    continue;
+                }
+
+                if (keepBox)
+                {
+                    foreach (MarkupNode run in words)
+                    {
+                        run.Remove();
+                    }
+
+                    z!.Removed(InspectionCategory.OffSlideContent, where, "text of a placeholder outside the slide");
                     continue;
                 }
 
@@ -355,12 +442,126 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
                     continue;
                 }
 
-                z!.RemoveSubtree(sl.Part.Name, shape);
+                z!.RemoveSubtree(part.Name, item);
                 z.Removed(InspectionCategory.OffSlideContent, where, "shape outside the slide");
             }
         }
+    }
 
-        _ = main;
+    private static MarkupNode ShapeTree(MarkupDocument doc)
+    {
+        foreach (MarkupNode e in InspectionXml.Descendants(doc.DocumentNode))
+        {
+            if (e.LocalName.SequenceEqual("spTree"u8))
+            {
+                return e;
+            }
+        }
+
+        return default;
+    }
+
+    private static bool IsShape(MarkupNode e)
+    {
+        ReadOnlySpan<byte> n = e.LocalName;
+        return n.SequenceEqual("sp"u8) || n.SequenceEqual("pic"u8) || n.SequenceEqual("grpSp"u8) || n.SequenceEqual("graphicFrame"u8)
+            || n.SequenceEqual("cxnSp"u8) || n.SequenceEqual("contentPart"u8);
+    }
+
+    // The literal text runs under a node; fields (slide number, date) are generated text and are not among them.
+    private static List<MarkupNode> TextRuns(MarkupNode node) =>
+        [.. InspectionXml.Descendants(node).Where(e => InspectionXml.Is(e, "drawingml"u8, "r"u8) && !e.InnerText.AsSpan().IsWhiteSpace())];
+
+    // ECMA-376 Part 1 §19.3.1.36 ph: the placeholder type and index of a shape, or null when it is not a placeholder.
+    private static (string Type, string? Index)? PlaceholderOf(MarkupNode shape)
+    {
+        foreach (MarkupNode nv in InspectionXml.Children(shape))
+        {
+            foreach (MarkupNode pr in InspectionXml.Children(nv))
+            {
+                if (!pr.LocalName.SequenceEqual("nvPr"u8))
+                {
+                    continue;
+                }
+
+                foreach (MarkupNode ph in InspectionXml.Children(pr))
+                {
+                    if (ph.LocalName.SequenceEqual("ph"u8))
+                    {
+                        return (InspectionXml.Attr(ph, "type"u8) ?? "obj", InspectionXml.Attr(ph, "idx"u8));
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // ECMA-376 Part 1 §19.3.1.36 (ph): a placeholder without its own xfrm takes the box of the matching placeholder on the layout
+    // (matched by index, else by type), and that one takes it from the master (matched by type).
+    private static bool TryInheritedBox(InspectionSession s, IPackagePart part, (string Type, string? Index) ph, out Box box)
+    {
+        box = default;
+        for (int level = 0; level < 2; level++)
+        {
+            bool fromLayout = s.TargetsOf(part.Name, "/slideLayout").Count > 0;
+            List<IPackagePart> parents = s.TargetsOf(part.Name, fromLayout ? "/slideLayout" : "/slideMaster");
+            if (parents.Count == 0 || s.Markup(parents[0]) is not { } doc)
+            {
+                return false;
+            }
+
+            part = parents[0];
+            MarkupNode tree = ShapeTree(doc);
+            if (tree.IsNull)
+            {
+                return false;
+            }
+
+            foreach (MarkupNode shape in InspectionXml.Descendants(tree))
+            {
+                if (!IsShape(shape) || PlaceholderOf(shape) is not { } other)
+                {
+                    continue;
+                }
+
+                bool match = fromLayout && ph.Index is not null ? other.Index == ph.Index : Family(other.Type) == Family(ph.Type);
+                if (!match)
+                {
+                    continue;
+                }
+
+                if (TryBox(shape, out box))
+                {
+                    return true;
+                }
+
+                ph = other;
+                break;
+            }
+        }
+
+        return false;
+
+        static string Family(string type) => type switch { "ctrTitle" => "title", "subTitle" or "obj" => "body", _ => type };
+    }
+
+    private readonly record struct Box(long X, long Y, long Width, long Height, long Rotation)
+    {
+        // The drawn box of a rotated shape is the bounding box of its turned corners, about the same centre (§20.1.10.3 ST_Angle).
+        internal bool Outside(long slideWidth, long slideHeight)
+        {
+            double angle = Rotation / 60000.0 * Math.PI / 180.0;
+            double cos = Math.Abs(Math.Cos(angle));
+            double sin = Math.Abs(Math.Sin(angle));
+            double halfWidth = Rotation == 0 ? Width / 2.0 : ((Width * cos) + (Height * sin)) / 2.0;
+            double halfHeight = Rotation == 0 ? Height / 2.0 : ((Width * sin) + (Height * cos)) / 2.0;
+            double x = X + (Width / 2.0);
+            double y = Y + (Height / 2.0);
+            // A line has no thickness in one direction, and on the edge of the slide it is still drawn.
+            static bool Beyond(double low, double high, double limit) => high < 0 || low > limit || (low != high && (high <= 0 || low >= limit));
+            return Beyond(x - halfWidth, x + halfWidth, slideWidth) || Beyond(y - halfHeight, y + halfHeight, slideHeight);
+        }
     }
 
     private static bool HasAnimation(MarkupDocument doc, string id)
@@ -376,10 +577,13 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
         return false;
     }
 
-    private static bool TryBox(MarkupNode shape, out long x, out long y, out long cx, out long cy, out bool rotated)
+    private static bool TryBox(MarkupNode shape, out Box box)
     {
-        x = y = cx = cy = 0;
-        rotated = false;
+        box = default;
+        long x = 0;
+        long y = 0;
+        long cx = 0;
+        long cy = 0;
         foreach (MarkupNode e in InspectionXml.Descendants(shape))
         {
             if (!e.LocalName.SequenceEqual("xfrm"u8))
@@ -395,7 +599,7 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
                 continue;
             }
 
-            rotated = long.TryParse(InspectionXml.Attr(e, "rot"u8), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long rot) && rot != 0;
+            _ = long.TryParse(InspectionXml.Attr(e, "rot"u8), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long rot);
             bool gotOff = false;
             bool gotExt = false;
             foreach (MarkupNode c in InspectionXml.Children(e))
@@ -412,6 +616,7 @@ internal sealed class PowerPointInspectionProvider : IInspectionProvider
                 }
             }
 
+            box = new Box(x, y, cx, cy, rot);
             return gotOff && gotExt;
         }
 

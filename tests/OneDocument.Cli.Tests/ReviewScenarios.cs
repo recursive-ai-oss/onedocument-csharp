@@ -414,7 +414,7 @@ internal static class ReviewScenarios
 
         {
             Builder b = Excel(string.Empty, ("S", string.Empty, Sheet("<row r=\"1\">" + Cell("A1", "v") + "</row><row r=\"3\">" + Cell("A3", "PLANTED-xl-zero-height-default") + "</row>", string.Empty, string.Empty).Replace("<sheetData>", "<sheetFormatPr defaultRowHeight=\"15\" zeroHeight=\"1\"/><sheetData>", StringComparison.Ordinal)));
-            list.Add(Book("xl-zero-height-default", b, InspectionCategory.HiddenRowsColumns) with { Gap = "Rows hidden by default (sheetFormatPr zeroHeight) are not recognised; how Excel marks the visible rows needs the Office run." });
+            list.Add(Book("xl-zero-height-default", b, InspectionCategory.HiddenRowsColumns) with { Gap = "Rows hidden by default (sheetFormatPr zeroHeight) are reported and kept; how Excel marks the visible rows needs the Office run." });
         }
 
         {
@@ -562,7 +562,7 @@ internal static class ReviewScenarios
             b.Rel("/ppt/presentation.xml", "rIdNm", OdRel + "notesMaster", "notesMasters/notesMaster1.xml");
             b.Part("/ppt/handoutMasters/handoutMaster1.xml", PCt + "handoutMaster+xml", Decl + "<p:handoutMaster xmlns:p=\"" + PNs + "\" xmlns:a=\"" + A + "\">" + SpTree(Shape(2, "h", 1, 1, "PLANTED-ppt-notes-master")) + "<p:clrMap bg1=\"lt1\" tx1=\"dk1\" bg2=\"lt2\" tx2=\"dk2\" accent1=\"accent1\" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\" hlink=\"hlink\" folHlink=\"folHlink\"/></p:handoutMaster>");
             b.Rel("/ppt/presentation.xml", "rIdHm", OdRel + "handoutMaster", "handoutMasters/handoutMaster1.xml");
-            list.Add(Show("ppt-notes-master", b) with { Gap = "Text on the notes master and the handout master is neither reported nor removed (they hold page furniture, and Office's inspector does not look there either)." });
+            list.Add(Show("ppt-notes-master", b));
         }
 
         {
@@ -596,7 +596,7 @@ internal static class ReviewScenarios
             Builder b = DeckWith(Decl + "<p:sldLayout xmlns:p=\"" + PNs + "\" xmlns:r=\"" + R + "\" xmlns:a=\"" + A + "\" type=\"blank\">" + SpTree(Shape(3, "hid", 100000, 100000, "PLANTED-ppt-layout-hidden-shape", " hidden=\"1\"")) + "</p:sldLayout>", (plain, string.Empty));
             list.Add(Show("ppt-layout-hidden-shape", b, InspectionCategory.InvisibleContent));
             Builder o = DeckWith(Decl + "<p:sldLayout xmlns:p=\"" + PNs + "\" xmlns:r=\"" + R + "\" xmlns:a=\"" + A + "\" type=\"blank\">" + SpTree(Shape(2, "off", 20000000, 100000, "PLANTED-ppt-layout-off-slide")) + "</p:sldLayout>", (plain, string.Empty));
-            list.Add(Show("ppt-layout-off-slide", o, InspectionCategory.OffSlideContent) with { Gap = "Shapes outside the slide on layouts and masters are not reported; templates park instructions there on purpose." });
+            list.Add(Show("ppt-layout-off-slide", o, InspectionCategory.OffSlideContent));
         }
 
         {

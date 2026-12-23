@@ -528,6 +528,24 @@ public sealed partial class StyleSheet
 
         long rowBand = BandSize(lineage, tblPr, "tblStyleRowBandSize");
         long colBand = BandSize(lineage, tblPr, "tblStyleColBandSize");
+        foreach (string region in TableRegionsOf(look, rowIndex, rowCount, cellIndex, cellCount, rowBand, colBand))
+        {
+            foreach (StyleDefinition s in lineage)
+            {
+                foreach (TableStyleRegion r in s.TableRegions)
+                {
+                    if (r.Type == region)
+                    {
+                        MergeContainer(bag, paragraphProps ? r.ParagraphProperties : r.RunProperties, source, s.Id, paragraphProps);
+                    }
+                }
+            }
+        }
+    }
+
+    // The conditional regions of a table style that apply to one cell, in the order they are applied.
+    internal static List<string> TableRegionsOf(TableLook look, int rowIndex, int rowCount, int cellIndex, int cellCount, long rowBand, long colBand)
+    {
         bool isFirstRow = look.FirstRow && rowIndex == 0;
         bool isLastRow = look.LastRow && rowIndex == rowCount - 1;
         bool isFirstCol = look.FirstColumn && cellIndex == 0;
@@ -537,6 +555,7 @@ public sealed partial class StyleSheet
         bool hBanded = !look.NoHBand && !isFirstRow && !isLastRow && hIndex >= 0;
         bool vBanded = !look.NoVBand && !isFirstCol && !isLastCol && vIndex >= 0;
 
+        var regions = new List<string>();
         foreach (string region in RegionOrder)
         {
             bool applies = region switch
@@ -556,27 +575,18 @@ public sealed partial class StyleSheet
                 "seCell" => isLastRow && isLastCol,
                 _ => false,
             };
-            if (!applies)
+            if (applies)
             {
-                continue;
-            }
-
-            foreach (StyleDefinition s in lineage)
-            {
-                foreach (TableStyleRegion r in s.TableRegions)
-                {
-                    if (r.Type == region)
-                    {
-                        MergeContainer(bag, paragraphProps ? r.ParagraphProperties : r.RunProperties, source, s.Id, paragraphProps);
-                    }
-                }
+                regions.Add(region);
             }
         }
+
+        return regions;
     }
 
-    private readonly record struct TableLook(bool FirstRow, bool LastRow, bool FirstColumn, bool LastColumn, bool NoHBand, bool NoVBand);
+    internal readonly record struct TableLook(bool FirstRow, bool LastRow, bool FirstColumn, bool LastColumn, bool NoHBand, bool NoVBand);
 
-    private static TableLook ReadLook(MarkupRef? tblPr)
+    internal static TableLook ReadLook(MarkupRef? tblPr)
     {
         MarkupRef? look = Wml.Child(tblPr ?? default, "tblLook"u8);
         if (look is not { } l)
