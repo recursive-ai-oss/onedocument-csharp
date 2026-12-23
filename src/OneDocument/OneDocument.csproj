@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Documents" />
     <!-- Link annotations and SVG links follow the same address rule as HTML. -->
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Rendering" />
+    <!-- The typed views look children up through the same remembered answers as the models. -->
+    <InternalsVisibleTo Include="RecursiveAI.OneDocument.Schema" />
   </ItemGroup>
 
   <ItemGroup>

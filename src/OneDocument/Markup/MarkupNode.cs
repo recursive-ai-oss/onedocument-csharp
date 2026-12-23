@@ -25,6 +25,22 @@ public readonly struct MarkupNode : IEquatable<MarkupNode>
         _index = index;
     }
 
+    // A search by name through an element with many children (a paragraph of many runs is asked for its properties once per run)
+    // is remembered until the next edit. The tag keeps callers that match names differently apart.
+    internal bool TryGetChildLookup(int tag, string local, out MarkupNode child)
+    {
+        child = default;
+        if (_doc is null || !_doc.TryGetChildLookup(_index, tag, local, out int found))
+        {
+            return false;
+        }
+
+        child = Make(found);
+        return true;
+    }
+
+    internal void RememberChild(int tag, string local, MarkupNode child) => _doc?.RememberChild(_index, tag, local, child._index);
+
     /// <summary>Gets a value that says whether this is the default value, which refers to no node.</summary>
     public bool IsNull => _doc is null;
 

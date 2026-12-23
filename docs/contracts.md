@@ -38,6 +38,8 @@ One immutable object, passed down through every layer inside `OpenContext`. All 
 
 `OfficeLimits.ToArchiveLimits()` maps total size, part count and expansion ratio onto the zip and compound-file readers; their path-length and depth limits keep the archive library's defaults. Parts of the library that call the archive readers translate its exceptions with the same names (`MaxEntryCount` surfaces as `MaxPartCount`).
 
+PDF and image output count 256 bytes of `MaxAllocationBytes` for each character of a paragraph, so under the default a paragraph of more than about four million characters raises `OfficeLimitException`.
+
 ## Defects and exceptions (`RecursiveAI.OneDocument.Diagnostics`, `OfficeException`)
 
 Reading is tolerant, so a repair is not an error, but it is never silent. A `Defect` has a closed `DefectKind` (where in the stack), a stable string `Code` (the precise problem; see `defects.md`), a `DefectSeverity` (`Repaired`, `Dropped`, `Fatal`), an English message for people, and a `DefectLocation`:

@@ -34,7 +34,7 @@ internal sealed partial class RenderSession
         Options = options;
         Fonts = options.Fonts ?? FontLibrary.CreateDefault();
         FontNotes = [];
-        Layout = new SlideTextLayout(Fonts, FontNotes);
+        Layout = new SlideTextLayout(Fonts, FontNotes, presentation.Context.Limits);
         Tagged = options.Tagged;
         Fields.Clock = options.Clock;
         Fields.Note = AddNote;

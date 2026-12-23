@@ -70,7 +70,9 @@ internal static class Xml
             return null;
         }
 
-        for (MarkupNode n = parent.Node.FirstChild; !n.IsNull; n = n.NextSibling)
+        int seen = 0;
+        MarkupNode n = parent.Node.FirstChild;
+        for (; !n.IsNull && seen < MarkupDocument.ChildScanBudget; n = n.NextSibling, seen++)
         {
             if (n.Kind == MarkupNodeKind.Element && Eq(n.LocalName, local))
             {
@@ -78,7 +80,24 @@ internal static class Xml
             }
         }
 
-        return null;
+        if (n.IsNull)
+        {
+            return null;
+        }
+
+        // -1: by local name alone, unlike the typed views' lookups.
+        if (!parent.Node.TryGetChildLookup(-1, local, out MarkupNode found))
+        {
+            while (!n.IsNull && !(n.Kind == MarkupNodeKind.Element && Eq(n.LocalName, local)))
+            {
+                n = n.NextSibling;
+            }
+
+            found = n;
+            parent.Node.RememberChild(-1, local, found);
+        }
+
+        return found.IsNull ? null : new MarkupRef(found);
     }
 
     public static IEnumerable<MarkupRef> Elements(MarkupRef parent)

@@ -23,6 +23,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Sanitising always removes footnotes, endnotes and comments that nothing refers to, and charts, diagrams, headers, drawings, tables, sheets and slides that nothing names, whichever categories are selected. The report counts them.
 - Rows and columns of zero height or width count as hidden.
 - Saving a file that was opened with a password still writes it without one, and `ExportLoss` now says so (`loss.password-protection`).
+- A Word paragraph with very many runs or field characters took time growing with the square of their number to read, walk or lay out. Time now grows with their number.
+- An OpenDocument spreadsheet whose repeat counts expand past the limits now raises `OfficeLimitException` at once instead of running for a very long time, and data validation over repeated cells no longer costs memory for each cell.
+- A very long run of text raised `ArgumentException` from PDF and image output of documents and presentations, and used much more memory than needed. A paragraph too long for `MaxAllocationBytes` (about four million characters by default) now raises `OfficeLimitException`.
 
 ## [1.0.3] - 2026-12-22
 

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Markup.Xml;
@@ -51,6 +52,9 @@ public sealed partial class MarkupDocument
     private byte[] _overlay = [];
     private int _overlayLength;
     private bool _modified;
+
+    // Answers to "which child of this element has this name" for elements with many children; dropped by every edit.
+    private ConcurrentDictionary<(int Parent, int Tag, string Local), int>? _childLookups;
 
     private struct Node
     {

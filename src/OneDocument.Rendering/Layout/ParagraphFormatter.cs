@@ -943,6 +943,7 @@ internal static partial class ParagraphFormatter
             return;
         }
 
+        TextBudget.Check(text.Length, ctx.Doc.Context.Limits);
         byte paragraphLevel = (byte)(rtl ? 1 : 0);
         byte[] levels = global::OneFont.TextShaping.GetBidiLevels(text, rtl ? global::OneFont.TextDirection.RightToLeft : global::OneFont.TextDirection.LeftToRight, out _);
         global::OneFont.LineBreakOpportunity[] opps = global::OneFont.TextSegmentation.GetLineBreakOpportunities(text);
@@ -1012,6 +1013,11 @@ internal static partial class ParagraphFormatter
                 }
 
                 j += char.IsHighSurrogate(cj) ? 2 : 1;
+                if (TextBudget.Cut(text, i, j) is int cut and >= 0)
+                {
+                    j = cut;
+                    break;
+                }
             }
 
             string segment = text[i..j];

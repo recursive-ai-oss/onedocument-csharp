@@ -43,6 +43,30 @@ public class OdsTests
         return result;
     }
 
+    // ---- repeat counts ------------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_cell_repeated_over_the_whole_sheet_is_refused_before_it_is_expanded()
+    {
+        const string body = "<table:table table:name=\"S\"><table:table-row table:number-rows-repeated=\"2000000000\">" +
+            "<table:table-cell table:number-columns-repeated=\"2000000000\" office:value-type=\"float\" office:value=\"1\"/></table:table-row></table:table>";
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<OfficeLimitException>(() => Fods(body));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 100_000_000);
+    }
+
+    [Fact]
+    public void A_validation_over_repeated_empty_cells_costs_a_range_per_row()
+    {
+        const string body = "<table:content-validations><table:content-validation table:name=\"v\" table:condition=\"of:cell-content-is-whole-number() and cell-content()>0\"/></table:content-validations>" +
+            "<table:table table:name=\"S\"><table:table-row table:number-rows-repeated=\"20000\">" +
+            "<table:table-cell table:number-columns-repeated=\"16384\" table:content-validation-name=\"v\"/></table:table-row></table:table>";
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        using Workbook wb = Fods(body);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 200_000_000);
+        Assert.Equal("A1:XFD20000", Assert.Single(wb.Sheets["S"].Validations).Ranges.Single().ToString());
+    }
+
     // ---- a file written by a spreadsheet application ----------------------------------------------------------------------------------------------
 
     [Fact]

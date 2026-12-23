@@ -33,6 +33,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/Growth.cs" Link="Growth.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/OneDocument.Rendering/OneDocument.Rendering.csproj" />
   </ItemGroup>
 

@@ -1,5 +1,7 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Text;
+using System.Threading;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Markup.Xml;
 
@@ -7,6 +9,23 @@ namespace RecursiveAI.OneDocument.Markup;
 
 public sealed partial class MarkupDocument
 {
+    // How many siblings a search by name looks at before the answer is worth remembering.
+    internal const int ChildScanBudget = 16;
+
+    internal bool TryGetChildLookup(int parent, int tag, string local, out int child)
+    {
+        child = 0;
+        return _childLookups is { } known && known.TryGetValue((parent, tag, local), out child);
+    }
+
+    internal void RememberChild(int parent, int tag, string local, int child)
+    {
+        ConcurrentDictionary<(int, int, string), int> known = _childLookups
+            ?? Interlocked.CompareExchange(ref _childLookups, new(), null)
+            ?? _childLookups!;
+        known[(parent, tag, local)] = child;
+    }
+
     private int AppendOverlay(ReadOnlySpan<byte> bytes)
     {
         long need = (long)_overlayLength + bytes.Length;
@@ -31,6 +50,7 @@ public sealed partial class MarkupDocument
     private void MarkDirty(int n)
     {
         _modified = true;
+        _childLookups = null;
         while (n > 0 && (_nodes[n].Flags & Dirty) == 0)
         {
             _nodes[n].Flags |= Dirty;

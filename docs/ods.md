@@ -44,7 +44,8 @@ with no Excel counterpart), `validation`, `null-date` (a date origin other than 
 Formulas are read as OpenFormula. A formula that does not parse, uses a syntax other than `of:` (`oooc:`, `msoxl:`), or points at another
 document keeps its cached value as a constant and reports `ods.bad-formula` or `ods.formula-dialect` with the cell address.
 
-Limits: repeats are counted against the cell budget from `OfficeLimits` (`odf.repeat-capped`); rows and columns past the sheet's size are dropped
+Limits: repeated cells count against `MaxRecordCount` and the sheet they expand to against `MaxPartSize`; a repeat that cannot fit raises `OfficeLimitException`
+before it is expanded. Rows and columns past the sheet's size are dropped
 (`ods.row-limit`, `ods.column-limit`); an empty repeated row or cell costs nothing.
 
 ## Writing (hub → ODF)

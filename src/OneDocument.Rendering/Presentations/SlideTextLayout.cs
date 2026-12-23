@@ -103,7 +103,7 @@ internal sealed class TextLayoutSettings
 /// Lays out DrawingML paragraphs: shaping with OneFont, line breaking at Unicode opportunities, bullets, indents, tab stops, alignment
 /// and justification, line and paragraph spacing, columns. Positions are points relative to the text rectangle.
 /// </summary>
-internal sealed class SlideTextLayout(IFontProvider fonts, List<FontSubstitutionNote> fontNotes)
+internal sealed class SlideTextLayout(IFontProvider fonts, List<FontSubstitutionNote> fontNotes, OfficeLimits limits)
 {
     private const double SmallCapsScale = 0.8;
     private const double ScriptScale = 0.65;
@@ -451,6 +451,7 @@ internal sealed class SlideTextLayout(IFontProvider fonts, List<FontSubstitution
         byte baseLevel = (byte)(rtl ? 1 : 0);
         if (paragraph.Length > 0)
         {
+            TextBudget.Check(paragraph.Length, limits);
             byte[] levels = TextShaping.GetBidiLevels(paragraph, rtl ? TextDirection.RightToLeft : TextDirection.LeftToRight, out _);
             LineBreakOpportunity[] opps = TextSegmentation.GetLineBreakOpportunities(paragraph);
             int i = 0;
@@ -505,6 +506,11 @@ internal sealed class SlideTextLayout(IFontProvider fonts, List<FontSubstitution
                     }
 
                     j += char.IsHighSurrogate(cj) ? 2 : 1;
+                    if (TextBudget.Cut(paragraph, i, j) is int cut and >= 0)
+                    {
+                        j = cut;
+                        break;
+                    }
                 }
 
                 string segment = paragraph[i..j];

@@ -41,18 +41,29 @@ internal sealed partial class OdsImporter
     /// <summary>A set of cells that compresses into a list of rectangles, for a validation's or a format's range list.</summary>
     internal sealed class CellSet
     {
-        private readonly SortedDictionary<int, SortedSet<int>> _rows = [];
+        // Runs of columns per row, so that a cell repeated across the whole sheet is one entry per row, not one per cell.
+        private readonly SortedDictionary<int, List<(int C1, int C2)>> _rows = [];
 
         public void Add(int row, int col, int count)
         {
-            if (!_rows.TryGetValue(row, out SortedSet<int>? cols))
+            if (count <= 0)
             {
-                _rows[row] = cols = [];
+                return;
             }
 
-            for (int i = 0; i < count; i++)
+            if (!_rows.TryGetValue(row, out List<(int C1, int C2)>? runs))
             {
-                cols.Add(col + i);
+                _rows[row] = runs = new(1);
+            }
+
+            // Cells arrive left to right.
+            if (runs.Count > 0 && col <= runs[^1].C2 + 1 && col >= runs[^1].C1)
+            {
+                runs[^1] = (runs[^1].C1, Math.Max(runs[^1].C2, col + count - 1));
+            }
+            else
+            {
+                runs.Add((col, col + count - 1));
             }
         }
 
@@ -62,9 +73,9 @@ internal sealed partial class OdsImporter
         {
             get
             {
-                foreach (KeyValuePair<int, SortedSet<int>> kv in _rows)
+                foreach (KeyValuePair<int, List<(int C1, int C2)>> kv in _rows)
                 {
-                    return (kv.Key, kv.Value.Min);
+                    return (kv.Key, kv.Value[0].C1);
                 }
 
                 return (1, 1);
@@ -77,33 +88,9 @@ internal sealed partial class OdsImporter
             var open = new Dictionary<(int C1, int C2), (int R1, int R2)>();
             var done = new List<(int R1, int C1, int R2, int C2)>();
             int previousRow = -2;
-            foreach (KeyValuePair<int, SortedSet<int>> kv in _rows)
+            foreach (KeyValuePair<int, List<(int C1, int C2)>> kv in _rows)
             {
-                var runs = new List<(int C1, int C2)>();
-                int start = -1;
-                int last = -1;
-                foreach (int c in kv.Value)
-                {
-                    if (start < 0)
-                    {
-                        start = last = c;
-                    }
-                    else if (c == last + 1)
-                    {
-                        last = c;
-                    }
-                    else
-                    {
-                        runs.Add((start, last));
-                        start = last = c;
-                    }
-                }
-
-                if (start >= 0)
-                {
-                    runs.Add((start, last));
-                }
-
+                List<(int C1, int C2)> runs = kv.Value;
                 var next = new Dictionary<(int C1, int C2), (int R1, int R2)>();
                 foreach ((int c1, int c2) in runs)
                 {
@@ -675,8 +662,20 @@ internal sealed partial class OdsImporter
             emit = Math.Min(repeat, CellArea.MaxRow - row + 1);
         }
 
+        long cellsBefore = _cells;
+        long bytesBefore = state.Data?.WrittenCount ?? 0;
         for (int k = 0; k < emit; k++)
         {
+            if (k == 1)
+            {
+                // Every further copy costs at least as much as the first, so a group that cannot fit is refused now.
+                OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordCount), _ctx.Limits.MaxRecordCount, _cells + ((emit - 1L) * (_cells - cellsBefore)), At(rowNode));
+                if (state.Data is { } first)
+                {
+                    OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxPartSize), _ctx.Limits.MaxPartSize, first.WrittenCount + ((emit - 1L) * (first.WrittenCount - bytesBefore)), At(rowNode));
+                }
+            }
+
             int r = row + k;
             w.WriteStartElement("row");
             w.WriteAttribute("r", I(r));
@@ -841,6 +840,11 @@ internal sealed partial class OdsImporter
                 CountCell(cell);
                 int c = col + i;
                 WriteCell(w, cell, row, c, xf, state, covered);
+                if (state.Data is { } written)
+                {
+                    OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxPartSize), _ctx.Limits.MaxPartSize, written.WrittenCount, At(cell));
+                }
+
                 if (spanC > 1 || spanR > 1)
                 {
                     state.Merges.Add(Col(c) + I(row) + ":" + Col(Math.Min(CellArea.MaxColumn, c + spanC - 1)) + I(Math.Min(CellArea.MaxRow, row + spanR - 1)));
@@ -859,9 +863,22 @@ internal sealed partial class OdsImporter
 
     private static string? ColumnStyleAt(SheetState state, int col)
     {
-        foreach ((int min, int max, string style, _, _) in state.Columns)
+        // Columns are listed left to right without overlap, and every cell asks.
+        int low = 0;
+        int high = state.Columns.Count - 1;
+        while (low <= high)
         {
-            if (col >= min && col <= max)
+            int middle = (low + high) / 2;
+            (int min, int max, string style, _, _) = state.Columns[middle];
+            if (col < min)
+            {
+                high = middle - 1;
+            }
+            else if (col > max)
+            {
+                low = middle + 1;
+            }
+            else
             {
                 return style.Length == 0 ? null : style;
             }

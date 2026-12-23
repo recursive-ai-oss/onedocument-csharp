@@ -51,9 +51,22 @@ public readonly struct MarkupRef : IEquatable<MarkupRef>
     /// <returns>The child, or null.</returns>
     public MarkupRef? FindChild(SchemaNamespace ns, ReadOnlySpan<byte> local)
     {
-        for (var c = Node.FirstChild; !c.IsNull; c = c.NextSibling)
+        var seen = 0;
+        var c = Node.FirstChild;
+        for (; !c.IsNull && seen < MarkupDocument.ChildScanBudget; c = c.NextSibling, seen++)
             if (c.Kind == MarkupNodeKind.Element && NameIs(c, ns, local)) return new MarkupRef(c);
-        return null;
+        if (c.IsNull) return null;
+
+        var name = Encoding.UTF8.GetString(local);
+        if (!Node.TryGetChildLookup((int)ns, name, out var found))
+        {
+            for (; !c.IsNull; c = c.NextSibling)
+                if (c.Kind == MarkupNodeKind.Element && NameIs(c, ns, local)) break;
+            found = c;
+            Node.RememberChild((int)ns, name, found);
+        }
+
+        return found.IsNull ? null : new MarkupRef(found);
     }
 
     /// <summary>Reinterprets the element as view <typeparamref name="T"/> when its name is one the view is declared for.</summary>
