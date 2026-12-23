@@ -255,13 +255,15 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
             return CalcValue.FromReference(reference!);
         }
 
-        CalcWorker w = CalcWorker.Current ?? engine.TemporaryWorker();
+        CalcWorker? running = CalcWorker.Current;
+        CalcWorker w = running ?? engine.TemporaryWorker();
         if (w.NameDepth >= MaxNameDepth)
         {
             return CalcValue.FromError(CalcError.Ref);
         }
 
         w.NameDepth++;
+        CalcWorker.Current = w;
         try
         {
             return w.NameEvaluator(w.NameDepth).Evaluate(tree, new CalcCell(origin.Sheet, origin.Row, origin.Column));
@@ -269,6 +271,7 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
         finally
         {
             w.NameDepth--;
+            CalcWorker.Current = running;
         }
     }
 

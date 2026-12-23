@@ -128,6 +128,7 @@ internal sealed class RegionReferences
 
     private bool Walk(FormulaNode node, Scope scope, List<SheetArea> areas, List<ExternalArea>? external)
     {
+        Nesting.Check();
         switch (node)
         {
             case CellReferenceNode c:

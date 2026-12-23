@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Globalization;
 using System.Text;
 
@@ -142,7 +143,7 @@ public static class OpenFormulaParser
 
         private void Enter()
         {
-            if (++_depth > _o.Limits.MaxFormulaDepth)
+            if (++_depth > _o.Limits.MaxFormulaDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
             {
                 throw new Fail(new FormulaSyntaxError("openformula.too-deep", "The formula nests deeper than the limit.", _p, 1));
             }

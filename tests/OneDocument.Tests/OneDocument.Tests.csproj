@@ -38,6 +38,7 @@
 
   <ItemGroup>
     <Compile Include="../Shared/LinkCases.cs" Link="LinkCases.cs" />
+    <Compile Include="../Shared/SmallStack.cs" Link="SmallStack.cs" />
   </ItemGroup>
 
 </Project>

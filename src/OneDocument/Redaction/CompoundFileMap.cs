@@ -250,18 +250,28 @@ internal sealed class CompoundFileMap
             }
         }
 
-        // Walk the directory tree: each storage's children form a binary tree through left and right.
+        // Walk the directory tree: each storage's children form a binary tree through left and right. The links are the file's to choose and
+        // can chain every entry to the one before, so the walk keeps its own stack. An entry comes after its left and right subtrees.
         var visited = new HashSet<uint>();
-        void Walk(uint index, string parent)
+        var pending = new Stack<(uint Index, string Parent, int Depth, bool SiblingsDone)>();
+        pending.Push((entries[0].Child, string.Empty, 0, false));
+        while (pending.Count > 0)
         {
-            if (index >= entries.Count || !visited.Add(index))
+            (uint index, string parent, int depth, bool siblingsDone) = pending.Pop();
+            if (index >= entries.Count || (!siblingsDone && !visited.Add(index)))
             {
-                return;
+                continue;
             }
 
             DirectoryEntry entry = entries[(int)index];
-            Walk(entry.Left, parent);
-            Walk(entry.Right, parent);
+            if (!siblingsDone)
+            {
+                pending.Push((index, parent, depth, true));
+                pending.Push((entry.Right, parent, depth, false));
+                pending.Push((entry.Left, parent, depth, false));
+                continue;
+            }
+
             string path = parent.Length == 0 ? entry.Name : parent + "/" + entry.Name;
             if (entry.Type == 2)
             {
@@ -269,11 +279,16 @@ internal sealed class CompoundFileMap
             }
             else if (entry.Type is 1 or 5)
             {
-                Walk(entry.Child, path);
+                // Each path holds every name above it, so storages nested without end would use memory without end.
+                if (depth >= OfficeLimits.DefaultMaxRecursionDepth)
+                {
+                    return false;
+                }
+
+                pending.Push((entry.Child, path, depth + 1, false));
             }
         }
 
-        Walk(entries[0].Child, string.Empty);
         streams = found;
         return true;
     }

@@ -160,8 +160,9 @@ public sealed partial class Presentation
     }
 
     // Copies a part and, depth first, the parts it owns; 'map' holds every old name already copied (or standing for itself).
-    private string CopyPart(string source, Dictionary<string, string> map)
+    private string CopyPart(string source, Dictionary<string, string> map, int depth = 1)
     {
+        Nesting.Check(depth, Context.Limits);
         IPackagePart original = Package.FindPart(source)!;
         string name = CopyName(source);
         map[source] = name;
@@ -187,7 +188,7 @@ public sealed partial class Presentation
             }
             else
             {
-                newTarget = CopyPart(target, map);
+                newTarget = CopyPart(target, map, depth + 1);
             }
 
             rels.Add(new Relationship(r.Id, r.Type, RelativeTarget(name, newTarget)));

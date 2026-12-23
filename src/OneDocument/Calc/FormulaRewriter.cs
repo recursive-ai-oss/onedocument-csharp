@@ -32,6 +32,7 @@ public static class FormulaRewriter
 
     private static FormulaNode Visit(FormulaNode n, Func<FormulaNode, FormulaNode?> map)
     {
+        Nesting.Check();
         FormulaNode rebuilt = n;
         switch (n)
         {

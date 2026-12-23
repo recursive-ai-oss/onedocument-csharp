@@ -51,6 +51,7 @@ internal sealed class DependencyWalker(CalcBook book, FunctionRegistry registry)
 
     private void Visit(FormulaNode n, int nameDepth)
     {
+        Nesting.Check();
         switch (n.Kind)
         {
             case NodeKind.Cell:

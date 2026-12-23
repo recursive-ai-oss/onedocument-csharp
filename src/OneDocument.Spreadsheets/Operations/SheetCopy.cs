@@ -118,6 +118,7 @@ internal sealed class SheetCopier
     private readonly Dictionary<string, SortedSet<(int Row, int Col)>> _external = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _externalOrder = [];
     private readonly HashSet<string> _namesInProgress = new(StringComparer.OrdinalIgnoreCase);
+    private int _nameDepth;
     private Worksheet _dst = null!;
     private int _externalIndex;
 
@@ -500,7 +501,10 @@ internal sealed class SheetCopier
             return;
         }
 
+        // A name brings the names it refers to, one level for each.
+        Nesting.Check(++_nameDepth, SrcWb.Limits);
         string formula = RewriteFormula(global.Formula, 1, 1);
+        _nameDepth--;
         if (_dstWb.Names.Find(global.Name, null) is { } existing)
         {
             if (existing.Formula != formula)

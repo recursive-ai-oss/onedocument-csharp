@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -267,7 +268,7 @@ internal sealed class FormulaReader
     {
         // Function calls are counted by themselves, as Excel's limit does (see ParseArgs), so that a deepest call may still hold
         // an operand in parentheses. Parentheses and prefix operators have the same bound of their own.
-        if (++_depth - _calls > _o.Limits.MaxFormulaDepth + 1L)
+        if (++_depth - _calls > _o.Limits.MaxFormulaDepth + 1L || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
             throw Error("formula.too-deep", "The formula nests deeper than the limit.", _p);
         }

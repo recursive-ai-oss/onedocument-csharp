@@ -102,6 +102,7 @@ internal sealed class PtgEncoder
 
     private void Emit(FormulaNode n, Wanted wanted, bool array)
     {
+        Nesting.Check();
         switch (n)
         {
             case NumberNode x:

@@ -919,6 +919,7 @@ public static class XlsbFormula
 
         private void Emit(FormulaNode n, Wanted wanted, bool array)
         {
+            Nesting.Check();
             if (++_depth > MaxDepth)
             {
                 throw new FormatException("formula too deep");

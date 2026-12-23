@@ -230,6 +230,9 @@ internal sealed class CalcGraph : IPrecedentSink
         return attrs is not null && attrs.Contains(" cm=\"", StringComparison.Ordinal);
     }
 
+    /// <summary>Formulas this graph left unread because they are nested too deeply for the thread.</summary>
+    public int TooDeepFormulas { get; private set; }
+
     private bool TryParse(string text, Worksheet sheet, int row, int column, out FormulaNode? tree)
     {
         var options = new FormulaParserOptions { Limits = Book.Workbook.Limits };
@@ -252,8 +255,13 @@ internal sealed class CalcGraph : IPrecedentSink
             Book.Workbook.OpenContext.Defects.Report(new Defect(DefectKind.Formula, "calc.formula-unparsable", DefectSeverity.Dropped,
                 "The formula cannot be read (" + error.Code + "); the cell keeps its stored value.", DefectLocation.InCell(sheet.Name, new CellAddress(row, column).ToString())));
         }
-        catch (OfficeLimitException)
+        catch (OfficeLimitException e)
         {
+            if (e.LimitName == nameof(OfficeLimits.MaxRecursionDepth))
+            {
+                TooDeepFormulas++;
+            }
+
             Book.Workbook.OpenContext.Defects.Report(new Defect(DefectKind.Formula, "calc.formula-unparsable", DefectSeverity.Dropped,
                 "The formula exceeds a limit; the cell keeps its stored value.", DefectLocation.InCell(sheet.Name, new CellAddress(row, column).ToString())));
         }
@@ -265,6 +273,7 @@ internal sealed class CalcGraph : IPrecedentSink
     // The function form of a trim reference, in the formula itself or in a name it uses, is not calculated either.
     private bool UsesTrimFunction(FormulaNode node, Worksheet sheet, HashSet<NameInfo> seen)
     {
+        Nesting.Check();
         if (TrimFunctions.IsCall(node))
         {
             return true;

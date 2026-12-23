@@ -151,6 +151,7 @@ internal static class FileFormulas
     // SUM in GROUPBY(a, b, SUM) or in HSTACK(SUM, MAX) there; null when nothing in the argument is a built-in function named by itself.
     private static FormulaNode? ByName(FormulaNode argument, HashSet<string> bound)
     {
+        Nesting.Check();
         if (argument is NameNode { Prefix: null } name && !name.Name.StartsWith("_xl", StringComparison.OrdinalIgnoreCase) && !bound.Contains(name.Name)
             && Templating.TemplateSyntax.DefaultRegistry.TryGet(name.Name, out FunctionDefinition? function) && function is { Eager: not null })
         {
@@ -188,6 +189,7 @@ internal static class FileFormulas
 
     private static void CollectBoundNames(FormulaNode node, HashSet<string> bound)
     {
+        Nesting.Check();
         if (node is FunctionCallNode call)
         {
             bool let = call.Name.Equals("LET", StringComparison.OrdinalIgnoreCase);

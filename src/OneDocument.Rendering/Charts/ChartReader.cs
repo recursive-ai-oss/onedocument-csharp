@@ -14,6 +14,10 @@ public static class ChartReader
 {
     private const int MaxPoints = 2_000_000;
 
+    // Each level of categories is a level of the tree a treemap or sunburst draws by recursion, and each holds every point.
+    private static void CheckLevels(int levels) =>
+        OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), OfficeLimits.DefaultMaxRecursionDepth, levels);
+
     /// <summary>Reads a chart part.</summary>
     /// <param name="part">The part's bytes.</param>
     /// <param name="partUri">The part's URI for error locations, or null.</param>
@@ -915,6 +919,7 @@ public static class ChartReader
                         }
 
                         levels.Add(list);
+                        CheckLevels(levels.Count);
                     }
 
                     if (levels.Count > 0)
@@ -1144,6 +1149,7 @@ public static class ChartReader
                 else
                 {
                     d.OuterLevels.Add(strings);
+                    CheckLevels(d.OuterLevels.Count + 1);
                 }
             }
 

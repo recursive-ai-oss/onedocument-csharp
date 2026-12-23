@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/SmallStack.cs" Link="SmallStack.cs" />
     <Compile Include="../Shared/Growth.cs" Link="Growth.cs" />
   </ItemGroup>
 

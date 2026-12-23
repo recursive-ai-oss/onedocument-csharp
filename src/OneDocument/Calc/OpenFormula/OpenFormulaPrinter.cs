@@ -36,6 +36,7 @@ public static class OpenFormulaPrinter
 
     private static void Write(StringBuilder sb, FormulaNode n, ICollection<OpenFormulaProblem>? problems)
     {
+        Nesting.Check();
         switch (n)
         {
             case NumberNode num:

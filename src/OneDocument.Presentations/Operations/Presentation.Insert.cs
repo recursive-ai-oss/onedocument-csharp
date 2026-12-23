@@ -250,6 +250,7 @@ public sealed partial class Presentation
         private readonly Dictionary<string, string> _map = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _layoutMap = new(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, string>? _leaf;
+        private int _partDepth;
         private long _dropped;
 
         public SlideInserter(Presentation src, Presentation dst, SlideInsertOptions o, MergeReport r)
@@ -352,6 +353,7 @@ public sealed partial class Presentation
                 return done;
             }
 
+            Nesting.Check(++_partDepth, _src.Context.Limits);
             IPackagePart original = _src.Package.FindPart(srcPart)!;
             IReadOnlyList<Relationship> children = _src.Package.GetRelationships(srcPart);
             ReadOnlyMemory<byte> bytes = original.GetBytes();
@@ -365,6 +367,7 @@ public sealed partial class Presentation
                 {
                     _map[srcPart] = existing;
                     _r.Count("parts-shared");
+                    _partDepth--;
                     return existing;
                 }
             }
@@ -390,6 +393,7 @@ public sealed partial class Presentation
                 _dst.Package.SetRelationships(name, rels);
             }
 
+            _partDepth--;
             return name;
         }
 

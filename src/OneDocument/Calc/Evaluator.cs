@@ -250,6 +250,7 @@ public sealed class Evaluator
 
     private CalcValue Eval(FormulaNode n)
     {
+        Nesting.Check(_limits);
         Step();
         switch (n.Kind)
         {

@@ -366,6 +366,7 @@ internal sealed partial class CalcEngine
         }
 
         _result.Evaluated = _evaluated;
+        _result.TooDeepCells += _graph.TooDeepFormulas;
         _result.ExternalResolved = _books.Resolved;
         _result.ExternalMissing = _books.Missing;
         if (_externalResolver is not null)
@@ -746,8 +747,13 @@ internal sealed partial class CalcEngine
 
             return result;
         }
-        catch (OfficeLimitException)
+        catch (OfficeLimitException e)
         {
+            if (e.LimitName == nameof(OfficeLimits.MaxRecursionDepth))
+            {
+                Interlocked.Increment(ref _result.TooDeepCells);
+            }
+
             _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
                 "The formula exceeded a calculation limit; the cell shows #VALUE!.", DefectLocation.InCell(ws.Name, new CellAddress(r, c).ToString())));
             return CalcValue.FromError(CalcError.Value);

@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - In `.xls` workbooks saved by Excel with many drawn objects, the objects after the first few were lost without an entry, and pictures could be lost when the picture store was large. A drawing that holds fewer shapes than it counts is now reported as `biff.drawing-shapes-missing` and in the loss list.
 - Drawn objects of an `.xls` workbook that are not carried (shapes without text, lines, groups, WordArt, form controls) are all named in the loss list with their sheet and anchor cell, including on sheets that also hold pictures.
 - Saving a workbook with text boxes as `.xls` keeps them, and saving as `.xls` or `.ods` names every other drawn shape with its sheet and anchor cell.
+- A file could end the process with a stack overflow, which cannot be caught: long directory chains in an embedded compound file when redacting, very long formulas (also in `.xls` and `.xlsb`), names that refer to each other, nested values in document properties, table depths claimed by `.doc` files, chains of styles or related parts when documents or slides are appended or copied, pivot tables with thousands of row fields and charts with endless category levels. Each now ends in `OfficeLimitException`, a defect with its place, or an error value.
+- Appending, splitting, inserting and duplicating now follow at most `OfficeLimits.MaxRecursionDepth` (256) styles based on or naming each other, or parts below one another, and `.doc` tables and chart categories nest at most that deep.
+- Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
 
 ## [1.0.3] - 2026-12-23
 

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Buffers.Binary;
 using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
@@ -54,6 +55,7 @@ internal sealed class OlePropsReader
     private int _codePage = OlePropertySet.UnicodeCodePage;
     private bool _codePageKnown;
     private bool _codePageReported;
+    private int _nesting;
     private Encoding? _encoding;
     private OlePropertySet? _current;
 
@@ -276,7 +278,26 @@ internal sealed class OlePropsReader
     // ---- values ----
 
     /// <summary>Reads a TypedPropertyValue at <paramref name="pos"/> ([MS-OLEPS] §2.15); <paramref name="limit"/> bounds the value.</summary>
+    // A vector or array of variants can hold another, as deep as the stream is long.
     private OlePropertyValue ReadTyped(int pos, int limit, out int next)
+    {
+        if (_nesting >= _context.Limits.MaxRecursionDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            throw new Damage("ole.propset-too-deep", DefectKind.Limit, "The value holds values nested too deeply.", pos);
+        }
+
+        _nesting++;
+        try
+        {
+            return ReadNested(pos, limit, out next);
+        }
+        finally
+        {
+            _nesting--;
+        }
+    }
+
+    private OlePropertyValue ReadNested(int pos, int limit, out int next)
     {
         if (limit - pos < 4)
         {

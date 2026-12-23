@@ -1,0 +1,69 @@
+using RecursiveAI.OneDocument.Packaging;
+
+namespace RecursiveAI.OneDocument.Documents.Tests;
+
+public class DeepInputTests
+{
+    [Fact]
+    public void A_binary_file_that_claims_a_huge_table_depth_is_refused() => SmallStack.Run(() =>
+    {
+        var builder = new DocBuilder().Piece("cell\r\u0007after\r");
+        builder.ParaRuns.Add(new DocBuilder.ParaProps(4, 0, DocBuilder.Cat(DocBuilder.Sprm(0x2416, 1), DocBuilder.Sprm(0x6649, BitConverter.GetBytes(100_000)), DocBuilder.Sprm(0x244B, 1))));
+        builder.ParaRuns.Add(new DocBuilder.ParaProps(5, 0, DocBuilder.Cat(DocBuilder.Sprm(0x2416, 1), DocBuilder.Sprm(0x2417, 1))));
+        byte[] file = builder.Build();
+
+        var e = Assert.Throws<OfficeLimitException>(() => Document.Open(new MemoryStream(file)).Paragraphs.Count());
+        Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+    });
+
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(5_000, true)]
+    public void Appending_follows_a_chain_of_styles_only_so_far(int length, bool refused) => SmallStack.Run(() =>
+    {
+        string styles = string.Concat(Enumerable.Range(0, length).Select(i =>
+            $"<w:style w:type=\"paragraph\" w:styleId=\"s{i}\"><w:name w:val=\"s{i}\"/>" + (i + 1 < length ? $"<w:basedOn w:val=\"s{i + 1}\"/>" : string.Empty) + "</w:style>"));
+        using Document source = Document.FromPackage(TestDocs.Package("<w:p><w:pPr><w:pStyle w:val=\"s0\"/></w:pPr><w:r><w:t>text</w:t></w:r></w:p>", styles));
+        using Document target = Document.Create();
+
+        Appends(target, source, refused);
+    });
+
+    [Theory]
+    [InlineData(20, false)]
+    [InlineData(5_000, true)]
+    public void Appending_follows_a_chain_of_parts_only_so_far(int length, bool refused) => SmallStack.Run(() =>
+    {
+        const string relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject";
+        InMemoryPackage package = TestDocs.Package(
+            "<w:p><w:r><w:object><o:OLEObject xmlns:o=\"urn:schemas-microsoft-com:office:office\" r:id=\"rId9\"/></w:object></w:r></w:p>");
+        for (int i = 0; i < length; i++)
+        {
+            package.AddPart($"/word/chain/p{i}.xml", "application/xml", "<a/>"u8.ToArray());
+            if (i + 1 < length)
+            {
+                package.SetRelationships($"/word/chain/p{i}.xml", [new Relationship("rId1", relationship, $"p{i + 1}.xml")]);
+            }
+        }
+
+        package.SetRelationships("/word/document.xml", [new Relationship("rId9", relationship, "chain/p0.xml")]);
+        using Document source = Document.FromPackage(package);
+        using Document target = Document.Create();
+
+        Appends(target, source, refused);
+    });
+
+    private static void Appends(Document target, Document source, bool refused)
+    {
+        if (refused)
+        {
+            var e = Assert.Throws<OfficeLimitException>(() => target.Append(source));
+            Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+        }
+        else
+        {
+            target.Append(source);
+            Assert.NotEmpty(target.Paragraphs);
+        }
+    }
+}

@@ -176,6 +176,7 @@ public abstract class FormulaNode
     // have no form for it.
     internal bool HasTrimReference()
     {
+        Nesting.Check();
         if (this is AreaReferenceNode { IsTrimmed: true } || this is BinaryNode { Operator: BinaryOperator.Range, OperatorText.Length: > 1 })
         {
             return true;
@@ -198,6 +199,7 @@ public abstract class FormulaNode
     /// <returns>The count.</returns>
     public int CountNodes()
     {
+        Nesting.Check();
         int n = 1;
         foreach (FormulaNode c in Children)
         {

@@ -53,6 +53,8 @@ internal sealed partial class DocumentMerger
         return newId;
     }
 
+    private int _partDepth;
+
     private string CopyPart(IPackagePart part, string relationshipType)
     {
         if (_partMap.TryGetValue(part.Name, out string? done))
@@ -71,6 +73,7 @@ internal sealed partial class DocumentMerger
             return CopyStoryPart(part, RelationshipTypes.Is(relationshipType, "header") ? "headers" : "footers");
         }
 
+        Nesting.Check(++_partDepth, _src.Context.Limits);
         IReadOnlyList<Relationship> children = _src.Package.GetRelationships(part.Name);
         ReadOnlyMemory<byte> bytes = part.GetBytes();
         bool leaf = children.Count == 0 && IsBinary(part.ContentType);
@@ -84,6 +87,7 @@ internal sealed partial class DocumentMerger
             {
                 _partMap[part.Name] = existing;
                 _r.Count("parts-shared");
+                _partDepth--;
                 return existing;
             }
         }
@@ -116,6 +120,7 @@ internal sealed partial class DocumentMerger
             _dst.Package.SetRelationships(name, copied);
         }
 
+        _partDepth--;
         return name;
     }
 

@@ -469,6 +469,7 @@ internal sealed class PivotLayout
 
     private static void Sort(AxisNode n)
     {
+        Nesting.Check();
         n.Kids.Sort((a, b) => a.Pos.CompareTo(b.Pos));
         foreach (AxisNode k in n.Kids)
         {
@@ -539,6 +540,7 @@ internal sealed class PivotLayout
 
     private void Gen(AxisLayout a, AxisNode node, int li, int d, List<PathEntry> path, bool rowAxis)
     {
+        Nesting.Check();
         if (li >= a.Levels.Length)
         {
             return;

@@ -64,7 +64,7 @@ internal static class FinalCheckFormulas
             if (settled is null)
             {
                 Calc.RecalcResult result = workbook.Recalculate(new Calc.RecalcOptions { Full = true, RunningSums = true }, cancellationToken);
-                settled = result.CircularCells == 0 && result.UnsettledCycles == 0;
+                settled = result.CircularCells == 0 && result.UnsettledCycles == 0 && result.TooDeepCells == 0;
             }
 
             return settled.Value;

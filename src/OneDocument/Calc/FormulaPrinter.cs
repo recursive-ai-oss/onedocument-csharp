@@ -62,6 +62,7 @@ public static class FormulaPrinter
 
         public void Write(FormulaNode n)
         {
+            Nesting.Check();
             if (n.LeadingSpace is not null)
             {
                 sb.Append(n.LeadingSpace);
@@ -499,6 +500,7 @@ public static class FormulaTranslator
 
     private static FormulaNode Shift(FormulaNode n, int dr, int dc)
     {
+        Nesting.Check();
         switch (n)
         {
             case CellReferenceNode x:

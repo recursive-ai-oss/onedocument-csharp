@@ -26,6 +26,7 @@
   <ItemGroup>
     <!-- The generator of small Word binary files is shared with the fuzz seeds. -->
     <Compile Include="../Shared/DocBuilder.cs" Link="DocBuilder.cs" />
+    <Compile Include="../Shared/SmallStack.cs" Link="SmallStack.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -91,8 +91,9 @@ internal static class PartTools
 
     // Copies a part and everything it owns (a drawing and its charts). Pictures are shared, since a part may be the target of many relationships;
     // other parts get a copy so each sheet edits its own chart.
-    public static string Duplicate(Workbook wb, string part, Dictionary<string, string> done)
+    public static string Duplicate(Workbook wb, string part, Dictionary<string, string> done, int depth = 1)
     {
+        Nesting.Check(depth, wb.Limits);
         if (done.TryGetValue(part, out string? existing))
         {
             return existing;
@@ -115,7 +116,7 @@ internal static class PartTools
         {
             if (Resolve(wb, part, r) is { } target && !r.Type.EndsWith("/image", StringComparison.Ordinal))
             {
-                string copy = Duplicate(wb, target, done);
+                string copy = Duplicate(wb, target, done, depth + 1);
                 rels.Add(r with { Target = Relative(name, copy) });
             }
             else if (Resolve(wb, part, r) is { } shared)

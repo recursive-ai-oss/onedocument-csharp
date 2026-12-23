@@ -16,6 +16,8 @@ internal sealed partial class DocumentMerger
 
     // ECMA-376 Part 1 §17.7.4.17 (style): styles are matched by name and type, as Word matches them when it pastes between documents.
     // Content refers to a style by id, so every reference in the copied content is rewritten through this map.
+    private int _referenceDepth;
+
     private string MapStyle(string srcId)
     {
         if (_styleMap.TryGetValue(srcId, out string? mapped))
@@ -23,6 +25,15 @@ internal sealed partial class DocumentMerger
             return mapped;
         }
 
+        // Copying a style copies the styles it names, one level for each.
+        Nesting.Check(++_referenceDepth, _src.Context.Limits);
+        string result = MapNewStyle(srcId);
+        _referenceDepth--;
+        return result;
+    }
+
+    private string MapNewStyle(string srcId)
+    {
         StyleDefinition? s = _same ? null : _src.Styles.Find(srcId);
         if (s is null)
         {

@@ -22,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/SmallStack.cs" Link="SmallStack.cs" />
     <Compile Include="../Shared/AllocationProbe.cs" Link="AllocationProbe.cs" />
   </ItemGroup>
 

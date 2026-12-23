@@ -325,6 +325,11 @@ internal static class FormulaRedaction
     private static void RecalculationCheck(Workbook workbook, RedactionContext ctx, CancellationToken cancellationToken)
     {
         Calc.RecalcResult result = workbook.Recalculate(Options(), cancellationToken);
+        if (result.TooDeepCells > 0)
+        {
+            ctx.Report.Unchecked("redaction.unchecked", "/", "A formula is nested too deeply to be calculated here, so what the application shows for it was not checked.");
+        }
+
         if (result.CircularCells > 0 || result.UnsettledCycles > 0)
         {
             ctx.Report.Gap("redaction.formula-not-calculated", "/", "Circular formulas do not settle. What they have stored was checked; the application may show something else when it calculates.");
