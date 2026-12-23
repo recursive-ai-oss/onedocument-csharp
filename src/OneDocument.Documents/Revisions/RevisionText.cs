@@ -67,6 +67,7 @@ internal static class RevisionText
 
     private static void Blocks(MarkupNode node, RevisionView view, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 256)
         {
             return;
@@ -121,6 +122,7 @@ internal static class RevisionText
 
     private static void Inline(MarkupNode container, RevisionView? view, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 256)
         {
             return;

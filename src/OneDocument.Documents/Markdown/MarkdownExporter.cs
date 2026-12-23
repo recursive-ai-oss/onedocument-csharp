@@ -410,6 +410,7 @@ internal sealed partial class MarkdownExporter
 
     private void Collect(IEnumerable<BlockElement> blocks, List<Out> output, int depth)
     {
+        Nesting.Check();
         foreach (BlockElement block in blocks)
         {
             _ct.ThrowIfCancellationRequested();
@@ -633,6 +634,7 @@ internal sealed partial class MarkdownExporter
 
     private void Assemble(List<Out> items, StringBuilder sb)
     {
+        Nesting.Check();
         int i = 0;
         bool? previousOrdered = null;
         int previousAlt = 0;

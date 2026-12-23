@@ -233,6 +233,7 @@ internal sealed class WorkbookAccessibilityChecker
 
     private static IEnumerable<MarkupNode> Resolved(MarkupNode parent)
     {
+        Nesting.Check();
         foreach (MarkupNode c in parent.ChildElements)
         {
             if (MarkupCompatibility.IsAlternateContent(c))
@@ -263,6 +264,7 @@ internal sealed class WorkbookAccessibilityChecker
 
     private void CheckDrawingObject(Worksheet sheet, MarkupNode shape, string? cell, bool groupCovers, int depth)
     {
+        Nesting.Check();
         if (depth > 16)
         {
             return;

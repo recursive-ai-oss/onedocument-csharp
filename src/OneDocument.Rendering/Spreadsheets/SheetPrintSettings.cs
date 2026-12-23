@@ -455,6 +455,7 @@ internal static class X
 
     public static IEnumerable<MarkupNode> Descendants(MarkupNode node)
     {
+        Nesting.Check();
         foreach (MarkupNode c in node.ChildElements)
         {
             yield return c;

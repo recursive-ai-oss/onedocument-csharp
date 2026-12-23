@@ -174,6 +174,7 @@ internal sealed partial class OdtImporter
 
     private void Collect(MarkupNode parent, List<TableColumn> columns, List<(MarkupNode, bool)> rows, bool header, int depth)
     {
+        Nesting.Check();
         OfficeLimitExceeded(depth, parent);
         foreach (MarkupNode c in parent.ChildElements)
         {

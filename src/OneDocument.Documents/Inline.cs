@@ -52,6 +52,7 @@ public abstract class InlineElement : IEquatable<InlineElement>
     /// <returns>The runs.</returns>
     public IEnumerable<Run> DescendantRuns()
     {
+        Nesting.Check();
         if (this is Run run)
         {
             yield return run;

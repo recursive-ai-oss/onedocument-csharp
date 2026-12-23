@@ -350,6 +350,7 @@ public static partial class LayoutEngine
 
         private void CellRefs(FormattedCell cell, List<NoteKey> into, int depth)
         {
+            Nesting.Check();
             foreach (CellItem item in cell.Items)
             {
                 if (item.Paragraph is { } fp)

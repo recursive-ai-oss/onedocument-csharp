@@ -85,6 +85,7 @@ internal static partial class SpreadsheetRegions
 
     public static void Apply(OpcPackage package, RedactionPlan plan, RedactionReport report, OfficeLimits limits)
     {
+        Nesting.Check();
         var ranges = new List<CellRangeRegion>();
         foreach (RedactionRegion region in plan.Regions)
         {
@@ -228,6 +229,7 @@ internal static partial class SpreadsheetRegions
 
     private static void Load(Operation op, List<CellRangeRegion> ranges)
     {
+        Nesting.Check();
         int index = 0;
         foreach (MarkupNode sheet in RedactionSupport.Descendants(op.Workbook.Root).Where(static e => RedactionSupport.Is(e, NsKind.Sml, "sheet")))
         {
@@ -589,6 +591,7 @@ internal static partial class SpreadsheetRegions
 
         string Apply(string formula, int sheet, int row, int column)
         {
+            Nesting.Check();
             foreach ((string table, string old, string name, SheetArea a) in renames)
             {
                 bool inside = a.Sheet == sheet && row >= a.Row1 && row <= a.Row2 && column >= a.Column1 && column <= a.Column2;
@@ -948,6 +951,7 @@ internal static partial class SpreadsheetRegions
     // Removes a list that has become empty, and the extension that held it; updates the count of one that has not.
     private static void Prune(MarkupNode container)
     {
+        Nesting.Check();
         int left = container.ChildElements.Count();
         if (left > 0)
         {

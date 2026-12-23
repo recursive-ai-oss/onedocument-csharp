@@ -54,6 +54,7 @@ public sealed class OmmlReader
     /// <returns>The settings.</returns>
     public static MathSettings ReadSettings(MarkupNode mathPr)
     {
+        Nesting.Check();
         if (mathPr.IsNull)
         {
             return MathSettings.Default;
@@ -104,6 +105,7 @@ public sealed class OmmlReader
 
     private Elem? Capture(MarkupNode node, int depth)
     {
+        Nesting.Check();
         if (++_nodes > MaxNodes)
         {
             NoteOnce(ref _sizeNoted, "math.size", "The equation has more nodes than the reader allows; the rest was skipped.");
@@ -280,6 +282,7 @@ public sealed class OmmlReader
     // The children of an argument or of an oMath: runs and objects. Insertions are read through; deletions are not part of the text.
     private void AddContent(MathNode parent, Elem e)
     {
+        Nesting.Check();
         foreach (Elem c in e.Children)
         {
             if (!c.IsMath)
@@ -783,6 +786,7 @@ public sealed class OmmlReader
 
     private static MathSettings ReadSettings(Elem root)
     {
+        Nesting.Check();
         string font = "Cambria Math";
         BinaryBreak brk = BinaryBreak.Before;
         BinarySubtractBreak sub = BinarySubtractBreak.Minus;

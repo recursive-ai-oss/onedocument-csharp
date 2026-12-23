@@ -71,6 +71,7 @@ internal static class FieldRunReplacer
 
     private static void Walk(SiteState s, IEnumerable<InlineElement> inlines, List<Rec> recs, List<Rec> stack, int depth)
     {
+        Nesting.Check();
         if (depth > 32)
         {
             return;

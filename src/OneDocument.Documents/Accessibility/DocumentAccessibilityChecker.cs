@@ -119,6 +119,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private static bool HasLang(MarkupNode n, int depth)
     {
+        Nesting.Check();
         if (depth > 64)
         {
             return false;
@@ -142,6 +143,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private static bool Has(MarkupNode n, string local, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             return false;
@@ -228,6 +230,7 @@ internal sealed class DocumentAccessibilityChecker
     // ECMA-376 Part 3 (MCE) §10.2: take the first Choice, else the Fallback; a consumer that understands Choice never reads Fallback.
     private static IEnumerable<MarkupNode> Resolved(MarkupNode n)
     {
+        Nesting.Check();
         foreach (MarkupNode c in n.ChildElements)
         {
             if (MarkupCompatibility.IsAlternateContent(c))
@@ -270,6 +273,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private void Walk(MarkupNode container, Ctx ctx, int depth)
     {
+        Nesting.Check();
         _ct.ThrowIfCancellationRequested();
         if (depth > _maxDepth)
         {
@@ -379,6 +383,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private void Paragraph(MarkupNode p, Ctx ctx, int depth)
     {
+        Nesting.Check();
         _para++;
         _runInPara = 0;
         var para = new Paragraph(_doc, new MarkupRef(p));
@@ -425,6 +430,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private void Inline(MarkupNode parent, Ctx ctx, int depth, List<(int, Run)> runs)
     {
+        Nesting.Check();
         if (depth > _maxDepth)
         {
             return;
@@ -556,6 +562,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private static bool HasContent(MarkupNode n, int depth)
     {
+        Nesting.Check();
         if (depth > 16)
         {
             return true;
@@ -735,6 +742,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private static void CollectTextBoxes(MarkupNode n, List<MarkupNode> list, int depth)
     {
+        Nesting.Check();
         if (depth > 32)
         {
             return;
@@ -766,6 +774,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private void VmlWalk(MarkupNode n, Ctx ctx, int depth, int level)
     {
+        Nesting.Check();
         if (level > 16)
         {
             return;
@@ -864,6 +873,7 @@ internal sealed class DocumentAccessibilityChecker
 
     private static void CollectText(MarkupNode n, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 16)
         {
             return;

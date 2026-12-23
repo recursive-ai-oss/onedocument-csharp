@@ -369,6 +369,7 @@ public static partial class LayoutEngine
 
         private static void Shift(LayoutNode n, double dy)
         {
+            Nesting.Check();
             n.Bounds = n.Bounds with { Y = n.Bounds.Y + dy };
             if (n is LayoutLine l)
             {
@@ -454,6 +455,7 @@ public static partial class LayoutEngine
 
         private void CollectStory(IEnumerable<BlockElement> elements, List<FormattedParagraph> into, double width, int depth)
         {
+            Nesting.Check();
             foreach (BlockElement b in elements)
             {
                 switch (b)
@@ -632,6 +634,7 @@ public static partial class LayoutEngine
 
         private static WatermarkSpec? FindWatermark(MarkupNode n, int depth)
         {
+            Nesting.Check();
             if (depth > 8)
             {
                 return null;

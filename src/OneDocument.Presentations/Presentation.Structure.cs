@@ -444,6 +444,7 @@ public sealed record SlideComment(CommentKind Kind, string? Author, string? Init
 
     private static SlideComment ReadOne(MarkupRef cm, CommentKind kind, List<CommentAuthor> authors)
     {
+        Nesting.Check();
         string? authorId = Pml.Attr(cm, "authorId");
         CommentAuthor? author = authorId is null ? null : authors.Find(a => a.Kind == kind && string.Equals(a.Id, authorId, StringComparison.OrdinalIgnoreCase));
         string text = string.Empty;

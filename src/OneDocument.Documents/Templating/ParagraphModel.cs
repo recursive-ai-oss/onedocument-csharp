@@ -96,6 +96,7 @@ internal sealed class ParagraphModel
 
     private void Collect(MarkupNode parent, string ns, RunWrapper[] chain, bool top)
     {
+        Nesting.Check();
         foreach (MarkupNode c in parent.ChildElements)
         {
             if (top && c.IsElement(ns, "pPr"))

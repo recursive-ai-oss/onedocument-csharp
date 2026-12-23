@@ -117,6 +117,7 @@ internal sealed class ReadingFlow
 
         public void Walk(MarkupNode parent, ReadingFlow flow, Scope scope)
         {
+            Nesting.Check();
             int ruby = 0;
             List<ulong> prior = [];
             for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)

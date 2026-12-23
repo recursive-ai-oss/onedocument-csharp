@@ -361,6 +361,7 @@ internal sealed partial class OdtExporter
 
     private static MarkupNode FindDescendant(MarkupNode n, string ns, string local, int depth)
     {
+        Nesting.Check();
         if (depth > 12)
         {
             return default;
@@ -385,6 +386,7 @@ internal sealed partial class OdtExporter
 
     private static MarkupNode FindW(MarkupNode n, string local, int depth)
     {
+        Nesting.Check();
         if (depth > 12)
         {
             return default;

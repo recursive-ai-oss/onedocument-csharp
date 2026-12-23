@@ -200,6 +200,7 @@ internal sealed class PartContext
 
     private static bool HasDecorative(MarkupNode n, int depth)
     {
+        Nesting.Check();
         if (depth > 4)
         {
             return false;

@@ -237,6 +237,7 @@ internal sealed class PptxTemplateModel : ITemplateScopeResolver
     // The first few levels below a shape, depth first: enough to find the name of a shape or of an alternate-content wrapper.
     private static IEnumerable<MarkupNode> Descendants(MarkupNode node, int depth)
     {
+        Nesting.Check();
         if (depth == 0)
         {
             yield break;
@@ -254,6 +255,7 @@ internal sealed class PptxTemplateModel : ITemplateScopeResolver
 
     private void Visit(MarkupNode node, PresentationPart part, PptxUnit shape, int shapeUnit, int rowUnit, int tableId, MarkupNode table, bool notes, int slideIndex, string shapeName, ref int paragraphs)
     {
+        Nesting.Check();
         foreach (MarkupNode child in node.ChildElements)
         {
             string local = child.LocalNameString;

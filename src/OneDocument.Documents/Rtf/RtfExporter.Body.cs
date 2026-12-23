@@ -164,6 +164,7 @@ internal sealed partial class RtfExporter
 
     private IEnumerable<MarkupNode> BlockChildren(MarkupNode container)
     {
+        Nesting.Check();
         foreach (MarkupNode c in container.ChildElements)
         {
             if (c.NamespaceUri is not (W or WStrict))
@@ -342,6 +343,7 @@ internal sealed partial class RtfExporter
     // The content of a paragraph, hyperlink or other run container.
     private void Inline(MarkupNode container, Rev ins, Rev del)
     {
+        Nesting.Check();
         foreach (MarkupNode c in container.ChildElements)
         {
             if (c.NamespaceUri is not (W or WStrict))

@@ -53,6 +53,30 @@ public class DeepInputTests
         Appends(target, source, refused);
     });
 
+    // The walks over a part recurse as deeply as its elements nest, which a caller's limits or a thread with a small stack can make
+    // deeper than the stack holds.
+    [Theory]
+    [InlineData("<w:ins w:id=\"1\" w:author=\"a\">", "</w:ins>", "<w:r><w:t>secret</w:t></w:r>", true)]
+    [InlineData("<w:tbl><w:tr><w:tc>", "<w:p/></w:tc></w:tr></w:tbl>", "<w:p><w:r><w:t>secret</w:t></w:r></w:p>", false)]
+    public void Elements_nested_past_the_stack_are_refused(string open, string close, string inner, bool inParagraph) => SmallStack.Run(
+        () =>
+        {
+            var limits = new OfficeLimits { MaxXmlDepth = 40_000, MaxRecursionDepth = 40_000 };
+            string body = string.Concat(Enumerable.Repeat(open, 8_000)) + inner + string.Concat(Enumerable.Repeat(close, 8_000));
+            InMemoryPackage package = TestDocs.Package(inParagraph ? "<w:p>" + body + "</w:p>" : body);
+            using Document d = Document.FromPackage(package, new OpenContext(limits));
+
+            foreach (OfficeFormat format in (OfficeFormat[])[OfficeFormat.Rtf, OfficeFormat.Html, OfficeFormat.Odt])
+            {
+                Assert.Throws<OfficeLimitException>(() => d.SaveAs(new MemoryStream(), format));
+            }
+
+            Assert.Throws<OfficeLimitException>(() => d.CheckAccessibility());
+            using Document target = Document.Create();
+            Assert.Throws<OfficeLimitException>(() => target.Append(d));
+        },
+        256 << 10);
+
     private static void Appends(Document target, Document source, bool refused)
     {
         if (refused)

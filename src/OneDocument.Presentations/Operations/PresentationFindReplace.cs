@@ -231,6 +231,7 @@ internal static class ParagraphText
     // Paragraphs in document order; the fallback of alternate content repeats the choice, so it is skipped.
     internal static void Collect(MarkupNode node, List<MarkupNode> into, int depth)
     {
+        Nesting.Check();
         if (depth > 256)
         {
             return;

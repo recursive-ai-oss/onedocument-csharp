@@ -97,6 +97,7 @@ internal sealed class PresentationAccessibilityChecker
 
     private static IEnumerable<Shape> Flat(IEnumerable<Shape> shapes)
     {
+        Nesting.Check();
         foreach (Shape s in shapes)
         {
             if (s.Kind == ShapeKind.AlternateContent)
@@ -194,6 +195,7 @@ internal sealed class PresentationAccessibilityChecker
 
     private void CheckShape(Shape s, Scope scope, bool groupAltCovers)
     {
+        Nesting.Check();
         switch (s.Kind)
         {
             case ShapeKind.AlternateContent:
@@ -278,6 +280,7 @@ internal sealed class PresentationAccessibilityChecker
     // [MS-PPTX] §2.6 (Track part): the captions of a media object are listed as p2017:track elements in the extension list of its p:nvPr.
     private static bool HasTrack(MarkupNode nvPr, int depth = 0)
     {
+        Nesting.Check();
         if (nvPr.IsNull || depth > 6)
         {
             return false;

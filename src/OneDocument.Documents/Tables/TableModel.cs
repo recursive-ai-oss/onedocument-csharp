@@ -139,6 +139,7 @@ public sealed partial class Table
 
     private static IEnumerable<MarkupRef> Walk(MarkupRef parent, byte[] local)
     {
+        Nesting.Check();
         foreach (MarkupRef child in Wml.Elements(parent))
         {
             if (Wml.Is(child, local))

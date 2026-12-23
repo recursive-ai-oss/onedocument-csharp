@@ -137,6 +137,7 @@ internal static class PackageRedactor
     // True when the part is an embedded package in which something was removed.
     private static bool Part(OpcPackage package, IPackagePart part, HiddenStyles hidden, RedactionContext ctx, string prefix, int depth)
     {
+        Nesting.Check();
         string location = prefix + part.Name;
         byte[] bytes = part.GetBytes().ToArray();
         if (bytes.Length == 0)
@@ -173,7 +174,8 @@ internal static class PackageRedactor
 
                 return modified;
             }
-            catch (OfficeException)
+            // Running out of depth ends the redaction: the rest of the package would otherwise pass as searched.
+            catch (OfficeException e) when (e is not OfficeLimitException { LimitName: nameof(OfficeLimits.MaxRecursionDepth) })
             {
                 ctx.Report.Gap("redaction.embedded-package", location, "An embedded zip is not an OPC package; it was searched as raw bytes only.");
             }

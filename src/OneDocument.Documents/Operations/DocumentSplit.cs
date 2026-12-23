@@ -277,6 +277,7 @@ internal static class DocumentSplitter
 
     private static MarkupNode? SectPrOf(MarkupNode block)
     {
+        Nesting.Check();
         if (OpsXml.W(block) == "p")
         {
             MarkupNode pPr = OpsXml.Child(block, "pPr");

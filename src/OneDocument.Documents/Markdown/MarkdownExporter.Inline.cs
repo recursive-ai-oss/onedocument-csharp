@@ -86,6 +86,7 @@ internal sealed partial class MarkdownExporter
         var sb = new StringBuilder();
         void Walk(List<It> items)
         {
+            Nesting.Check();
             foreach (It it in items)
             {
                 switch (it)
@@ -109,6 +110,7 @@ internal sealed partial class MarkdownExporter
 
     private void Gather(IEnumerable<InlineElement> inlines, int depth)
     {
+        Nesting.Check();
         if (depth > 64)
         {
             return;
@@ -524,6 +526,7 @@ internal sealed partial class MarkdownExporter
 
     private void Drawing(MarkupNode node)
     {
+        Nesting.Check();
         if (node.LocalNameString == "AlternateContent")
         {
             MarkupNode pick = default;

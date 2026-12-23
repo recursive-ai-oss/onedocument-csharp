@@ -133,6 +133,7 @@ public static class DrawingAccessibility
 
     private static IEnumerable<MarkupNode> Descendants(MarkupNode node, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             yield break;

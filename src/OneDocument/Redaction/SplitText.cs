@@ -10,6 +10,7 @@ internal static class SplitText
 {
     public static bool Join(MarkupNode parent, Func<MarkupNode, string, bool> holdsMatch)
     {
+        Nesting.Check();
         var run = new List<MarkupNode>();
         var text = new StringBuilder();
         bool elements = false;

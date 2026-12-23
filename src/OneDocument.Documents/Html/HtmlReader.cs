@@ -746,6 +746,7 @@ internal sealed partial class HtmlReader
 
     private void Element(OneHtmlNode e, Format f)
     {
+        Nesting.Check();
         string name = e.LocalName;
         if (e.Namespace != ElementNamespace.Html)
         {

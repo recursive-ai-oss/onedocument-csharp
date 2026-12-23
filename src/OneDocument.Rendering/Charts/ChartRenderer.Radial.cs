@@ -277,6 +277,7 @@ internal sealed partial class ChartRenderer
 
         static double Sum(Node nd)
         {
+            Nesting.Check();
             if (nd.Children.Count > 0)
             {
                 nd.Value = nd.Children.Sum(Sum);
@@ -311,6 +312,7 @@ internal sealed partial class ChartRenderer
         TextStyle ts = Style(null, _basePt * 0.9);
         void Draw(Node nd, double a0, double a1)
         {
+            Nesting.Check();
             if (nd.Depth >= 0)
             {
                 ChartRgb baseColor = _theme.AutomaticSeriesColor(nd.Top, 6);
@@ -344,7 +346,11 @@ internal sealed partial class ChartRenderer
         return plot;
     }
 
-    private static int MaxDepth(Node n) => n.Children.Count == 0 ? n.Depth + 1 : n.Children.Max(MaxDepth);
+    private static int MaxDepth(Node n)
+    {
+        Nesting.Check();
+        return n.Children.Count == 0 ? n.Depth + 1 : n.Children.Max(MaxDepth);
+    }
 
     private static ChartRgb Lighten(ChartRgb c, double amount) =>
         new((byte)(c.R + ((255 - c.R) * amount)), (byte)(c.G + ((255 - c.G) * amount)), (byte)(c.B + ((255 - c.B) * amount)), c.A);
@@ -369,6 +375,7 @@ internal sealed partial class ChartRenderer
         double header = LineHeight(ts) + 3;
         void Layout(Node nd, Box r)
         {
+            Nesting.Check();
             if (nd.Depth >= 0 && nd.Children.Count == 0)
             {
                 ChartRgb color = Lighten(_theme.AutomaticSeriesColor(nd.Top, 6), nd.Depth > 0 ? 0.0 : 0.0);

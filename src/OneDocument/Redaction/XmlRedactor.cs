@@ -413,6 +413,7 @@ internal sealed class XmlRedactor
 
     private void Element(MarkupNode el)
     {
+        Nesting.Check();
         Attributes(el);
         if (ShownValues.IsChartCache(el))
         {

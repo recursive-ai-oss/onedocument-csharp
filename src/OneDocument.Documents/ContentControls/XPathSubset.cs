@@ -305,6 +305,7 @@ internal sealed class XPathSubset
 
     private static bool Compare(XVal a, string op, XVal b)
     {
+        Nesting.Check();
         if (a.Kind == XKind.Set || b.Kind == XKind.Set)
         {
             // XPath 1.0 §3.4: a comparison with a node-set is true when it holds for some node's string value.

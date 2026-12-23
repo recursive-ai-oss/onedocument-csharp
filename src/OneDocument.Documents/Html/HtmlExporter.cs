@@ -595,6 +595,7 @@ internal sealed partial class HtmlExporter
 
     private void Inlines(MarkupNode container)
     {
+        Nesting.Check();
         if (container.IsNull)
         {
             return;

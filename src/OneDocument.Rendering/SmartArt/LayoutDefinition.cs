@@ -231,6 +231,7 @@ internal sealed class LayoutDefinition
 
     private void ReadBody(MarkupNode e, LayoutBody body, int depth)
     {
+        Nesting.Check();
         foreach (MarkupNode c in e.ChildElements)
         {
             switch (c.LocalNameString)

@@ -137,6 +137,7 @@ internal static class HubXml
 
     private static void Find(MarkupNode parent, string[] names, List<MarkupNode> found)
     {
+        Nesting.Check();
         for (MarkupNode n = parent.FirstChild; !n.IsNull; n = n.NextSibling)
         {
             if (n.Kind != MarkupNodeKind.Element)

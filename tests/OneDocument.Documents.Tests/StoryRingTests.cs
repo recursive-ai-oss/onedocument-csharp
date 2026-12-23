@@ -104,11 +104,12 @@ public class StoryRingTests
     [MemberData(nameof(Stacks))]
     public void Markdown_and_text_keep_a_ring_of_notes(int stack) => SmallStack.Run(() =>
     {
-        foreach (OfficeFormat format in (OfficeFormat[])[OfficeFormat.Markdown, OfficeFormat.Text])
-        {
-            using Document d = Stories("f1>f2 f2>f1 f1>f1");
-            Assert.Contains("text of f2", Save(d, format));
-        }
+        using Document d = Stories("f1>f2 f2>f1 f1>f1");
+
+        Assert.Contains("text of f2", Save(d, OfficeFormat.Markdown));
+        var text = new StringWriter();
+        d.ExtractText(text);
+        Assert.Contains("text of f2", text.ToString());
     }, stack);
 
     [Theory]
@@ -167,16 +168,18 @@ public class StoryRingTests
     {
         const string w14 = "http://schemas.microsoft.com/office/word/2010/wordml";
         const string w15 = "http://schemas.microsoft.com/office/word/2012/wordml";
-        InMemoryPackage p = TestDocs.Package("<w:p><w:r><w:t>body</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p>");
-        p.AddPart("/word/comments.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml", Encoding.UTF8.GetBytes(
-            $"<w:comments xmlns:w="{TestDocs.WNs}" xmlns:w14="{w14}">"
-            + string.Concat(Enumerable.Range(0, count).Select(i => $"<w:comment w:id="{i}"><w:p w14:paraId="{i + 1:X8}"><w:r><w:t>c</w:t></w:r></w:p></w:comment>"))
-            + "</w:comments>"));
-        p.AddPart("/word/commentsExtended.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml", Encoding.UTF8.GetBytes(
-            $"<w15:commentsEx xmlns:w15="{w15}">"
-            + string.Concat(Enumerable.Range(0, count).Select(i => $"<w15:commentEx w15:paraId="{i + 1:X8}""
-                + (i > 0 || ring ? $" w15:paraIdParent="{(i > 0 ? i : count):X8}"" : string.Empty) + "/>"))
-            + "</w15:commentsEx>"));
+        InMemoryPackage p = TestDocs.Package("<w:p><w:r><w:t>body</w:t></w:r><w:r><w:commentReference w:id=\"0\"/></w:r></w:p>");
+        string comments = string.Concat(Enumerable.Range(0, count).Select(i =>
+            $"<w:comment w:id=\"{i}\"><w:p w14:paraId=\"{i + 1:X8}\"><w:r><w:t>c</w:t></w:r></w:p></w:comment>"));
+        p.AddPart("/word/comments.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
+            Encoding.UTF8.GetBytes($"<w:comments xmlns:w=\"{TestDocs.WNs}\" xmlns:w14=\"{w14}\">{comments}</w:comments>"));
+        string entries = string.Concat(Enumerable.Range(0, count).Select(i =>
+        {
+            string parent = i > 0 || ring ? $" w15:paraIdParent=\"{(i > 0 ? i : count):X8}\"" : string.Empty;
+            return $"<w15:commentEx w15:paraId=\"{i + 1:X8}\"{parent}/>";
+        }));
+        p.AddPart("/word/commentsExtended.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
+            Encoding.UTF8.GetBytes($"<w15:commentsEx xmlns:w15=\"{w15}\">{entries}</w15:commentsEx>"));
         p.SetRelationships("/word/document.xml",
         [
             new Relationship("rId1", RelType + "comments", "comments.xml"),

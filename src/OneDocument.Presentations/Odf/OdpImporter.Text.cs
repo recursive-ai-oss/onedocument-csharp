@@ -104,6 +104,7 @@ internal sealed partial class OdpImporter
 
     private void WriteParagraphs(Scope scope, StringBuilder sb, MarkupNode container, ShapeStyle style, MarkupNode listStyle, int level, ref bool wrote, string? footerText)
     {
+        Nesting.Check();
         _depth++;
         try
         {
@@ -309,6 +310,7 @@ internal sealed partial class OdpImporter
 
     private void WriteInline(MarkupNode parent, StyleCascade c, string? link, ParagraphState st, Scope scope)
     {
+        Nesting.Check();
         _depth++;
         try
         {

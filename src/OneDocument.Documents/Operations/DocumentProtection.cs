@@ -352,6 +352,7 @@ public sealed partial class Document
 
         void Collect(MarkupNode n, string part, List<EditingRange> into, int depth)
         {
+            Nesting.Check();
             if (depth > 256)
             {
                 return;
@@ -393,6 +394,7 @@ public sealed partial class Document
 
         static void Gather(MarkupNode n, List<MarkupNode> into, int depth)
         {
+            Nesting.Check();
             if (depth > 256)
             {
                 return;

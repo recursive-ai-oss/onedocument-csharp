@@ -223,6 +223,7 @@ internal sealed partial class MarkdownImporter
     // A sibling written back as HTML, so it can sit inside the element the HTML importer is asked to read.
     private static void HtmlOf(MdNode n, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 64)
         {
             sb.Append(System.Net.WebUtility.HtmlEncode(PlainText(n)));

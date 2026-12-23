@@ -131,8 +131,11 @@ internal sealed partial class ReadingCheck
         }
     }
 
-    private static bool Capital(MarkupNode el) =>
-        (el.LocalNameString is "caps" or "smallCaps" && RedactionSupport.Attr(el, "val") is not ("0" or "false" or "off")) || Elements(el).Any(Capital);
+    private static bool Capital(MarkupNode el)
+    {
+        Nesting.Check();
+        return (el.LocalNameString is "caps" or "smallCaps" && RedactionSupport.Attr(el, "val") is not ("0" or "false" or "off")) || Elements(el).Any(Capital);
+    }
 
     // What a set of properties switches itself: on, off or nothing.
     private static bool? Sets(MarkupNode properties, params string[] names)
@@ -363,6 +366,7 @@ internal sealed partial class ReadingCheck
 
     private void Walk(MarkupNode parent, Heard heard, Where at, SortedSet<int> hits)
     {
+        Nesting.Check();
         int sibling = 0;
         List<ulong> prior = [];
         for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
@@ -754,12 +758,18 @@ internal sealed partial class ReadingCheck
         return (deleted, inserted, hidden);
     }
 
-    private static bool Vanishes(MarkupNode el) =>
-        (el.LocalNameString is "vanish" or "specVanish" or "webHidden" && RedactionSupport.Attr(el, "val") is not ("0" or "false" or "off"))
-        || Elements(el).Any(Vanishes);
+    private static bool Vanishes(MarkupNode el)
+    {
+        Nesting.Check();
+        return (el.LocalNameString is "vanish" or "specVanish" or "webHidden" && RedactionSupport.Attr(el, "val") is not ("0" or "false" or "off"))
+            || Elements(el).Any(Vanishes);
+    }
 
-    private bool Refers(MarkupNode el, string reference) =>
-        _hiding.Count > 0 && Elements(el).Any(e => (e.LocalNameString == reference && _hiding.Contains(RedactionSupport.Attr(e, "val") ?? string.Empty)) || Refers(e, reference));
+    private bool Refers(MarkupNode el, string reference)
+    {
+        Nesting.Check();
+        return _hiding.Count > 0 && Elements(el).Any(e => (e.LocalNameString == reference && _hiding.Contains(RedactionSupport.Attr(e, "val") ?? string.Empty)) || Refers(e, reference));
+    }
 
     private static IEnumerable<MarkupNode> Elements(MarkupNode parent)
     {

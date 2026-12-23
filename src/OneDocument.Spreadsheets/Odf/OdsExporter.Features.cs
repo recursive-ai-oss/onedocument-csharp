@@ -89,6 +89,7 @@ internal sealed partial class OdsExporter
 
     private static void Flatten(FormulaNode node, List<FormulaNode> into)
     {
+        Nesting.Check();
         switch (node)
         {
             case BinaryNode { Operator: BinaryOperator.Union } b:

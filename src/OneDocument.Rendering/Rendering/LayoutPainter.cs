@@ -169,6 +169,7 @@ public static class LayoutPainter
         // The blocks of a page or of a table cell: paragraphs (consecutive numbered ones share a list) and tables.
         private void PaintBlocks(IEnumerable<LayoutNode> blocks)
         {
+            Nesting.Check();
             bool listOpen = false;
             bool tocOpen = false;
             foreach (LayoutNode node in blocks)

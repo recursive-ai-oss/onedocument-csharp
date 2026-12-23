@@ -161,6 +161,7 @@ internal static class OdfFlat
 
     private static void CopyElement(XmlWriter w, MarkupNode n, OdfPackage? package, int depth, CancellationToken ct)
     {
+        Nesting.Check();
         w.WriteStartElement(n.Name);
         byte[]? picture = null;
         bool inline = package is not null && n.IsElement(OdfNamespaces.Draw, "image");

@@ -485,6 +485,7 @@ internal sealed class FinalCheck : ICheckSink
     // Pictures, objects and other content that is not markup is drawn or read as it is stored.
     private void Binary(byte[] data, string where, string type, bool embedded)
     {
+        Nesting.Check();
         bool apply = _terms.CapitalsApply;
         _terms.CapitalsApply = false;
         BinaryContent(data, where, type, embedded);
@@ -846,6 +847,7 @@ internal sealed class FinalCheck : ICheckSink
     // A value may hold text in a coded form: percent escapes, the _xHHHH_ escapes of spreadsheets, or a whole file in base64.
     private void Value(string value, string where)
     {
+        Nesting.Check();
         if (value.Contains('%', StringComparison.Ordinal))
         {
             Search(Uri.UnescapeDataString(value), where, "escaped value");

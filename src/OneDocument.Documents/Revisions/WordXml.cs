@@ -227,6 +227,7 @@ internal static class WordXml
 
     private static void FreePrefixes(MarkupNode e, HashSet<string> declared, ref SortedDictionary<string, string>? free)
     {
+        Nesting.Check();
         HashSet<string> here = declared;
         foreach (MarkupAttributeRef a in e.Attributes)
         {

@@ -54,6 +54,7 @@ internal sealed class MergePass
 
     private void Process(Field f, bool inCode)
     {
+        Nesting.Check();
         string? text = Evaluate(f);
         if (text is not null)
         {
@@ -92,6 +93,7 @@ internal sealed class MergePass
     // code may contain fields, innermost first).
     private string BuildInstruction(Field f)
     {
+        Nesting.Check();
         if (f.Kind == FieldKind.Simple || f.Children.Count == 0)
         {
             return f.Kind == FieldKind.Simple ? f.Instruction : OwnInstruction(f);
@@ -583,6 +585,7 @@ internal sealed class MergePass
     /// <summary>Removes every run of a field (code, separator, result, end), nested fields included.</summary>
     private static void RemoveFieldRuns(Field f, HashSet<MarkupNode> removed)
     {
+        Nesting.Check();
         if (f.Kind == FieldKind.Simple)
         {
             RemoveNode(f.BeginNode, removed);

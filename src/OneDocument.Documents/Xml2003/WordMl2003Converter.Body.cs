@@ -13,6 +13,7 @@ internal sealed partial class WordMl2003Converter
 
     private void EmitBlocks(Story s, MarkupNode parent, Revision? rev, int depth = 0)
     {
+        Nesting.Check();
         OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), _ctx.Limits.MaxRecursionDepth, depth, DefectLocation.InPart("/", Math.Max(0, parent.SourceStart)));
         foreach (MarkupNode c in parent.ChildElements)
         {
@@ -143,6 +144,7 @@ internal sealed partial class WordMl2003Converter
 
     private void EmitInline(Story s, MarkupNode parent, Revision? rev, int depth)
     {
+        Nesting.Check();
         OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), _ctx.Limits.MaxRecursionDepth, depth, DefectLocation.InPart("/", Math.Max(0, parent.SourceStart)));
         foreach (MarkupNode c in parent.ChildElements)
         {
@@ -323,6 +325,7 @@ internal sealed partial class WordMl2003Converter
 
     private void EmitRun(Story s, MarkupNode r, bool deleted)
     {
+        Nesting.Check();
         // Some writers nest a run inside a run (inside a hyperlink, for one). That is not valid, so the inner run becomes the outer one's sibling.
         bool open = false;
         MarkupNode rPr = Child(r, Ns2003.Word, "rPr");
@@ -620,6 +623,7 @@ internal sealed partial class WordMl2003Converter
 
     private void EmitPicture(Story s, MarkupNode container)
     {
+        Nesting.Check();
         var shapes = new List<MarkupNode>();
         foreach (MarkupNode c in container.ChildElements)
         {
@@ -658,6 +662,7 @@ internal sealed partial class WordMl2003Converter
 
     private static MarkupNode FindDescendant(MarkupNode n, int ns, string local, int depth)
     {
+        Nesting.Check();
         if (depth > 32)
         {
             return default;

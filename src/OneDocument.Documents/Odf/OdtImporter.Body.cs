@@ -52,6 +52,7 @@ internal sealed partial class OdtImporter
 
     private void Scan(MarkupNode node, int depth)
     {
+        Nesting.Check();
         OfficeLimitExceeded(depth, node);
         foreach (MarkupNode c in node.ChildElements)
         {
@@ -236,6 +237,7 @@ internal sealed partial class OdtImporter
 
     private void EmitBlock(Story s, MarkupNode n, ListCtx? list, string? sectPr)
     {
+        Nesting.Check();
         _ct.ThrowIfCancellationRequested();
         string ns = n.NamespaceUri;
         string local = n.LocalNameString;
@@ -344,6 +346,7 @@ internal sealed partial class OdtImporter
 
     private void EmitList(Story s, MarkupNode list, ListFrame? parent)
     {
+        Nesting.Check();
         _depth++;
         try
         {

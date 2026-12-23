@@ -270,6 +270,7 @@ internal sealed partial class OdtExporter
 
     private void Inline(ParaCtx c, MarkupNode parent)
     {
+        Nesting.Check();
         foreach (MarkupNode n in parent.ChildElements)
         {
             _ct.ThrowIfCancellationRequested();
@@ -1038,6 +1039,7 @@ internal sealed partial class OdtExporter
 
     private static void CollectDeleted(MarkupNode n, StringBuilder text, int depth)
     {
+        Nesting.Check();
         if (depth > 64)
         {
             return;

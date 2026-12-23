@@ -328,6 +328,7 @@ public sealed partial class Document
 
     private static IEnumerable<MarkupRef> SectionBreaksIn(BlockElement block)
     {
+        Nesting.Check();
         switch (block)
         {
             case Paragraph p:

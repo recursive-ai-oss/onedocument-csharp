@@ -110,6 +110,7 @@ internal static class FieldText
 
         bool Walk(MarkupNode parent)
         {
+            Nesting.Check();
             bool any = false;
             for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
             {

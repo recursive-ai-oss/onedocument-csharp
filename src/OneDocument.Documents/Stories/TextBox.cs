@@ -183,6 +183,7 @@ internal static class TextBoxScanner
 
     private static void Collect(MarkupNode parent, List<Found> into)
     {
+        Nesting.Check();
         for (MarkupNode n = parent.FirstChild; !n.IsNull; n = n.NextSibling)
         {
             if (n.Kind != MarkupNodeKind.Element)
@@ -340,6 +341,7 @@ internal static class TextBoxScanner
 
         void Walk(MarkupNode parent)
         {
+            Nesting.Check();
             for (MarkupNode n = parent.FirstChild; !n.IsNull; n = n.NextSibling)
             {
                 if (n.Kind != MarkupNodeKind.Element)
@@ -430,6 +432,7 @@ internal static class TextBoxScanner
 
         void Walk(MarkupNode parent)
         {
+            Nesting.Check();
             for (MarkupNode n = parent.FirstChild; !n.IsNull; n = n.NextSibling)
             {
                 if (n.Kind != MarkupNodeKind.Element)

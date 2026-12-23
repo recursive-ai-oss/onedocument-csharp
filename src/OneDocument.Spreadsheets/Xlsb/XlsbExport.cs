@@ -104,6 +104,7 @@ internal static class XlsbExport
         long dropped = 0;
         void Walk(MarkupNode n)
         {
+            Nesting.Check();
             foreach (MarkupNode c in n.ChildElements)
             {
                 if (c.NamespaceUri == XlsbMarkup.Namespace)

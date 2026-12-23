@@ -346,6 +346,7 @@ internal sealed class PptxSlideWriter
 
     private string Emit(MarkupNode n, EmitContext cx)
     {
+        Nesting.Check();
         if (_model.Bodies.Contains(n))
         {
             return EmitBody(n, cx.Bodies.TryGetValue(n, out List<ParagraphOut>? paragraphs) ? paragraphs : [], cx);

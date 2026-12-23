@@ -226,6 +226,7 @@ internal sealed partial class DocumentMerger
 
     private static MarkupNode? SectPrIn(MarkupNode block)
     {
+        Nesting.Check();
         if (!HubXml.IsWordNamespace(block.NamespaceUri))
         {
             return null;

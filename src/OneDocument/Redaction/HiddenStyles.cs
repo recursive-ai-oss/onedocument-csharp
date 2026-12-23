@@ -244,6 +244,7 @@ internal sealed class HiddenStyles
 
     public bool References(MarkupNode properties, ReadOnlySpan<byte> reference)
     {
+        Nesting.Check();
         if (_ids.Count == 0)
         {
             return false;
@@ -275,6 +276,7 @@ internal sealed class HiddenStyles
     // Is either property switched on anywhere inside?
     private static bool Has(MarkupNode el, ReadOnlySpan<byte> first, ReadOnlySpan<byte> second)
     {
+        Nesting.Check();
         for (MarkupNode c = el.FirstChild; !c.IsNull; c = c.NextSibling)
         {
             if (c.Kind != MarkupNodeKind.Element)

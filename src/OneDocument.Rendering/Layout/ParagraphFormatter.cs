@@ -495,6 +495,7 @@ internal static partial class ParagraphFormatter
 
     private static void Walk(LayoutContext ctx, IEnumerable<InlineElement> inlines, string? link, List<(Run?, string?, OtherInline?)> acc, int depth)
     {
+        Nesting.Check();
         if (depth > 32)
         {
             return;
@@ -1778,12 +1779,14 @@ internal static class SymbolMap
 {
     public static string Map(string? font, int code)
     {
+        Nesting.Check();
         string s = char.ConvertFromUtf32(code is >= 0 and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF) ? code : 0xFFFD);
         return Map(font, s, out _);
     }
 
     public static string Map(string? font, string text, out string? replacementFamily)
     {
+        Nesting.Check();
         replacementFamily = null;
         if (text.Length != 1 || text[0] is < '\uF020' or > '\uF0FF')
         {

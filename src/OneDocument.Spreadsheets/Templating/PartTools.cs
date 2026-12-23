@@ -152,6 +152,7 @@ internal static class PartTools
 
     public static IEnumerable<MarkupNode> Descendants(MarkupNode node)
     {
+        Nesting.Check();
         foreach (MarkupNode c in node.ChildElements)
         {
             yield return c;

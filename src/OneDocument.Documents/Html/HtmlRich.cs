@@ -27,6 +27,7 @@ internal static class HtmlRich
 
     private static void Flatten(HtmlContent content, List<HBlock> source, List<RichBlock> target, SortedSet<string> dropped)
     {
+        Nesting.Check();
         foreach (HBlock b in source)
         {
             if (b is HTable t)

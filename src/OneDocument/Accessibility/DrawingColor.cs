@@ -14,6 +14,7 @@ public static class DrawingColor
     /// <returns>True when the colour could be resolved.</returns>
     public static bool TryResolve(MarkupNode color, Func<string, int?> scheme, out int rgb, out double alpha)
     {
+        Nesting.Check();
         rgb = 0;
         alpha = 1;
         if (color.IsNull)

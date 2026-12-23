@@ -237,6 +237,7 @@ internal sealed partial class DiagramLayoutEngine
     // their leaves are left.
     private void PlaceChildren(LayoutInstance n, int depth)
     {
+        Nesting.Check();
         foreach (LayoutInstance c in n.Children)
         {
             if (c.Placed && c.NeedsPlacement)

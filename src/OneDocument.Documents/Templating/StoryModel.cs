@@ -137,6 +137,7 @@ internal sealed class StoryModel
 
     private StoryNode? Classify(MarkupNode c, StoryNode parent)
     {
+        Nesting.Check();
         if (c.IsSelfClosing)
         {
             // An empty paragraph is still a unit; any other empty element is not a block.
@@ -241,6 +242,7 @@ internal sealed class StoryModel
     // Unit ranges up the tree.
     private static void Number(StoryNode node)
     {
+        Nesting.Check();
         if (node.Kind == StoryNodeKind.Para)
         {
             node.FirstUnit = node.LastUnit = node.Unit;
@@ -270,6 +272,7 @@ internal sealed class StoryModel
 
     private void MarkTagRows(StoryNode node, TemplateDelimiters d)
     {
+        Nesting.Check();
         if (node.Kind == StoryNodeKind.Row && node.FirstUnit >= 0)
         {
             bool any = false;

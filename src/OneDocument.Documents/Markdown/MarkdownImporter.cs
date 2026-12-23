@@ -241,6 +241,7 @@ internal sealed partial class MarkdownImporter
 
     private void EmitBlock(MdNode n, Ctx c, StringBuilder sb, Story story, int depth, CancellationToken ct)
     {
+        Nesting.Check();
         if (depth > _maxDepth)
         {
             _loss.Report("loss.markdown-nesting", "deep nesting", 1, "Content nested deeper than the recursion limit was flattened to its text.");

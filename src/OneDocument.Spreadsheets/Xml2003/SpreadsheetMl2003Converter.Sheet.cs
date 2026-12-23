@@ -627,6 +627,7 @@ internal sealed partial class SpreadsheetMl2003Converter
 
     private static void CollectRuns(MarkupNode node, Dictionary<string, string> props, List<(string, Dictionary<string, string>)> runs, int depth)
     {
+        Nesting.Check();
         if (depth > 32)
         {
             return;

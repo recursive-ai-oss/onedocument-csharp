@@ -667,6 +667,7 @@ public sealed partial class RevisionAuthor
 
     private static void WalkInline(MarkupNode container, List<Atom> atoms, ref int pos, int depth)
     {
+        Nesting.Check();
         if (depth > 128)
         {
             return;

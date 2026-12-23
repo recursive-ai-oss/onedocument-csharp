@@ -416,6 +416,7 @@ internal static class TableFormatter
 
     private static void Collect(IEnumerable<BlockElement> blocks, List<CellItem> into, LayoutContext ctx, double width, int depth)
     {
+        Nesting.Check();
         foreach (BlockElement b in blocks)
         {
             switch (b)
@@ -513,6 +514,7 @@ internal static class TableFormatter
 
     private static (double Min, double Max) MeasureBlocks(IEnumerable<BlockElement> blocks, LayoutContext ctx, int depth)
     {
+        Nesting.Check();
         double min = 0;
         double max = 0;
         foreach (BlockElement b in blocks)

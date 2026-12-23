@@ -336,6 +336,7 @@ public sealed class DrawingInfo
 
     private static IEnumerable<MarkupNode> Descendants(MarkupNode n)
     {
+        Nesting.Check();
         foreach (MarkupNode c in n.ChildElements)
         {
             yield return c;

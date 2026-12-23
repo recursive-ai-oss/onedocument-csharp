@@ -34,6 +34,7 @@ public static class PptDeep
 
     private static void Walk(ArtRecord record, int type, ArtReadContext context, List<ArtRecord> found, int depth)
     {
+        Nesting.Check();
         if (depth > context.Limits.MaxRecursionDepth)
         {
             return;

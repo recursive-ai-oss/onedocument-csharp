@@ -70,6 +70,7 @@ internal sealed partial class WordMl2003Converter
     // the wrapper; writes nothing when no child is known. Unknown children are counted as loss, never written.
     private void EmitProps(Story s, MarkupNode props, string wrapper, string[] order, List<PropEntry>? extras = null, int gridSpan = 0, Action? attributes = null)
     {
+        Nesting.Check();
         var entries = new List<PropEntry>();
         if (!props.IsNull)
         {
@@ -156,6 +157,7 @@ internal sealed partial class WordMl2003Converter
 
     private static void Gather(MarkupNode props, List<PropEntry> into, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             return;
@@ -333,6 +335,7 @@ internal sealed partial class WordMl2003Converter
 
     private void EmitGeneric(Story s, MarkupNode n, string name, int depth)
     {
+        Nesting.Check();
         if (depth > 16)
         {
             return;

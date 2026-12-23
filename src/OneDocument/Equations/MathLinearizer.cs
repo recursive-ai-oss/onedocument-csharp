@@ -53,6 +53,7 @@ public static class MathLinearizer
 
     private static void Write(StringBuilder sb, MathNode n, int depth)
     {
+        Nesting.Check();
         if (depth > OmmlReader.MaxDepth + 8)
         {
             return;

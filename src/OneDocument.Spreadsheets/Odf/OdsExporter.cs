@@ -290,6 +290,7 @@ internal sealed partial class OdsExporter
 
     private static IEnumerable<MarkupNode> Descendants(MarkupNode root, string local)
     {
+        Nesting.Check();
         foreach (MarkupNode c in root.ChildElements)
         {
             if (c.LocalNameString == local)

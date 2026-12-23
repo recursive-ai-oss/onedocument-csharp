@@ -175,6 +175,7 @@ internal sealed class FieldModel
 
     private void WalkBlocks(MarkupNode parent)
     {
+        Nesting.Check();
         for (MarkupNode n = parent.FirstChild; !n.IsNull; n = n.NextSibling)
         {
             if (n.Kind != MarkupNodeKind.Element)
@@ -233,6 +234,7 @@ internal sealed class FieldModel
 
     private void WalkInline(MarkupNode parent, int paragraph, ref int offset)
     {
+        Nesting.Check();
         for (MarkupNode n = parent.FirstChild; !n.IsNull; n = n.NextSibling)
         {
             if (n.Kind != MarkupNodeKind.Element)

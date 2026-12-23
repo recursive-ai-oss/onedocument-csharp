@@ -109,6 +109,7 @@ internal static class NoteFormatter
 
     private static void Collect(LayoutContext ctx, IEnumerable<BlockElement> blocks, List<FormattedParagraph> into, double width, int depth)
     {
+        Nesting.Check();
         foreach (BlockElement b in blocks)
         {
             switch (b)

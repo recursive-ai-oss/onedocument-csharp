@@ -162,6 +162,7 @@ internal sealed partial class XlsWriter
     // [MS-ODRAW] §2.2.16 OfficeArtSpgrContainer: the group's own shape, then its members. A group is written when something of it is.
     private bool Group(Worksheet ws, DrawingObject o, MarkupNode group, List<BoxOut> boxes, int depth)
     {
+        Nesting.Check();
         int at = boxes.Count;
         var lost = new List<string>();
         var own = new BoxOut { Place = o.Place };

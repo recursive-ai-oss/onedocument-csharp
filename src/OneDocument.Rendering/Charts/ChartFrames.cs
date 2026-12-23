@@ -27,6 +27,7 @@ public static class ChartFrames
 
     private static void Walk(MarkupNode n, List<ChartFrame> list, int depth)
     {
+        Nesting.Check();
         if (n.IsNull || depth > 64 || list.Count > 10_000)
         {
             return;
@@ -57,6 +58,7 @@ public static class ChartFrames
 
     private static (string Id, bool Extended)? FindChartRef(MarkupNode frame)
     {
+        Nesting.Check();
         for (MarkupNode c = frame.FirstChild; !c.IsNull; c = c.NextSibling)
         {
             if (c.Kind != MarkupNodeKind.Element)
@@ -103,6 +105,7 @@ public static class ChartFrames
 
     private static void Scan(MarkupNode n, ref long? w, ref long? h, ref string? name, ref string? descr, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             return;

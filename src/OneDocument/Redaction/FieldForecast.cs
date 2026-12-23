@@ -518,6 +518,7 @@ internal static class FieldForecast
 
     private static void Read(MarkupNode parent, Paragraph paragraph, List<Field> open, List<Field> all)
     {
+        Nesting.Check();
         for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
         {
             if (c.Kind != MarkupNodeKind.Element)

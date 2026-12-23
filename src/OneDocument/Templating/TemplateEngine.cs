@@ -439,6 +439,7 @@ internal sealed class Renderer
 
     private void Walk(SeqNode seq)
     {
+        Nesting.Check();
         foreach (Node node in seq.Items)
         {
             _s.Ct.ThrowIfCancellationRequested();

@@ -104,6 +104,7 @@ internal static class OoxmlText
     // Collects the text of one container in reading order. A nested container (a text box's paragraph, phonetic text) is its own unit.
     public static void Collect(MarkupNode container, List<TextSegment> segments)
     {
+        Nesting.Check();
         for (MarkupNode c = container.FirstChild; !c.IsNull; c = c.NextSibling)
         {
             if (c.Kind != MarkupNodeKind.Element)

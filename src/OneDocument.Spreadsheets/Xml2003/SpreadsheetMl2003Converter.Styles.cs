@@ -96,6 +96,7 @@ internal sealed partial class SpreadsheetMl2003Converter
 
     private Dictionary<string, string> Resolve(string id, HashSet<string> visiting, MarkupNode at)
     {
+        Nesting.Check();
         var merged = new Dictionary<string, string>(StringComparer.Ordinal);
         if (visiting.Count >= _ctx.Limits.MaxRecursionDepth)
         {

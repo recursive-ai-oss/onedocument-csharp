@@ -619,6 +619,7 @@ internal sealed partial class XlsWriter
 
     private static IEnumerable<MarkupNode> All(MarkupNode n)
     {
+        Nesting.Check();
         foreach (MarkupNode c in n.ChildElements)
         {
             yield return c;

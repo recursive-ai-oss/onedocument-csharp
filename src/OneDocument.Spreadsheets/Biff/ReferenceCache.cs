@@ -51,6 +51,7 @@ internal static class ReferenceCache
     // The areas of an expression made of plain references of this sheet, or null.
     private static List<(int Row1, int Row2, int Column1, int Column2)>? Collect(FormulaNode node, int lastRow, int lastColumn)
     {
+        Nesting.Check();
         switch (node)
         {
             case CellReferenceNode { Prefix: null } c:

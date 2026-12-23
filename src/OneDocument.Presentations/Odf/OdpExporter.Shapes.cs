@@ -63,6 +63,7 @@ internal sealed partial class OdpExporter
 
     private void WriteShape(StringBuilder sb, Shape shape, Transform t, Slide? slide = null, int index = 0)
     {
+        Nesting.Check();
         _depth++;
         try
         {

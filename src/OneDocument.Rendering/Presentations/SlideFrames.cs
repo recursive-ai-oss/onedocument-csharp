@@ -77,6 +77,7 @@ internal sealed partial class RenderSession
 
     private static MarkupNode FindDescendant(MarkupNode n, string name, int depth)
     {
+        Nesting.Check();
         if (depth > 6)
         {
             return default;
@@ -101,6 +102,7 @@ internal sealed partial class RenderSession
 
     private static string? FindDataModelExtension(MarkupNode n, int depth)
     {
+        Nesting.Check();
         if (depth > 6)
         {
             return null;

@@ -200,6 +200,7 @@ internal static class DrawingXml
 
     public static void Write(MarkupNode e, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 16)
         {
             return;

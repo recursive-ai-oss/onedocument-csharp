@@ -90,6 +90,7 @@ public static class MarkupFragment
 
     private static void Write(ArrayBufferWriter<byte> w, MarkupNode n, MarkupNode scope, MarkupFragmentOptions o, bool top)
     {
+        Nesting.Check();
         switch (n.Kind)
         {
             case MarkupNodeKind.Element:

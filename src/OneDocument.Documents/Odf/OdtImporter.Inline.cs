@@ -207,6 +207,7 @@ internal sealed partial class OdtImporter
 
     private void EmitInline(Inl st, MarkupNode parent)
     {
+        Nesting.Check();
         _depth++;
         try
         {

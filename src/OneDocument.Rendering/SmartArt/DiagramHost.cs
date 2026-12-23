@@ -145,6 +145,7 @@ public static class DiagramHost
 
     private static void Collect(MarkupNode n, string host, List<DiagramLocation> found, int depth)
     {
+        Nesting.Check();
         if (n.IsNull || depth > 48 || found.Count > 10_000)
         {
             return;

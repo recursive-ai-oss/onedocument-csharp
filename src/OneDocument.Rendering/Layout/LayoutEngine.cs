@@ -146,6 +146,7 @@ public static partial class LayoutEngine
 
         private void Collect(IEnumerable<BlockElement> elements, List<FormattedParagraph> into, CancellationToken ct)
         {
+            Nesting.Check();
             DropCapInfo? pendingCap = null;
             FormattedFrameBlock? openFrame = null;
             foreach (BlockElement b in elements)

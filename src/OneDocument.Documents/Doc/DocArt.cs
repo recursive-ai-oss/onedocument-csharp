@@ -257,6 +257,7 @@ internal static class DocArt
 
     private static void Walk(ReadOnlySpan<byte> s, Drawing d, int depth)
     {
+        Nesting.Check();
         int pos = 0;
         while (pos + 8 <= s.Length && depth < 12)
         {

@@ -379,6 +379,7 @@ public static class XlsbFormula
 
         private void List()
         {
+            Nesting.Check();
             int e = U8();
             if (e != 0x19)
             {

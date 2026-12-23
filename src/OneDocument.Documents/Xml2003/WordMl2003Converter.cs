@@ -259,6 +259,7 @@ internal sealed partial class WordMl2003Converter
     // Pre-pass: picture data, comment bodies and the places where comment ranges begin and end, wherever they sit in the file.
     private void Scan(MarkupNode node, int depth)
     {
+        Nesting.Check();
         OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), _ctx.Limits.MaxRecursionDepth, depth, DefectLocation.InPart("/", Math.Max(0, node.SourceStart)));
         foreach (MarkupNode c in node.ChildElements)
         {
@@ -303,6 +304,7 @@ internal sealed partial class WordMl2003Converter
 
     private void FindFinalSectionIn(MarkupNode parent, int depth)
     {
+        Nesting.Check();
         if (depth > _ctx.Limits.MaxRecursionDepth)
         {
             return;

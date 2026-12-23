@@ -199,6 +199,7 @@ public static partial class DrawingPainter
 
         public void PaintNode(MarkupNode node, Matrix3x2 parent, DrawingBox? top, int depth)
         {
+            Nesting.Check();
             if (depth > MaxDepth || ++_shapes > MaxShapes)
             {
                 ctx.Note("drawing.limit", "A drawing is nested too deeply or has too many shapes; the rest was left out.");
@@ -336,6 +337,7 @@ public static partial class DrawingPainter
 
         private static SmartArt.DiagramReferences? DiagramReference(MarkupNode n, int depth)
         {
+            Nesting.Check();
             if (n.LocalNameString == "relIds")
             {
                 return SmartArt.DiagramReferences.Read(n);
@@ -385,6 +387,7 @@ public static partial class DrawingPainter
 
         private static string? ChartReference(MarkupNode n, int depth)
         {
+            Nesting.Check();
             if (depth > 6)
             {
                 return null;
@@ -758,6 +761,7 @@ public static partial class DrawingPainter
 
         private void PaintShapeText(MarkupNode shape, EvaluatedGeometry? eg, Matrix3x2 m, List<MarkupNode> sources, Matrix3x2? parent = null)
         {
+            Nesting.Check();
             MarkupNode body = DrawingTheme.Child(shape, "bodyPr");
             MarkupNode txBody = DrawingTheme.Child(shape, "txBody");
             MarkupNode txbx = DrawingTheme.Child(shape, "txbx");

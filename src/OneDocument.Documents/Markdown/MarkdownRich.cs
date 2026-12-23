@@ -47,6 +47,7 @@ internal sealed class MarkdownRich
 
     private void Block(MdNode n, Place place, int depth)
     {
+        Nesting.Check();
         if (depth > _maxDepth)
         {
             _dropped.Add("content nested deeper than " + _maxDepth + " levels");
@@ -138,6 +139,7 @@ internal sealed class MarkdownRich
 
     private void Inlines(MdNode parent, Format f, List<RichRun> runs, int depth)
     {
+        Nesting.Check();
         if (depth > 64)
         {
             runs.Add(new RichRun(MarkdownImporter.PlainText(parent), f.Bold, f.Italic, false, f.Strike, false, f.Link));

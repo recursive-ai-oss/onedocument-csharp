@@ -305,6 +305,7 @@ internal sealed partial class PptShapeWriter
 
     private void WriteGroup(ArtShape g)
     {
+        Nesting.Check();
         ArtRect? bounds = Bounds(g) ?? g.GroupSpace;
         string head = Id(g, out _);
         _sb.Append("<p:grpSp><p:nvGrpSpPr>").Append(head).Append("/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>");

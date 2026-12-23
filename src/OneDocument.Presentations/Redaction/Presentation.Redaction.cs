@@ -17,7 +17,7 @@ public sealed partial class Presentation
             using Presentation presentation = Open(RecursiveAI.OneDocument.IO.ByteSource.FromMemory(package));
             return BulletLabels.Read(presentation);
         }
-        catch (OfficeException)
+        catch (OfficeException e) when (e is not OfficeLimitException { LimitName: nameof(OfficeLimits.MaxRecursionDepth) })
         {
             // A part that cannot be read is reported by the check itself.
             return null;

@@ -81,6 +81,7 @@ public sealed partial class NumberingDefinitions
 
     private static void CollectBox(TextBox box, List<Paragraph> into)
     {
+        Nesting.Check();
         into.AddRange(box.Paragraphs());
         foreach (TextBox inner in box.TextBoxes())
         {

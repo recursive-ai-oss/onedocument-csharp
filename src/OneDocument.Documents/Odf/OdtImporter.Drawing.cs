@@ -83,6 +83,7 @@ internal sealed partial class OdtImporter
 
     private static void CollectMathText(MarkupNode n, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 64)
         {
             return;
@@ -288,6 +289,7 @@ internal sealed partial class OdtImporter
     // the frames inside a group are written as they are.
     private void EmitShape(Inl st, MarkupNode shape)
     {
+        Nesting.Check();
         string local = shape.LocalNameString;
         if (local == "g" || local == "a")
         {

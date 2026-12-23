@@ -348,6 +348,7 @@ internal sealed partial class RtfExporter
 
     private void Drawing(MarkupNode node)
     {
+        Nesting.Check();
         if (node.LocalNameString == "AlternateContent")
         {
             // The first choice is what current Office shows; the fallback is only for readers that do not know the choice.

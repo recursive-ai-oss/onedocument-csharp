@@ -26,6 +26,7 @@ public static class ChartReader
     /// <exception cref="OfficeLimitException">A limit of the markup layer was exceeded.</exception>
     public static ChartSpace Read(ReadOnlyMemory<byte> part, string? partUri = null)
     {
+        Nesting.Check();
         MarkupDocument doc = MarkupDocument.Parse(part, null, partUri);
         MarkupNode root = doc.Root;
         if (root.IsNull || !Is(root, "chartSpace"))
@@ -115,6 +116,7 @@ public static class ChartReader
 
     internal static IEnumerable<MarkupNode> Children(MarkupNode n, string local)
     {
+        Nesting.Check();
         foreach (MarkupNode c in Children(n))
         {
             if (Equal(c.LocalName, local))
@@ -440,6 +442,7 @@ public static class ChartReader
     {
         public void Read(MarkupNode root)
         {
+            Nesting.Check();
             CollectExtensions(root, space);
             foreach (MarkupNode c in Children(root))
             {
@@ -1023,6 +1026,7 @@ public static class ChartReader
 
         public void Read(MarkupNode root)
         {
+            Nesting.Check();
             CollectExtensions(root, space);
             MarkupNode cd = Child(root, "chartData");
             foreach (MarkupNode d in Children(cd, "data"))

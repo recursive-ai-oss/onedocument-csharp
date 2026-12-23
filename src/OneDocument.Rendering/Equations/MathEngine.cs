@@ -196,6 +196,7 @@ internal sealed class MathEngine
 
     private List<Atom> Gather(IReadOnlyList<MathNode> nodes, St st, int depth)
     {
+        Nesting.Check();
         var atoms = new List<Atom>();
         foreach (MathNode n in nodes)
         {

@@ -176,6 +176,7 @@ internal static class TextBodyReader
     // The first m:oMathPara or m:oMath under the first mc:Choice (or a bare math element).
     private static MarkupNode FindMath(MarkupNode n, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             return default;

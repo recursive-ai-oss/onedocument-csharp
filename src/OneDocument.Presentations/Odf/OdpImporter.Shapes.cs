@@ -130,6 +130,7 @@ internal sealed partial class OdpImporter
 
     private void WriteShapes(Scope scope, MarkupNode container, StringBuilder sb, Extent? ext)
     {
+        Nesting.Check();
         _depth++;
         try
         {

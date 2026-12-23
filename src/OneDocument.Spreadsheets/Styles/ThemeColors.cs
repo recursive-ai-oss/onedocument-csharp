@@ -80,6 +80,7 @@ internal sealed class ThemeColors
 
     private static IEnumerable<MarkupNode> Descendants(MarkupNode n, string local)
     {
+        Nesting.Check();
         foreach (MarkupNode c in n.ChildElements)
         {
             if (c.LocalNameString == local)

@@ -106,6 +106,7 @@ public abstract partial class PresentationPart
 
     private static IEnumerable<Shape> Flatten(Shape shape)
     {
+        Nesting.Check();
         yield return shape;
         foreach (Shape child in shape.Children)
         {

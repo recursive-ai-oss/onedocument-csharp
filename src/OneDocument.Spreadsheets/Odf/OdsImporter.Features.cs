@@ -1108,6 +1108,7 @@ internal sealed partial class OdsImporter
 
     private static void AppendHeaderInline(MarkupNode parent, StringBuilder sb, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             return;

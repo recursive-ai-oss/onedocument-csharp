@@ -334,6 +334,7 @@ internal static class FieldScanner
 
     private static void Walk(ScanState s, MarkupNode node)
     {
+        Nesting.Check();
         for (MarkupNode n = node.FirstChild; !n.IsNull; n = n.NextSibling)
         {
             if (n.Kind != MarkupNodeKind.Element)

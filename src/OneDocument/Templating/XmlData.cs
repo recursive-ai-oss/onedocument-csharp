@@ -29,6 +29,7 @@ internal static class XmlData
 
     private static ITemplateData Convert(MarkupNode element, int depth, OfficeLimits limits)
     {
+        Nesting.Check();
         OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxXmlDepth), limits.MaxXmlDepth, depth);
         var members = new Dictionary<string, ITemplateData>(StringComparer.Ordinal);
         foreach (MarkupAttributeRef attribute in element.Attributes)

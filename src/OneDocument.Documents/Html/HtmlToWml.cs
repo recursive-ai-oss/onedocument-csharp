@@ -142,6 +142,7 @@ internal sealed class HtmlToWml
 
     private void Blocks(StringBuilder sb, List<HBlock> blocks, int depth)
     {
+        Nesting.Check();
         foreach (HBlock b in blocks)
         {
             if (b is HPara p)

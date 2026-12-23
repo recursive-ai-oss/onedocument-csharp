@@ -163,6 +163,7 @@ public abstract partial class BlockContainer
 
     private static IEnumerable<Paragraph> DescendantParagraphs(Document owner, MarkupRef element)
     {
+        Nesting.Check();
         foreach (MarkupRef child in Elements(element))
         {
             if (child.Namespace == SchemaNamespace.Wordprocessing && child.LocalName.SequenceEqual("p"u8))

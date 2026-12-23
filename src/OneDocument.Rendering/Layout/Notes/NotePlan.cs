@@ -133,6 +133,7 @@ internal sealed class NotePlan
     // alternate content repeats the chosen branch, so neither is entered.
     private static void Scan(MarkupNode node, List<(NoteKey, bool)> into, int depth)
     {
+        Nesting.Check();
         if (depth > 256)
         {
             return;

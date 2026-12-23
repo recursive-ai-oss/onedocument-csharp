@@ -218,6 +218,7 @@ internal static partial class FormulaField
 
         private static void Collect(MarkupNode n, StringBuilder sb)
         {
+            Nesting.Check();
             for (MarkupNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
             {
                 if (c.Kind != MarkupNodeKind.Element)

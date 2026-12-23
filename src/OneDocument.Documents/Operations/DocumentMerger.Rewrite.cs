@@ -24,6 +24,7 @@ internal sealed partial class DocumentMerger
 
     private MarkupFragmentOptions MakeOptions(string srcPart, string dstPart, ExtraRewrite? extra = null)
     {
+        Nesting.Check();
         Dictionary<string, string> ignorable = IgnorableOf(srcPart);
         return new MarkupFragmentOptions
         {

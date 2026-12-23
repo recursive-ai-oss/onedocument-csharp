@@ -92,6 +92,42 @@ public sealed class DeepInputTests
     public void StoragesNestedPastTheLimitAreNotMapped() => SmallStack.Run(() =>
         Assert.False(CompoundFileMap.TryRead(Chain(30_000, Link.Child), out _)));
 
+    // Elements can nest more deeply than a small stack holds, in the document or in one embedded in it. That has to end the
+    // redaction with an error, never with a report that says the file is clean.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADocumentNestedPastTheStackIsNotRedacted(bool embedded) => SmallStack.Run(
+        () =>
+        {
+            byte[] input = Attacks.Docx(
+                string.Concat(Enumerable.Repeat("<w:tbl><w:tr><w:tc>", 8_000)) + "<w:p><w:r><w:t>secret</w:t></w:r></w:p>"
+                + string.Concat(Enumerable.Repeat("<w:p/></w:tc></w:tr></w:tbl>", 8_000)),
+                null);
+            if (embedded)
+            {
+                byte[] inner = input;
+                input = Attacks.Docx(
+                    "<w:p><w:r><w:t>The secret word</w:t></w:r></w:p>",
+                    b => b.AddBytes("/word/embeddings/inner.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", inner)
+                        .Rel("/word/document.xml", "rId5", "package", "/word/embeddings/inner.docx"));
+            }
+
+            var limits = new OfficeLimits { MaxXmlDepth = 40_000, MaxRecursionDepth = 40_000 };
+            var plan = new RedactionPlan();
+            plan.Matches.Add(RedactionMatch.Literal("secret"));
+            using var output = new MemoryStream();
+
+            var e = Assert.Throws<OfficeLimitException>(() =>
+            {
+                using Document document = Document.Open(new MemoryStream(input), new OpenContext(limits));
+                document.Redact(plan, output);
+            });
+
+            Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+        },
+        256 << 10);
+
     [Theory]
     [InlineData(68)]
     [InlineData(72)]

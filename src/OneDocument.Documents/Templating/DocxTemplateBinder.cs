@@ -130,6 +130,7 @@ internal sealed class DocxTemplateBinder : ITemplateBinder
 
     private static void CollectTextBoxes(MarkupNode node, string ns, string part, ref int counter, List<StoryRef> into)
     {
+        Nesting.Check();
         foreach (MarkupNode c in node.ChildElements)
         {
             if (c.IsElement(ns, "txbxContent"))

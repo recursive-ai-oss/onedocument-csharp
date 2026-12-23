@@ -28,6 +28,7 @@ internal static class TableEmitter
 {
     public static LayoutTable Emit(FormattedTable ft, IReadOnlyList<SliceRow> rows, IReadOnlyList<SliceCell> cells, double left, double top)
     {
+        Nesting.Check();
         var table = new LayoutTable(ft.Source)
         {
             ColumnWidths = ft.ColumnWidths,

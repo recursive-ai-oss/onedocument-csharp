@@ -248,6 +248,7 @@ public sealed partial class Document
 
         void Walk(MarkupNode n, int depth)
         {
+            Nesting.Check();
             if (depth > 64)
             {
                 return;
@@ -367,6 +368,7 @@ public sealed partial class Document
 
     private void CollectBoxParagraphs(List<TextBox> boxes, List<MarkupNode> into, int depth)
     {
+        Nesting.Check();
         if (depth > Context.Limits.MaxRecursionDepth)
         {
             return;
@@ -386,6 +388,7 @@ public sealed partial class Document
     // Paragraphs in document order. Alternate content and text box content are left to the text box pass, so no text is seen twice.
     private static void CollectParagraphs(MarkupNode node, List<MarkupNode> into, int depth)
     {
+        Nesting.Check();
         if (depth > 256)
         {
             return;

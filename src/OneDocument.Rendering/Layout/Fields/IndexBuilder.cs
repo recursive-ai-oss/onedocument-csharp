@@ -150,6 +150,7 @@ internal static class IndexBuilder
 
     private static void Emit(FieldUpdater u, List<FieldUpdater.EntryXml> into, string text, Node node, int level, Separators sep, long width)
     {
+        Nesting.Check();
         string style = u.StyleFor("index " + Math.Min(level, 9), "Index" + Math.Min(level, 9)) ?? string.Empty;
         var content = new StringBuilder(u.TextRun(text));
         AppendPages(u, content, node, sep);
@@ -175,6 +176,7 @@ internal static class IndexBuilder
         bool firstSub = true;
         void Subs(Node n)
         {
+            Nesting.Check();
             foreach ((string key, Node sub) in n.Subs)
             {
                 content.Append(u.TextRun(firstSub ? ": " : "; "));

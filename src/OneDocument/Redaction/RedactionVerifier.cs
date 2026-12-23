@@ -284,6 +284,7 @@ internal sealed partial class RedactionVerifier
     // True when the entry was read as XML or as a package; otherwise only its bytes were searched.
     private bool Entry(byte[] bytes, string location, int depth, bool image)
     {
+        Nesting.Check();
         if (bytes.Length == 0)
         {
             return true;
@@ -429,7 +430,7 @@ internal sealed partial class RedactionVerifier
                 {
                     ScanZip(data.AsSpan(pk + 1).ToArray(), at + "!", depth + 1);
                 }
-                catch (OfficeException)
+                catch (OfficeException e) when (e is not OfficeLimitException { LimitName: nameof(OfficeLimits.MaxRecursionDepth) })
                 {
                     // Not a package after all; its bytes were searched above.
                 }
@@ -640,6 +641,7 @@ internal sealed partial class RedactionVerifier
 
         static void Gather(MarkupNode parent, List<string> into)
         {
+            Nesting.Check();
             for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
             {
                 if (c.Kind == MarkupNodeKind.Element)
@@ -700,6 +702,7 @@ internal sealed partial class RedactionVerifier
 
     private void Walk(MarkupNode parent, string location)
     {
+        Nesting.Check();
         Joined(parent, location);
         for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
         {

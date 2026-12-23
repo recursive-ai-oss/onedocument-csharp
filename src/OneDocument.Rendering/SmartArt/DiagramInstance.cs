@@ -245,6 +245,7 @@ internal sealed class DiagramNavigator(DiagramData data)
 
     private List<DiagramPoint> Descendants(string id, int depth)
     {
+        Nesting.Check();
         var list = new List<DiagramPoint>();
         if (depth > 64)
         {

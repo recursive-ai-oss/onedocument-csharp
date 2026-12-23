@@ -68,6 +68,7 @@ internal static class RedactionSupport
 
     public static IEnumerable<MarkupNode> Descendants(MarkupNode parent)
     {
+        Nesting.Check();
         for (MarkupNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
         {
             if (c.Kind != MarkupNodeKind.Element)

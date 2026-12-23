@@ -64,6 +64,7 @@ internal sealed class FieldFacts : IEquatable<FieldFacts>
 
     private static void Visit(FieldFacts facts, FieldModel model, LayoutNode node, int pageIndex)
     {
+        Nesting.Check();
         foreach (LayoutNode child in node.Children)
         {
             if (child is LayoutParagraph lp)

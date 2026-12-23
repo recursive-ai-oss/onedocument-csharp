@@ -302,6 +302,7 @@ public sealed partial class Workbook
     // xm:f element of the Excel 2009 extensions.
     private static void CollectFormulas(MarkupNode node, Action<MarkupNode, bool, string> found)
     {
+        Nesting.Check();
         string name = node.LocalNameString;
         if (name == "cfvo" && node.GetAttribute("val") is { } value)
         {

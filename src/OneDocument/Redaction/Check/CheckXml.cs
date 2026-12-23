@@ -453,6 +453,7 @@ internal sealed class CheckXml
     // Markup outside any paragraph.
     private void Walk(CheckNode e, List<Piece> flow, string[] features)
     {
+        Nesting.Check();
         string? family = e.Family;
         switch (family)
         {
@@ -643,6 +644,7 @@ internal sealed class CheckXml
 
     private void WordInline(CheckNode parent, List<Piece> flow, string[] features)
     {
+        Nesting.Check();
         foreach (CheckNode e in parent.Elements)
         {
             string? family = e.Family;
@@ -751,6 +753,7 @@ internal sealed class CheckXml
 
     private void WordRunContent(CheckNode run, List<Piece> flow, string[] features)
     {
+        Nesting.Check();
         foreach (CheckNode e in run.Elements)
         {
             string? family = e.Family;
@@ -1065,6 +1068,7 @@ internal sealed class CheckXml
 
     private void MathContent(CheckNode e, List<Piece> flow, string[] features)
     {
+        Nesting.Check();
         string? family = e.Family;
         if (family == V.Wml)
         {
@@ -1172,6 +1176,7 @@ internal sealed class CheckXml
 
     private void DrawingContent(CheckNode parent, List<Piece> flow, string[] features)
     {
+        Nesting.Check();
         foreach (CheckNode e in parent.Elements)
         {
             string? family = e.Family;
@@ -1274,6 +1279,7 @@ internal sealed class CheckXml
 
     private void SheetContent(CheckNode item, List<Piece> flow, string[] features)
     {
+        Nesting.Check();
         foreach (CheckNode e in item.Elements)
         {
             if (e.Family == V.Mc)
@@ -1782,6 +1788,7 @@ internal sealed class CheckXml
 
     private static void SvgText(CheckNode e, List<Piece> flow)
     {
+        Nesting.Check();
         foreach (CheckNode c in e.Children ?? [])
         {
             if (c.Text is { } text)

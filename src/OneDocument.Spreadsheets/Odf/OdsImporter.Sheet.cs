@@ -461,6 +461,7 @@ internal sealed partial class OdsImporter
 
     private void ReadColumns(MarkupNode container, SheetState state, int depth)
     {
+        Nesting.Check();
         if (depth > 8)
         {
             return;
@@ -606,6 +607,7 @@ internal sealed partial class OdsImporter
 
     private void WriteRows(XmlWriter w, MarkupNode container, SheetState state, ref int row, bool header)
     {
+        Nesting.Check();
         foreach (MarkupNode c in container.ChildElements)
         {
             if (c.NamespaceUri != Table)
@@ -1142,6 +1144,7 @@ internal sealed partial class OdsImporter
 
     private static void AppendInline(MarkupNode parent, StringBuilder sb, ref string? href, ref bool rich, int depth)
     {
+        Nesting.Check();
         if (depth > 16)
         {
             return;

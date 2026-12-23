@@ -53,6 +53,7 @@ internal static class Watermarks
 
     private static MarkupNode? FindTextPath(MarkupNode n, int depth)
     {
+        Nesting.Check();
         if (depth > 12)
         {
             return null;
