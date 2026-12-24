@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula, and while a `LAMBDA`, a long array or `MMULT` runs.
 - A recalculation that was cancelled left the formulas it had not reached with their old values for good: the next `Recalculate` found nothing to do. The next call now calculates every formula again.
 - Cancelling the conversion of a workbook to PDF or images waited until the conditional formats of the sheet had all been worked out. It now stops between cells.
+- Exporting a Word document or a workbook to images or SVG did not look at the cancellation token until the whole file was laid out. It now does.
 
 ## [1.0.4] - 2026-12-24
 

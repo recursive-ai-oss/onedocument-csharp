@@ -76,7 +76,7 @@ public static class PageExporter
     /// <param name="destination">The stream to write to; it is left open.</param>
     /// <param name="format">The format. A TIFF holds every selected page (all pages by default); the other formats hold one page (the first by default).</param>
     /// <param name="options">Pages, size and encoder settings; null for the defaults.</param>
-    /// <param name="cancellationToken">Cancels between pages.</param>
+    /// <param name="cancellationToken">Cancels while the file is laid out (a presentation only between slides) and between pages.</param>
     /// <returns>What was written and approximated.</returns>
     /// <exception cref="ArgumentException">The selection names several pages and the format holds one; use <see cref="ExportPages"/>. Or <paramref name="file"/> is not a document, workbook or presentation.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The selection names a page the document does not have, or a size or quality is out of range.</exception>
@@ -87,7 +87,7 @@ public static class PageExporter
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(destination);
         PageExportOptions opt = Check(options);
-        using PageSource source = PageSource.Create(file, opt, format == PageImageFormat.Svg);
+        using PageSource source = PageSource.Create(file, opt, format == PageImageFormat.Svg, cancellationToken);
         IReadOnlyList<int> pages = (opt.Pages ?? (format == PageImageFormat.Tiff ? PageSelection.All : PageSelection.Page(1))).Resolve(source.Count);
         if (format != PageImageFormat.Tiff && pages.Count != 1)
         {
@@ -117,7 +117,7 @@ public static class PageExporter
     /// <param name="format">The format of every page (a TIFF page is a single-page TIFF).</param>
     /// <param name="sink">Receives each page as it is finished; only one page is held in memory at a time.</param>
     /// <param name="options">Pages (all by default), size and encoder settings; null for the defaults.</param>
-    /// <param name="cancellationToken">Cancels between pages.</param>
+    /// <param name="cancellationToken">Cancels while the file is laid out (a presentation only between slides) and between pages.</param>
     /// <returns>What was written and approximated.</returns>
     /// <exception cref="ArgumentException"><paramref name="file"/> is not a document, workbook or presentation.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The selection names a page the document does not have, or a size or quality is out of range.</exception>
@@ -128,7 +128,7 @@ public static class PageExporter
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(sink);
         PageExportOptions opt = Check(options);
-        using PageSource source = PageSource.Create(file, opt, format == PageImageFormat.Svg);
+        using PageSource source = PageSource.Create(file, opt, format == PageImageFormat.Svg, cancellationToken);
         IReadOnlyList<int> pages = (opt.Pages ?? PageSelection.All).Resolve(source.Count);
         foreach (int page in pages)
         {
@@ -343,10 +343,10 @@ public static class PageExporter
         {
         }
 
-        public static PageSource Create(OfficeFile file, PageExportOptions opt, bool tagged) => file switch
+        public static PageSource Create(OfficeFile file, PageExportOptions opt, bool tagged, CancellationToken cancellationToken) => file switch
         {
-            Document d => new DocumentPages(d, opt, tagged),
-            Workbook w => new WorkbookPages(w, opt, tagged),
+            Document d => new DocumentPages(d, opt, tagged, cancellationToken),
+            Workbook w => new WorkbookPages(w, opt, tagged, cancellationToken),
             Presentation p => new PresentationPages(p, opt, tagged),
             _ => throw new ArgumentException("Only documents, workbooks and presentations have pages; this file is a " + file.Kind + ".", nameof(file)),
         };
@@ -358,11 +358,11 @@ public static class PageExporter
         private readonly RecursiveAI.OneDocument.Charts.ChartCache _charts = new();
         private readonly PaintOptions _paint;
 
-        public DocumentPages(Document document, PageExportOptions opt, bool tagged)
+        public DocumentPages(Document document, PageExportOptions opt, bool tagged, CancellationToken cancellationToken)
         {
             Language = DocumentRenderer.DefaultLanguage(document);
             Title = document.Properties.Core.Title;
-            _layout = LayoutEngine.Layout(document, opt.Layout, CancellationToken.None);
+            _layout = LayoutEngine.Layout(document, opt.Layout, cancellationToken);
             _paint = new PaintOptions { Tagged = tagged, Language = Language, Images = Images, DrawingNotes = DrawingNotes };
         }
 
@@ -399,9 +399,12 @@ public static class PageExporter
         private readonly SheetLayoutDocument _layout;
         private readonly RecursiveAI.OneDocument.Charts.ChartCache _charts = new();
 
-        public WorkbookPages(Workbook workbook, PageExportOptions opt, bool tagged)
+        private readonly CancellationToken _cancellationToken;
+
+        public WorkbookPages(Workbook workbook, PageExportOptions opt, bool tagged, CancellationToken cancellationToken)
         {
-            _layout = WorkbookRenderer.Layout(workbook, new SheetRenderOptions { Fonts = opt.Layout.Fonts, Tagged = tagged });
+            _cancellationToken = cancellationToken;
+            _layout = WorkbookRenderer.Layout(workbook, new SheetRenderOptions { Fonts = opt.Layout.Fonts, Tagged = tagged }, cancellationToken);
             Images = _layout.Context.Images;
             Title = workbook.Sheets.Count > 0 ? workbook.Sheets[0].Name : null;
         }
@@ -417,7 +420,7 @@ public static class PageExporter
         {
             if (_layout.Pages.Count > 0)
             {
-                return SheetPainter.Paint(_layout, _layout.Pages[index], _charts);
+                return SheetPainter.Paint(_layout, _layout.Pages[index], _charts, _cancellationToken);
             }
 
             var blank = new DisplayList();
