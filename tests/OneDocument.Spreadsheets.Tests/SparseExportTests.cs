@@ -41,4 +41,48 @@ public class SparseExportTests
         Assert.Contains("<tr><td>after</td></tr>", html, StringComparison.Ordinal);
         Assert.Contains("<tr><td></td><td></td><td>end</td></tr>", html, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cells_far_apart_are_refused_once_the_empty_cells_between_them_pass_the_budget(bool markdown)
+    {
+        // A budget of 1,000 empty cells.
+        using Workbook wb = Workbook.Create();
+        Worksheet s = wb.Sheets[0];
+        for (int i = 1; i <= 60; i++)
+        {
+            s[new CellAddress(i, i)].SetNumber(i);
+        }
+
+        var saved = new MemoryStream();
+        wb.SaveAs(saved, OfficeFormat.Xlsx);
+        using Workbook small = Workbook.Open(new MemoryStream(saved.ToArray()), new OpenContext(new OfficeLimits { MaxAllocationBytes = 64_000 }));
+
+        var e = Assert.Throws<OfficeLimitException>(() => markdown ? small.ToMarkdown() : small.ToHtml());
+        Assert.Equal(nameof(OfficeLimits.MaxAllocationBytes), e.LimitName);
+        Assert.Equal(s.Name, e.Location.Container);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cells_with_content_do_not_count_against_the_budget(bool markdown)
+    {
+        using Workbook wb = Workbook.Create();
+        Worksheet s = wb.Sheets[0];
+        for (int r = 1; r <= 100; r++)
+        {
+            for (int c = 1; c <= 20; c++)
+            {
+                s[new CellAddress(r, c)].SetNumber(c);
+            }
+        }
+
+        var saved = new MemoryStream();
+        wb.SaveAs(saved, OfficeFormat.Xlsx);
+        using Workbook small = Workbook.Open(new MemoryStream(saved.ToArray()), new OpenContext(new OfficeLimits { MaxAllocationBytes = 64_000 }));
+
+        Assert.NotEmpty(markdown ? small.ToMarkdown() : small.ToHtml());
+    }
 }

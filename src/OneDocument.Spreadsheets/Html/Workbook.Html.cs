@@ -52,6 +52,7 @@ public sealed partial class Workbook
         long formulas = 0;
         long styled = 0;
         long cells = 0;
+        long fillers = 0;
         foreach (Worksheet sheet in Sheets)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -68,7 +69,7 @@ public sealed partial class Workbook
             }
 
             sb.Append("<section class=\"sheet\">\n<h2>").Append(HtmlOut.Text(sheet.Name)).Append("</h2>\n");
-            WriteSheet(sheet, sb, formats, formatOptions, ref formulas, ref styled, ref cells, cancellationToken);
+            WriteSheet(sheet, sb, formats, formatOptions, ref formulas, ref styled, ref cells, ref fillers, cancellationToken);
             sb.Append("</section>\n");
         }
 
@@ -111,7 +112,7 @@ public sealed partial class Workbook
         ExportLoss = WithPasswordLoss(loss);
     }
 
-    private void WriteSheet(Worksheet sheet, StringBuilder sb, Csv.StyleFormats formats, FormatOptions formatOptions, ref long formulas, ref long styled, ref long cellCount, CancellationToken ct)
+    private void WriteSheet(Worksheet sheet, StringBuilder sb, Csv.StyleFormats formats, FormatOptions formatOptions, ref long formulas, ref long styled, ref long cellCount, ref long fillers, CancellationToken ct)
     {
         CellStore store = sheet.Store;
         if (store.CellCount == 0)
@@ -158,6 +159,7 @@ public sealed partial class Workbook
                 {
                     if (!covered.Covers(row.Row, col))
                     {
+                        FillerCells.Add(ref fillers, 1, Limits, sheet, row.Row);
                         sb.Append("<td></td>");
                     }
                 }

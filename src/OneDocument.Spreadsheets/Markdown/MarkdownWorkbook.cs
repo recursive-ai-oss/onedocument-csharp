@@ -23,6 +23,7 @@ internal static class MarkdownWorkbook
         long formulas = 0;
         long styled = 0;
         long merged = 0;
+        long fillers = 0;
         long hidden = 0;
         long skippedKinds = 0;
         foreach (Worksheet sheet in workbook.Sheets)
@@ -46,7 +47,7 @@ internal static class MarkdownWorkbook
             }
 
             sb.Append("## ").Append(MarkdownWriting.GuardAutolinks(MarkdownWriting.GuardMath(MarkdownWriting.EscapeText(sheet.Name, inTable: false, lineStart: false).Replace('\n', ' ')))).Append("\n\n");
-            WriteSheet(sheet, sb, ref formulas, ref styled, cancellationToken);
+            WriteSheet(sheet, sb, ref formulas, ref styled, ref fillers, cancellationToken);
             merged += sheet.MergedCells.Count;
         }
 
@@ -97,7 +98,7 @@ internal static class MarkdownWorkbook
         destination.Write(new UTF8Encoding(false).GetBytes(sb.ToString()));
     }
 
-    private static void WriteSheet(Worksheet sheet, StringBuilder sb, ref long formulas, ref long styled, CancellationToken cancellationToken)
+    private static void WriteSheet(Worksheet sheet, StringBuilder sb, ref long formulas, ref long styled, ref long fillers, CancellationToken cancellationToken)
     {
         CellStore store = sheet.Store;
         if (store.CellCount == 0)
@@ -163,6 +164,7 @@ internal static class MarkdownWorkbook
                 continue;
             }
 
+            FillerCells.Add(ref fillers, cells.Count(static s => s.Length == 0), sheet.Workbook.Limits, sheet, row.Row);
             sb.Append('|');
             foreach (string c in cells)
             {
