@@ -603,7 +603,11 @@ public sealed class Evaluator
 
         if (def.Lazy is not null)
         {
-            return def.Lazy(this, n.ArgumentArray);
+            bool enclosing = _inArray;
+            _inArray &= !ParameterClasses.TakesOneValue(def.Name, 0);
+            CalcValue chosen = def.Lazy(this, n.ArgumentArray);
+            _inArray = enclosing;
+            return chosen;
         }
 
         int baseSp = _sp;
@@ -617,7 +621,7 @@ public sealed class Evaluator
         {
             if (_options.LegacyImplicitIntersection)
             {
-                _inArray = ParameterClasses.Of(def.Name, i, args.Count) switch
+                _inArray = !ParameterClasses.TakesOneValue(def.Name, i) && ParameterClasses.Of(def.Name, i, args.Count) switch
                 {
                     'a' or 'e' => true,
                     'n' or 'w' => false,
@@ -767,13 +771,8 @@ public sealed class Evaluator
             return ImplicitIntersect(v);
         }
 
-        v = Dereference(v);
-        if (v.Kind == ValueKind.Array && Intersects)
-        {
-            return ImplicitIntersection(v.Array!, null);
-        }
-
-        return v;
+        // Only a reference has a place on the sheet to be cut by; an array is worked element by element.
+        return Dereference(v);
     }
 
     private CalcValue DerefForArray(CalcValue v) => Dereference(v);
@@ -808,27 +807,6 @@ public sealed class Evaluator
 
         v = Dereference(v);
         return v.Kind == ValueKind.Array ? v.Array![0, 0] : v; // An array has no position on the grid: @ takes its first element.
-    }
-
-    private CalcValue ImplicitIntersection(CalcArray a, CellArea? area)
-    {
-        if (a.Rows == 1 && a.Columns == 1)
-        {
-            return a[0, 0];
-        }
-
-        _ = area;
-        if (a.Rows == 1)
-        {
-            return _origin.Column >= 1 && _origin.Column <= a.Columns ? a[0, _origin.Column - 1] : CalcValue.FromError(CalcError.Value);
-        }
-
-        if (a.Columns == 1)
-        {
-            return _origin.Row >= 1 && _origin.Row <= a.Rows ? a[_origin.Row - 1, 0] : CalcValue.FromError(CalcError.Value);
-        }
-
-        return CalcValue.FromError(CalcError.Value);
     }
 
     // One plain block, for SUM to take from a resolver that keeps running totals.

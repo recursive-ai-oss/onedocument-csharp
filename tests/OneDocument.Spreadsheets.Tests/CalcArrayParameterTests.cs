@@ -42,7 +42,7 @@ public sealed class CalcArrayParameterTests
     [InlineData("SUMPRODUCT(SUMIF(A1:A3,A1:A3,B1:B3))", "90")]
     [InlineData("SUMPRODUCT(AVERAGEIF(A1:A3,A1:A3))", "4")]
     [InlineData("SUMPRODUCT(MATCH(A1:A3,A1:A3,0))", "5")]
-    [InlineData("SUMPRODUCT(VLOOKUP(A1:A3,A1:B3,2,FALSE))", "50")]
+    [InlineData("SUMPRODUCT(VLOOKUP(A1:A3,A1:B3,2,FALSE))", "Value")] // the value looked up is one value even here
     [InlineData("SUMPRODUCT(LEN(C1:C3))", "4")]
     [InlineData("SUMPRODUCT(--ISNUMBER(SEARCH(\"a\",C1:C3)))", "2")]
     [InlineData("SUMPRODUCT((A1:A3=1)*B1:B3)", "30")]
@@ -56,6 +56,12 @@ public sealed class CalcArrayParameterTests
     [InlineData("LOOKUP(2,1/(A1:A3=1),B1:B3)", "20")]
     [InlineData("AGGREGATE(14,6,B1:B3/(A1:A3=1),1)", "20")]
     [InlineData("SUMX2MY2(A1:A3*1,B1:B3*1)", "-1394")]
+    // What IF, CHOOSE and IFERROR choose from is cut where it is computed, but a range stays a range.
+    [InlineData("SUMPRODUCT(IF(TRUE,A1:A3))", "4")]
+    [InlineData("SUMPRODUCT(IF(TRUE,A1:A3*1))", "Value")]
+    [InlineData("SUMPRODUCT(CHOOSE(2,A1:A3,B1:B3))", "60")]
+    [InlineData("SUMPRODUCT(SUBTOTAL(9,OFFSET(B1,ROW(B1:B3)-1,0)))", "60")]
+    [InlineData("SUM(LEN({\"a\",\"bb\"}))", "3")]
     // IF, IFERROR and TRANSPOSE want the array entry even inside SUMPRODUCT, and SUM, MAX and LEN do on their own.
     [InlineData("SUMPRODUCT(IF(A1:A3=1,B1:B3,0))", "Value")]
     [InlineData("SUMPRODUCT(MMULT(TRANSPOSE(--(A1:A3=1)),B1:B3))", "Value")]

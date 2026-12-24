@@ -31,6 +31,8 @@ These change what `Recalculate` gives for formulas entered without the array ent
 - `SUMPRODUCT`, `MMULT`, `LOOKUP`, `INDEX`, `AGGREGATE` and other functions that work on whole arrays now keep the ranges below them whole, as Excel does. Before, `SUMPRODUCT((A1:A10="x")*B1:B10)` or `SUMPRODUCT(1/COUNTIF(A1:A10,A1:A10))` gave `#VALUE!`, or a wrong number with no error when the formula stood in a row the range covers.
 - A range given to a function that takes one value, such as `LEN(C2:C4)`, took the wrong cell when the range did not start in row 1 or column A.
 - `IFERROR`, `IFNA` and `SWITCH` now take the cell of the formula's own row or column from a range, as `IF` does.
+- Inside those functions, the arguments that Excel still takes one value from are cut as Excel cuts them: what `IF`, `CHOOSE`, `IFERROR` and `SWITCH` choose from when it is computed, the value `VLOOKUP`, `HLOOKUP` and `XLOOKUP` look up, the row and column of `INDEX`, the offsets of `OFFSET` and others.
+- An array constant or a computed array given to a function that takes one value is worked element by element, so `SUM(LEN({"a","bb"}))` is 3.
 - A formula reached by `INDIRECT` or `OFFSET` that had not been calculated yet was read with its old value, or as 0, also by a full recalculation, with no error. It is now calculated first, and a circle that goes through these functions is reported as one.
 
 ### Stopping long work
