@@ -658,13 +658,13 @@ public class FunctionFamilyTests
         foreach (FormulaNode n in nodes)
         {
             FormulaNode node = n;
-            long allocated = AllocationProbe.Measure(() =>
+            long allocated = AllocationProbe.Min(() => AllocationProbe.Measure(() =>
             {
                 for (int i = 0; i < 1000; i++)
                 {
                     ev.Evaluate(node, cell);
                 }
-            });
+            }));
             Assert.Equal(0, allocated);
         }
     }

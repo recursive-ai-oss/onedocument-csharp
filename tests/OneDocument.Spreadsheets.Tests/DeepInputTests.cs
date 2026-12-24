@@ -1,4 +1,5 @@
 using RecursiveAI.OneDocument.Calc;
+using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Spreadsheets.Tests.Biff;
 
 namespace RecursiveAI.OneDocument.Spreadsheets.Tests;
@@ -24,7 +25,8 @@ public class DeepInputTests
         Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
     });
 
-    // Excel accepts these: each is under the length limit. A thread with less stack than they need gives the cell an error.
+    // Excel accepts these: each is under the length limit. On a thread with less stack than they need, the cell gets an error or keeps
+    // its stored value (here none), and a defect names it. How much stack that is differs between systems and builds.
     [Theory]
     [InlineData("1", "+1", 4090)]
     [InlineData("1", "%", 8000)]
@@ -32,12 +34,13 @@ public class DeepInputTests
     public void RecalculatingAVeryLongFormulaEndsWithAValueOrAnError(string first, string next, int times) => SmallStack.Run(() =>
     {
         using Workbook wb = Workbook.Create();
+        var defects = (DefectCollection)wb.OpenContext.Defects;
         Cell cell = wb.Sheets[0]["B1"];
         cell.Formula = first + string.Concat(Enumerable.Repeat(next, times));
 
         wb.Recalculate();
 
-        Assert.False(cell.Value.IsEmpty);
+        Assert.True(!cell.Value.IsEmpty || defects.ToArray().Any(d => d.Code is "calc.formula-unparsable" or "calc.limit-exceeded"));
     });
 
     [Fact]

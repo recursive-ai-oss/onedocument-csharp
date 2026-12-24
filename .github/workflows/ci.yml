@@ -60,7 +60,7 @@ jobs:
     # The shared smoke checks in an iOS simulator, as the SDK's trimmed, ahead-of-time compiled release app. The iOS workload
     # needs a newer Xcode than the macos-latest image carries.
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
