@@ -43,6 +43,24 @@ public sealed class RepeatedWorkTests
         }
     }
 
+    [Fact]
+    public void TheRelationshipsOfASlideAreReadOnceForAllItsLinks()
+    {
+        var slide = new TestPptx.SlideSpec
+        {
+            Shapes = TestPptx.Box(2, 10, 10, 600, 400, "<a:p>" + string.Concat(Enumerable.Range(0, 30)
+                .Select(i => TestPptx.R("link ", $"<a:hlinkClick r:id=\"rId{40 + i}\"/>"))) + "</a:p>"),
+            Relationships = [.. Enumerable.Range(0, 30).Select(i => ($"rId{40 + i}", "hyperlink", $"https://example.com/{i}", true))],
+        };
+        (RenderSession session, Presentation presentation) = Paint(new TestPptx.Deck { Slides = [slide] });
+        using (presentation)
+        {
+            PartContext context = session.Context(presentation.Slides[0]);
+            Assert.Equal(1, context.RelationshipReads);
+            Assert.Equal("https://example.com/29", context.LinkTarget("rId69"));
+        }
+    }
+
     private static string Picture(int id, string effects) =>
         $"<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"rId30\">{effects}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"1270000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>";
 

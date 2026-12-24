@@ -21,9 +21,9 @@ internal sealed class PartContext
     private readonly Dictionary<MarkupNode, ShapeInheritance?> _inheritance = [];
     private readonly Dictionary<string, byte[]?> _images = new(StringComparer.Ordinal);
     private bool _indexed;
+    private ILookup<string, Relationship>? _relationships;
     private SlideMaster? _master;
     private bool _masterRead;
-    private ILookup<string, Relationship>? _relationships;
 
     public PartContext(RenderSession session, PresentationPart part)
     {
@@ -106,11 +106,15 @@ internal sealed class PartContext
         return null;
     }
 
-    // Indexed once: every picture asks by id.
+    /// <summary>The number of times the part's relationships were read to index them.</summary>
+    public int RelationshipReads { get; private set; }
+
+    // Indexed once: every run with a hyperlink and every picture asks by id.
     private IEnumerable<Relationship> Relationships(string id)
     {
         if (_relationships is null)
         {
+            RelationshipReads++;
             _relationships = Part.Relationships.ToLookup(static r => r.Id, StringComparer.Ordinal);
         }
 
@@ -120,9 +124,9 @@ internal sealed class PartContext
     /// <summary>The target of an external hyperlink relationship, or null.</summary>
     public string? LinkTarget(string relationshipId)
     {
-        foreach (Relationship r in Part.Relationships)
+        foreach (Relationship r in Relationships(relationshipId))
         {
-            if (r.Id == relationshipId && r.TargetMode == RelationshipTargetMode.External)
+            if (r.TargetMode == RelationshipTargetMode.External)
             {
                 return r.Target;
             }
