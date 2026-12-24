@@ -24,6 +24,7 @@ internal sealed partial class MarkdownImporter
     private readonly MdNode _root;
     private readonly MarkdownImportOptions _options;
     private readonly OpenContext _ctx;
+    private CancellationToken _cancellation;
     private readonly LossReport _loss;
     private readonly Dictionary<string, string> _properties;
     private readonly Dictionary<string, MdNode> _footnoteDefinitions = new(StringComparer.Ordinal);
@@ -74,6 +75,7 @@ internal sealed partial class MarkdownImporter
     /// <summary>The package, ready for <c>Document.FromPackage</c>.</summary>
     public OpcPackage BuildPackage(CancellationToken cancellationToken)
     {
+        _cancellation = cancellationToken;
         CollectFootnotes(_root);
         var main = new Story();
         var body = new StringBuilder();

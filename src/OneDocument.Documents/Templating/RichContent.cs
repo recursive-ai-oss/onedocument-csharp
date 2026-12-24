@@ -35,7 +35,7 @@ internal static class RichContent
             text = text[..max];
         }
 
-        var list = piece.Kind == TemplatePieceKind.Html ? Html.HtmlRich.Convert(text, new OpenContext(ctx.Options.Limits ?? OfficeLimits.Default), dropped) : MarkdownRich.Convert(text, dropped, (ctx.Options.Limits ?? OfficeLimits.Default).MaxRecursionDepth);
+        var list = piece.Kind == TemplatePieceKind.Html ? Html.HtmlRich.Convert(text, new OpenContext(ctx.Options.Limits ?? OfficeLimits.Default), dropped, ctx.Cancellation) : MarkdownRich.Convert(text, dropped, (ctx.Options.Limits ?? OfficeLimits.Default).MaxRecursionDepth);
         if (dropped.Count > 0)
         {
             ctx.Warnings.Add(new Defect(DefectKind.Unsupported, "template.markup-dropped", DefectSeverity.Dropped,

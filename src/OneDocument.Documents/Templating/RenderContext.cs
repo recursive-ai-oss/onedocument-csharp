@@ -31,6 +31,9 @@ internal sealed class RenderContext
 
     public TemplateOptions Options { get; }
 
+    /// <summary>Cancels the rendering.</summary>
+    public CancellationToken Cancellation { get; init; }
+
     public IdTracker Ids { get; set; }
 
     public IdTracker RootIds { get; }

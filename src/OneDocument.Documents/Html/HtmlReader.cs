@@ -70,6 +70,10 @@ internal sealed partial class HtmlReader
         {
             _doc = OneHtmlDocument.Parse(html, new ParseOptions { Limits = new ParseLimits { MaxInputLength = (int)Math.Min(int.MaxValue, _context.Limits.MaxPartSize), MaxOpenElements = _context.Limits.MaxXmlDepth, MaxAttributesPerTag = _context.Limits.MaxXmlAttributeCount } }, _ct);
             _styles = DocumentStyles.Create(_doc, null, null, _ct);
+
+            // Styles are computed when first asked for, and one element can take long under a hostile style sheet. Computing them all here
+            // lets the token stop that work wherever it is; the reader below then only reads what is there.
+            _styles.ComputeAll(_ct);
         }
         catch (HtmlLimitExceededException ex)
         {

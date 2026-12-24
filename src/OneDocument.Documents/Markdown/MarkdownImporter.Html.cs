@@ -19,7 +19,7 @@ internal sealed partial class MarkdownImporter
     private List<RichBlock> HtmlFragment(string html)
     {
         var dropped = new SortedSet<string>(StringComparer.Ordinal);
-        List<RichBlock> blocks = Html.HtmlRich.Convert(html, _ctx, dropped);
+        List<RichBlock> blocks = Html.HtmlRich.Convert(html, _ctx, dropped, _cancellation);
         foreach (string feature in dropped)
         {
             _loss.Report("loss.markdown-raw-html", "raw HTML", 1, "Raw HTML went through the HTML importer; what the document model does not carry (" + feature + " and the like) was dropped.");

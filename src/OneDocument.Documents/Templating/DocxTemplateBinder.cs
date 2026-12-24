@@ -35,7 +35,7 @@ internal sealed class DocxTemplateBinder : ITemplateBinder
             throw new FormatNotAvailableException(file.Format, "render a document template from a " + file.Kind);
         }
 
-        var ctx = new RenderContext(doc, options);
+        var ctx = new RenderContext(doc, options) { Cancellation = ct };
         var defects = new List<Defect>();
         List<StoryRef> topLevel = Discover(doc);
         var boxes = new List<StoryRef>();
