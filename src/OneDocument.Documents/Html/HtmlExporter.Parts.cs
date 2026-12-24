@@ -700,17 +700,32 @@ internal sealed partial class HtmlExporter
 
     // ---- pictures and text boxes -----------------------------------------------------------------------------------------------
 
-    private static IEnumerable<MarkupNode> Descendants(MarkupNode n)
+    // Lists the elements a drawing holds itself, and says whether it has a text box. A text box's content is listed but not entered: its
+    // paragraphs are written as blocks and write the drawings in them, so entering it here would write those again at every level of
+    // nesting. The branches of mc:AlternateContent are copies of one another, so boxes are taken from the first branch that has any.
+    private static bool DrawingElements(MarkupNode n, List<MarkupNode> into, bool takeBoxes)
     {
         Nesting.Check();
+        bool hasBox = false;
+        bool copies = n.LocalNameString == "AlternateContent";
         foreach (MarkupNode c in n.ChildElements)
         {
-            yield return c;
-            foreach (MarkupNode d in Descendants(c))
+            if (c.LocalNameString == "txbxContent")
             {
-                yield return d;
+                hasBox = true;
+                if (takeBoxes)
+                {
+                    into.Add(c);
+                }
+            }
+            else
+            {
+                into.Add(c);
+                hasBox |= DrawingElements(c, into, takeBoxes && !(copies && hasBox));
             }
         }
+
+        return hasBox;
     }
 
     private void Drawing(MarkupNode d)
@@ -719,7 +734,9 @@ internal sealed partial class HtmlExporter
         string alt = string.Empty;
         long cx = 0, cy = 0;
         bool anchored = false;
-        foreach (MarkupNode n in Descendants(d))
+        var elements = new List<MarkupNode>();
+        bool hasTextBox = DrawingElements(d, elements, takeBoxes: true);
+        foreach (MarkupNode n in elements)
         {
             string ln = n.LocalNameString;
             switch (ln)
@@ -752,7 +769,7 @@ internal sealed partial class HtmlExporter
 
         if (rid is null)
         {
-            if (!d.IsNull && Descendants(d).All(static n => n.LocalNameString != "txbxContent") && !(d.LocalNameString == "pict" && Descendants(d).Any(static n => n.LocalNameString == "textbox")))
+            if (!d.IsNull && !hasTextBox && !(d.LocalNameString == "pict" && elements.Any(static n => n.LocalNameString == "textbox")))
             {
                 _loss.Report("loss.html-drawings", "drawings and shapes", 1, "Drawing shapes, SmartArt and OLE objects without a picture are not written.");
             }
