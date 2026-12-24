@@ -17,6 +17,7 @@ public sealed class LayoutWorkTests
     [InlineData("styleref-header")]
     [InlineData("styleref-header-none")]
     [InlineData("styleref-body")]
+    [InlineData("lists")]
     public void TheWorkOfALayoutGrowsWithItsPagesAndNotWithTheirSquare(string shape)
     {
         Allocated(shape, 50); // loads what is loaded once
@@ -43,6 +44,13 @@ public sealed class LayoutWorkTests
             // A heading and a field that refers to it on every page, and one that finds nothing.
             "styleref-body" => PageDocs.Build(Repeat(Heading + Field("STYLEREF \"heading 1\"") + Field("STYLEREF missing") + Break), PageDocs.Sect(string.Empty)),
 
+            // Every paragraph on a list of its own, each with an override.
+            "lists" => TestDocx.Bytes(
+                string.Concat(Enumerable.Range(1, pages * 2).Select(i => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{i}\"/></w:numPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>")) + Repeat(Break),
+                numbering: "<w:numbering xmlns:w=\"" + TestDocx.W + "\">" +
+                    string.Concat(Enumerable.Range(1, pages * 2).Select(i => $"<w:abstractNum w:abstractNumId=\"{i}\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl></w:abstractNum>")) +
+                    string.Concat(Enumerable.Range(1, pages * 2).Select(i => $"<w:num w:numId=\"{i}\"><w:abstractNumId w:val=\"{i}\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"3\"/></w:lvlOverride></w:num>")) +
+                    "</w:numbering>"),
 
             "breaks" => PageDocs.Build(Repeat(Break), PageDocs.Sect(string.Empty)),
             "sections" => PageDocs.Build(Repeat(PageDocs.End(PageDocs.Sect(string.Empty))), PageDocs.Sect(string.Empty)),
@@ -58,7 +66,7 @@ public sealed class LayoutWorkTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         LayoutDocument layout = LayoutEngine.Layout(document, options, TestContext.Current.CancellationToken);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.InRange(layout.Pages.Count, pages - 1, pages + 1);
+        Assert.InRange(layout.Pages.Count, pages - 1, shape == "lists" ? pages * 2 : pages + 1);
         return allocated;
     }
 }

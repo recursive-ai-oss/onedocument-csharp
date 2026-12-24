@@ -199,15 +199,10 @@ public sealed partial class NumberingDefinitions
     /// <returns>The instance, or null.</returns>
     public NumberingInstance? FindInstance(long numId)
     {
-        foreach (MarkupRef e in Wml.Elements(_markup))
+        lock (_indexGate)
         {
-            if (Wml.Is(e, "num"u8) && Wml.Long(Wml.Attr(e, "numId")) == numId)
-            {
-                return new NumberingInstance(e);
-            }
+            return Index().Instances.TryGetValue(numId, out MarkupRef e) ? new NumberingInstance(e) : null;
         }
-
-        return null;
     }
 
     /// <summary>Finds an abstract definition by <c>w:abstractNumId</c>.</summary>
@@ -215,15 +210,10 @@ public sealed partial class NumberingDefinitions
     /// <returns>The definition, or null.</returns>
     public AbstractNumberingDefinition? FindAbstract(long abstractId)
     {
-        foreach (MarkupRef e in Wml.Elements(_markup))
+        lock (_indexGate)
         {
-            if (Wml.Is(e, "abstractNum"u8) && Wml.Long(Wml.Attr(e, "abstractNumId")) == abstractId)
-            {
-                return new AbstractNumberingDefinition(e);
-            }
+            return Index().Abstracts.TryGetValue(abstractId, out MarkupRef e) ? new AbstractNumberingDefinition(e) : null;
         }
-
-        return null;
     }
 
     /// <summary>
@@ -289,16 +279,7 @@ public sealed partial class NumberingDefinitions
             return null;
         }
 
-        MarkupRef? replacement = null;
-        long? start = null;
-        foreach ((int l, MarkupRef? repl, long? s) in inst.Overrides)
-        {
-            if (l == level)
-            {
-                replacement ??= repl;
-                start ??= s;
-            }
-        }
+        (MarkupRef? replacement, long? start) = OverrideOf(numId, inst, level);
 
         if (replacement is { } r)
         {

@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A chart shown by many frames was read again for each of them when converting to PDF, images or SVG, so a presentation of a few kilobytes took over a minute. A chart is now read once. A file whose charts together claim millions of points and are each shown again and again has the frames past a limit left empty, with the note `chart.reread-limit`.
 - A long table, in a file of a few kilobytes, took time with the square of its number of rows to convert to PDF, images, SVG or Markdown. The time now grows in line with the rows.
 - A Word document with many `STYLEREF` fields, or one in a header over many pages, took time with the square of its size to convert to PDF, images or SVG.
+- A Word document with thousands of lists or list overrides took time with the square of their number to convert.
 
 ## [1.0.4] - 2026-12-24
 
