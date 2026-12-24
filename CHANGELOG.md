@@ -29,6 +29,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Appending a document with `StyleConflict.UseSource` left the first paragraph or run using each replaced style without its style.
 - Appending a Word document with thousands of styles, checking its accessibility or converting it to Markdown took time with the square of their number.
 - A `.doc` file under a megabyte could name one long list of paragraph properties from hundreds of thousands of paragraphs, so that opening it or reading its text ran for minutes and out of memory. It now ends in `OfficeLimitException` (`MaxExpansionRatio`).
+- Converting a Word document with thousands of lists to HTML took time with the square of their number.
 
 ### HTML import
 

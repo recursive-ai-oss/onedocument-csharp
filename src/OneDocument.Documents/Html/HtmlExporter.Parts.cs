@@ -214,22 +214,51 @@ internal sealed partial class HtmlExporter
         return (numId, Math.Clamp(ilvl < 0 ? 0 : ilvl, 0, 8));
     }
 
-    private MarkupNode FindNum(int numId)
+    // The numbering part by id. Every list asks for its instance and its levels, so the part is read once, not once a list.
+    private Dictionary<int, MarkupNode>? _instances;
+    private readonly Dictionary<(int AbstractId, int Level), MarkupNode> _abstractLevels = [];
+    private readonly Dictionary<(int NumId, int Level), (string Format, int Start, string Text)> _levels = [];
+
+    private Dictionary<int, MarkupNode> Instances()
     {
+        if (_instances is not null)
+        {
+            return _instances;
+        }
+
+        _instances = [];
         foreach (MarkupNode n in _numbering.ChildElements)
         {
-            if (IsW(n, "num") && Int(A(n, "numId"), -1) == numId)
+            if (IsW(n, "num"))
             {
-                return n;
+                _instances.TryAdd(Int(A(n, "numId"), -1), n); // the first of an id
+            }
+            else if (IsW(n, "abstractNum"))
+            {
+                int abstractId = Int(A(n, "abstractNumId"), -2);
+                foreach (MarkupNode l in n.ChildElements)
+                {
+                    if (IsW(l, "lvl"))
+                    {
+                        _abstractLevels[(abstractId, Int(A(l, "ilvl"), -1))] = l; // the last of a level
+                    }
+                }
             }
         }
 
-        return default;
+        return _instances;
     }
+
+    private MarkupNode FindNum(int numId) => Instances().GetValueOrDefault(numId);
 
     // The level definition a (numId, level) pair resolves to: the num's own level override, else the abstract numbering's level.
     private (string Format, int Start, string Text) LevelOf(int numId, int level)
     {
+        if (_levels.TryGetValue((numId, level), out (string Format, int Start, string Text) known))
+        {
+            return known;
+        }
+
         MarkupNode num = FindNum(numId);
         int abstractId = Int(A(Child(num, "abstractNumId"), "val"), -1);
         MarkupNode lvl = default;
@@ -252,24 +281,12 @@ internal sealed partial class HtmlExporter
 
         if (lvl.IsNull)
         {
-            foreach (MarkupNode an in _numbering.ChildElements)
-            {
-                if (IsW(an, "abstractNum") && Int(A(an, "abstractNumId"), -2) == abstractId)
-                {
-                    foreach (MarkupNode l in an.ChildElements)
-                    {
-                        if (IsW(l, "lvl") && Int(A(l, "ilvl"), -1) == level)
-                        {
-                            lvl = l;
-                        }
-                    }
-                }
-            }
+            lvl = _abstractLevels.GetValueOrDefault((abstractId, level));
         }
 
         string fmt = A(Child(lvl, "numFmt"), "val") ?? "decimal";
         int start = startOverride >= 0 ? startOverride : Int(A(Child(lvl, "start"), "val"), 1);
-        return (fmt, start, A(Child(lvl, "lvlText"), "val") ?? string.Empty);
+        return _levels[(numId, level)] = (fmt, start, A(Child(lvl, "lvlText"), "val") ?? string.Empty);
     }
 
     private void ListTransition(int numId, int level)

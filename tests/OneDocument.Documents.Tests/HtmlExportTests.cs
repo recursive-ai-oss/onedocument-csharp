@@ -245,4 +245,45 @@ public class HtmlExportTests
         using Document back = Document.FromHtml(report.ToHtml());
         back.SaveAs(Path.Combine(dir, "report-from-html.docx"));
     }
+
+    [Fact]
+    public void TheNumberingPartIsNotSearchedAgainForEveryList()
+    {
+        ExportLists(8); // loads what is loaded once
+        long few = ExportLists(300);
+        long many = ExportLists(2400);
+        Assert.True(many < few * 8 * 1.3, $"8 times the lists took {(double)many / few:0.0} times the memory traffic.");
+    }
+
+    // The memory traffic of exporting one paragraph in each of the given number of lists.
+    private static long ExportLists(int lists)
+    {
+        using Document d = TestDocs.Open(
+            string.Concat(Enumerable.Range(1, lists).Select(i => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{i}\"/></w:numPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>")),
+            numberingXml: string.Concat(Enumerable.Range(1, lists).Select(i => $"<w:abstractNum w:abstractNumId=\"{i}\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"decimal\"/></w:lvl></w:abstractNum>")) +
+                string.Concat(Enumerable.Range(1, lists).Select(i => $"<w:num w:numId=\"{i}\"><w:abstractNumId w:val=\"{i}\"/></w:num>")));
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        string html = d.ToHtml();
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Assert.Equal(lists, html.Split("<ol>").Length - 1);
+        return bytes;
+    }
+
+    [Fact]
+    public void ListsTakeTheirOverridesAndLevelsAsTheyStandAtEachExport()
+    {
+        using Document d = TestDocs.Open(
+            "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>" +
+            "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr></w:pPr><w:r><w:t>b</w:t></w:r></w:p>",
+            numberingXml: "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"lowerRoman\"/></w:lvl></w:abstractNum>" +
+                "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>" +
+                "<w:num w:numId=\"2\"><w:abstractNumId w:val=\"0\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"7\"/></w:lvlOverride></w:num>");
+        string html = d.ToHtml();
+        Assert.Contains("<ol type=\"i\">", html);
+        Assert.Contains("<ol start=\"7\" type=\"i\">", html);
+
+        d.Numbering.Markup.Node.FirstChild.FirstChild.FirstChild.SetAttribute(TestDocs.WNs, "val", "upperLetter");
+
+        Assert.Contains("<ol start=\"7\" type=\"A\">", d.ToHtml());
+    }
 }
