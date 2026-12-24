@@ -1,3 +1,4 @@
+using System.Linq;
 using RecursiveAI.OneDocument.Calc;
 
 namespace RecursiveAI.OneDocument.Spreadsheets.Calc;
@@ -121,6 +122,18 @@ internal sealed class DependencyWalker(CalcBook book, FunctionRegistry registry)
                     {
                         // A call of a name that holds a lambda.
                         VisitName(null, f.Name.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase) ? f.Name[6..] : f.Name, nameDepth);
+                    }
+
+                    // OFFSET takes only the position of the reference it starts from; what it then reads is calculated as it is reached. As a
+                    // precedent, a start in the formula's own cell (OFFSET(A5,-1,0) in A5) would be a circle that is none.
+                    if (f.Name.Equals("OFFSET", StringComparison.OrdinalIgnoreCase) && f.Arguments.Count > 0 && f.Arguments[0].Kind is NodeKind.Cell or NodeKind.Area)
+                    {
+                        foreach (FormulaNode arg in f.Arguments.Skip(1))
+                        {
+                            Visit(arg, nameDepth);
+                        }
+
+                        return;
                     }
 
                     if (GeometryOnly(f.Name))

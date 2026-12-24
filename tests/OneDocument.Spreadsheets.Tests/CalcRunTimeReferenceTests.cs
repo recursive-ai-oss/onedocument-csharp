@@ -80,4 +80,24 @@ public sealed class CalcRunTimeReferenceTests
         Assert.Equal(13, sheet["B1"].Value.Number);
         Assert.Equal(117, sheet["H1"].Value.Number);
     }
+
+    // A running number written as "one more than the cell above" names its own cell, which is only where OFFSET starts from.
+    [Fact]
+    public void TheCellOffsetStartsFromIsNotRead()
+    {
+        using Workbook workbook = Workbook.Create();
+        Worksheet sheet = workbook.Sheets[0];
+        sheet["A1"].Value = 1;
+        for (int i = 2; i <= 6; i++)
+        {
+            sheet["A" + i].Formula = "1+OFFSET(A" + i + ",-1,0)";
+        }
+
+        sheet["H3"].Formula = "MAX(A:A)";
+
+        Calc.RecalcResult result = workbook.Recalculate();
+
+        Assert.Equal(0, result.CircularCells);
+        Assert.Equal(6, sheet["H3"].Value.Number);
+    }
 }
