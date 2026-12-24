@@ -4,7 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-## [1.0.4] - 2026-12-23
+## [1.0.4] - 2026-12-24
 
 This release fixes files that can end your process and sanitising that left content behind. If you open files from others, update.
 
