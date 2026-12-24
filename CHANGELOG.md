@@ -28,6 +28,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Appending a document with `StyleConflict.UseSource` left the first paragraph or run using each replaced style without its style.
 - Appending a Word document with thousands of styles, checking its accessibility or converting it to Markdown took time with the square of their number.
 
+### HTML import
+
+- HTML import now uses RecursiveAI.OneHtml 1.14.0 (was 1.5.1). Documents made from HTML change where the old version departed from HTML and CSS: relative font sizes are no longer applied twice to text inside headings and other elements; list items follow the alignment around them; `font` shorthands with a percentage size, media queries with viewport units and legacy `-webkit-` properties are honoured; text with `font-size: 0` is kept at 1 point; a percentage `line-height` becomes a minimum line height instead of a multiple; form control text kept with `HtmlSanitization.KeepInert` gets the font of a browser's controls.
+
 ## [1.0.4] - 2026-12-24
 
 This release fixes files that can end your process and sanitising that left content behind. If you open files from others, update.
