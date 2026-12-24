@@ -481,6 +481,7 @@ stream (the `Current User` stream for `ppt.current-user-missing`). The conversio
 | `ppt.ole-storage-too-large` | dropped | An object storage declares a decompressed size past the limits; it is not read. Kind `Limit`. |
 | `ppt.slide-missing` | dropped | A slide list entry does not lead to a slide container; the slide is dropped. |
 | `ppt.notes-missing` | dropped | A notes list entry does not lead to a notes container. |
+| `ppt.slide-repeated`, `ppt.notes-repeated` | dropped | A slide or notes list entry names the container of an earlier one; the container is read for one entry only. |
 | `ppt.text-style-truncated` | repaired | A paragraph, character, ruler or master style structure is cut short by the end of its record. |
 | `ppt.text-special-info-unread` | repaired | Smart tags in a text special info record are not read; later language runs are ignored. |
 | `ppt.outline-reference` | repaired | A shape refers to slide-list text that does not exist. |

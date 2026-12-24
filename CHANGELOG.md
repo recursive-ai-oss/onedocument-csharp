@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Converting PowerPoint and Excel files to PDF took time or memory out of proportion to the file for many placeholders, many hyperlinks in one shape, a picture shown on many slides or sheets (now stored once in the PDF) and a long text repeated in many cells. Pages of a laid-out workbook can also be painted from several threads.
 - Opening a workbook that states one row in many pieces took time and memory with the square of their number.
 - Opening or converting an `.xls` file of a few hundred kilobytes that lists thousands of sheets took minutes. The sheet list is now built in one step, and appending a sheet to a workbook no longer compares it with every other pair of sheets.
+- A `.ppt` file of a few hundred kilobytes whose thousands of slide entries all name one slide took minutes and gigabytes of memory to convert or redact. A slide container is now read for one entry only; the other entries are dropped and listed as `ppt.slide-repeated` among the defects.
 
 ### Stopping long work
 

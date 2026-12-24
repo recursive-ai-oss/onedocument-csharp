@@ -71,6 +71,26 @@ public class PptDefectTests
         AssertDefect(p, "ppt.slide-missing");
     }
 
+    // Thousands of entries naming one container would write it out thousands of times; no program writes such a list.
+    [Fact]
+    public void Slide_list_entries_that_name_an_earlier_slide_container_are_dropped()
+    {
+        var b = new PptBuilder();
+        int master = b.Add(MainMaster());
+        int slide = b.Add(Slide(0x80000000, "Once"));
+        byte[][] entries = [.. Enumerable.Range(0, 500).Select(i => SlidePersist(i % 2 == 0 ? 3u : 4u, 256u + (uint)i))];
+        int doc = b.Add(Rec(0xF, 0, 0x3E8,
+            DocumentAtom(),
+            Rec(0xF, 1, 0xFF0, Rec(0, 0, 0x3F3, U32(2, 0, 0, 0x80000000, 0))),
+            Rec(0xF, 0, 0xFF0, entries)));
+        // Two persist ids for the same place count as one container.
+        int edit = b.AddEdit([(1, doc), (2, master), (3, slide), (4, slide)], 0, 4);
+        using Presentation p = Open(File(b.Stream, CurrentUser(edit)));
+        Assert.Single(p.Slides);
+        Assert.Contains("Once", p.Slides[0].Text);
+        AssertDefect(p, "ppt.slide-repeated");
+    }
+
     [Fact]
     public void A_document_persist_id_that_is_not_listed_is_found_by_scanning()
     {

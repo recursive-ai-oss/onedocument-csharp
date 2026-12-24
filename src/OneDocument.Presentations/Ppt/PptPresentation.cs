@@ -315,6 +315,7 @@ public sealed class PptPresentation
         var masters = new List<PptMaster>();
         var slides = new List<PptSlide>();
         var notes = new List<PptNotes>();
+        var taken = new HashSet<long>();
         foreach (ArtRecord list in doc.FindAll(PptRecordType.SlideListWithText))
         {
             switch (list.Header.Instance)
@@ -323,10 +324,10 @@ public sealed class PptPresentation
                     ReadMasters(list, masters);
                     break;
                 case 0:
-                    ReadSlides(list, slides);
+                    ReadSlides(list, slides, taken);
                     break;
                 case 2:
-                    ReadNotes(list, notes);
+                    ReadNotes(list, notes, taken);
                     break;
             }
         }
@@ -503,7 +504,7 @@ public sealed class PptPresentation
         }
     }
 
-    private void ReadSlides(ArtRecord list, List<PptSlide> slides)
+    private void ReadSlides(ArtRecord list, List<PptSlide> slides, HashSet<long> taken)
     {
         foreach ((ArtRecord atom, List<ArtRecord> records) in Entries(list))
         {
@@ -513,6 +514,13 @@ public sealed class PptPresentation
             if (container is null || container.Type != PptRecordType.Slide)
             {
                 File.ReadContext.Drop("ppt.slide-missing", "A slide list entry does not lead to a slide container; the slide is dropped.", atom.Offset);
+                continue;
+            }
+
+            // Every slide has its own container. One named again would be written out again for each entry, so it is read once.
+            if (!taken.Add(container.Offset))
+            {
+                File.ReadContext.Drop("ppt.slide-repeated", "A slide list entry names the container of an earlier slide; the slide is dropped.", atom.Offset);
                 continue;
             }
 
@@ -539,7 +547,7 @@ public sealed class PptPresentation
         }
     }
 
-    private void ReadNotes(ArtRecord list, List<PptNotes> notes)
+    private void ReadNotes(ArtRecord list, List<PptNotes> notes, HashSet<long> taken)
     {
         foreach ((ArtRecord atom, List<ArtRecord> records) in Entries(list))
         {
@@ -549,6 +557,12 @@ public sealed class PptPresentation
             if (container is null || container.Type != PptRecordType.Notes)
             {
                 File.ReadContext.Drop("ppt.notes-missing", "A notes list entry does not lead to a notes container; the notes are dropped.", atom.Offset);
+                continue;
+            }
+
+            if (!taken.Add(container.Offset))
+            {
+                File.ReadContext.Drop("ppt.notes-repeated", "A notes list entry names the container of earlier notes; the notes are dropped.", atom.Offset);
                 continue;
             }
 
