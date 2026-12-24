@@ -53,7 +53,9 @@ internal sealed partial class OdtExporter
             foreach (MarkupNode r in rows)
             {
                 var list = new List<CellInfo>();
-                int col = Int(A(Child(Child(r, "trPr"), "gridBefore"), "val"));
+                int claimedBefore = Int(A(Child(Child(r, "trPr"), "gridBefore"), "val"));
+                int col = TableColumns.Before(claimedBefore);
+                bool cut = claimedBefore > col;
                 foreach (MarkupNode tc in r.ChildElements)
                 {
                     if (!IsW(tc, "tc"))
@@ -62,15 +64,23 @@ internal sealed partial class OdtExporter
                     }
 
                     MarkupNode tcPr = Child(tc, "tcPr");
+                    int claimed = Int(A(Child(tcPr, "gridSpan"), "val"), 1);
+                    int columns = TableColumns.Span(claimed, col);
+                    cut |= claimed > columns;
                     var ci = new CellInfo
                     {
                         Node = tc,
                         Start = col,
-                        Span = Math.Max(1, Int(A(Child(tcPr, "gridSpan"), "val"), 1)),
+                        Span = columns,
                         VMerge = Child(tcPr, "vMerge") is { IsNull: false } vm ? (A(vm, "val") == "restart" ? "restart" : "continue") : null,
                     };
                     col += ci.Span;
                     list.Add(ci);
+                }
+
+                if (cut)
+                {
+                    Lost("loss.table-columns", "table rows with too many columns", "A row that claims more than 1000 columns is written with 1000; the text of its cells is kept.");
                 }
 
                 maxCols = Math.Max(maxCols, col);
@@ -177,7 +187,7 @@ internal sealed partial class OdtExporter
                 }
 
                 sb.Append('>');
-                int gridBefore = Int(A(Child(trPr, "gridBefore"), "val"));
+                int gridBefore = TableColumns.Before(Int(A(Child(trPr, "gridBefore"), "val")));
                 for (int i = 0; i < gridBefore; i++)
                 {
                     sb.Append("<table:covered-table-cell/>");

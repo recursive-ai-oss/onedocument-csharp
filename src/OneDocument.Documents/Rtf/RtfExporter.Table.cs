@@ -126,6 +126,8 @@ internal sealed partial class RtfExporter
         }
 
         var cells = new List<CellInfo>();
+        bool cut = before > TableColumns.Max;
+        before = TableColumns.Before(before);
         int col = before;
         foreach (MarkupNode c in row.ChildElements)
         {
@@ -148,8 +150,15 @@ internal sealed partial class RtfExporter
                 }
             }
 
-            cells.Add(new CellInfo { Node = c, Span = span, StartCol = col, VMerge = vm });
-            col += span;
+            int columns = TableColumns.Span(span, col);
+            cut |= span > columns;
+            cells.Add(new CellInfo { Node = c, Span = columns, StartCol = col, VMerge = vm });
+            col += columns;
+        }
+
+        if (cut)
+        {
+            _loss.Report("loss.rtf-table-columns", "table rows with too many columns", 1, "A row that claims more than 1000 columns is written with 1000; the text of its cells is kept.");
         }
 
         int ColWidth(int index) => index < grid.Count ? grid[index] : 1440;

@@ -78,6 +78,7 @@ The exporter writes `\rtf1\ansi\ansicpg1252\uc1\deff0`, the font table (family a
 | `loss.rtf-picture-format` | a picture in a format RTF cannot hold (GIF, TIFF, SVG, WebP…) |
 | `loss.rtf-picture` | a linked or missing picture |
 | `loss.rtf-ole-object` | an embedded object is written as its preview only |
+| `loss.rtf-table-columns` | a table row that claims more than 1000 columns is written with 1000 |
 | `loss.rtf-equation` | an equation is written as its linear text |
 | `loss.rtf-content-control` | a content control is written as its content |
 | `loss.rtf-note-loop` | a note or comment refers back to itself, directly or through others; that reference is left out |
