@@ -40,7 +40,7 @@ One immutable object, passed down through every layer inside `OpenContext`. All 
 
 PDF and image output count 256 bytes of `MaxAllocationBytes` for each character of a paragraph, so under the default a paragraph of more than about four million characters raises `OfficeLimitException`.
 
-What one stored thing makes an operation write or draw again counts against `MaxAllocationBytes` too: in OpenDocument, HTML and Markdown export of a workbook, two bytes for each character of a text of more than 1,000 characters each time after the first that it is written; in PDF and image output of a presentation, 4 KiB for each shape of a layout or master on each slide that shows it. CSV is written as it is read and is not counted.
+What one stored thing makes an operation write or draw again counts against `MaxAllocationBytes` too: in OpenDocument, HTML and Markdown export of a workbook, two bytes for each character of a text of more than 1,000 characters each time after the first that it is written; in PDF and image output of a presentation, 2 KiB for each shape of a layout or master on each slide that shows it. CSV is written as it is read and is not counted.
 
 ## Defects and exceptions (`RecursiveAI.OneDocument.Diagnostics`, `OfficeException`)
 
