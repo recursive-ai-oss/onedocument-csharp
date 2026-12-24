@@ -186,7 +186,7 @@ internal sealed class SheetPainter
         {
             foreach (int c in _cols)
             {
-                if (_plan.MergeCover.TryGetValue(SheetPlan.Key(r, c), out CellRange m))
+                if (_plan.TryGetMergeCover(r, c, out CellRange m))
                 {
                     long mk = SheetPlan.Key(m.TopLeft.Row, m.TopLeft.Column);
                     if (done.Add(mk))
@@ -389,7 +389,7 @@ internal sealed class SheetPainter
             {
                 int c = _cols[ci];
                 bool nextColAdjacent = ci + 1 < _cols.Count && _cols[ci + 1] == c + 1;
-                _plan.MergeCover.TryGetValue(SheetPlan.Key(r, c), out CellRange m);
+                _plan.TryGetMergeCover(r, c, out CellRange m);
                 bool merged = m.IsValid;
                 double x = X(c);
                 double y = Y(r);
@@ -1160,7 +1160,7 @@ internal sealed class SheetPainter
 
     private bool Empty(int r, int c)
     {
-        if (_plan.MergeCover.ContainsKey(SheetPlan.Key(r, c)))
+        if (_plan.TryGetMergeCover(r, c, out _))
         {
             return false;
         }

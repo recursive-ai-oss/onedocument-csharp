@@ -32,10 +32,18 @@ internal sealed class SheetPlan
 
     public List<Anchor> Anchors { get; } = [];
 
-    // Merged ranges by the cell they start at, and for every covered cell the range that covers it.
+    // Merged ranges by the cell they start at; the range that covers a cell is looked up in them.
     public Dictionary<long, CellRange> MergeAt { get; } = [];
 
-    public Dictionary<long, CellRange> MergeCover { get; } = [];
+    private CellRange[] _merges = [];
+    private RangeIndex _cover = new([]);
+
+    public bool TryGetMergeCover(int row, int col, out CellRange merge)
+    {
+        int i = _cover.Find(row, col);
+        merge = i < 0 ? default : _merges[i];
+        return i >= 0;
+    }
 
     public double HeadingWidth { get; private set; }
 
@@ -57,17 +65,11 @@ internal sealed class SheetPlan
             }
 
             plan.MergeAt[Key(m.TopLeft.Row, m.TopLeft.Column)] = m;
-            if ((long)m.RowCount * m.ColumnCount <= 1_000_000)
-            {
-                for (int r = m.TopLeft.Row; r <= m.BottomRight.Row; r++)
-                {
-                    for (int c = m.TopLeft.Column; c <= m.BottomRight.Column; c++)
-                    {
-                        plan.MergeCover[Key(r, c)] = m;
-                    }
-                }
-            }
         }
+
+        // A range of more cells than this is drawn at its first cell only.
+        plan._merges = [.. sheet.MergedCells.Where(static m => m.IsValid && (long)m.RowCount * m.ColumnCount is > 1 and <= 1_000_000)];
+        plan._cover = new RangeIndex(plan._merges.Select(static m => (m.TopLeft.Row, m.TopLeft.Column, m.BottomRight.Row, m.BottomRight.Column)));
 
         plan.ReadAnchors(ctx);
         (int usedRow, int usedCol) = plan.UsedExtent(ctx);
@@ -245,7 +247,7 @@ internal sealed class SheetPlan
         {
             CellValue v = row.ValueAt(i);
             int col = row.ColumnAt(i);
-            if (v.Kind == CellValueKind.Empty || MergeCover.ContainsKey(Key(row.Row, col)))
+            if (v.Kind == CellValueKind.Empty || TryGetMergeCover(row.Row, col, out _))
             {
                 continue;
             }

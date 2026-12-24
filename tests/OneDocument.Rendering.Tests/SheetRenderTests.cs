@@ -101,6 +101,25 @@ public sealed class SheetRenderTests
         Assert.Equal(10 * 15, p.ContentHeight, 0.01);
     }
 
+    // Five thousand whole rows merged are eighty million cells; only the print area is drawn, and it looks them up.
+    [Fact]
+    public void MergedRangesReachingFarPastThePrintAreaArePrintedWithinIt()
+    {
+        using Workbook wb = Workbook.Create();
+        Worksheet s = wb.Sheets[0];
+        for (int r = 1; r <= 5000; r++)
+        {
+            s["A" + r].SetString("row" + r);
+            s.Merge(CellRange.Parse("A" + r + ":XFD" + r));
+        }
+
+        wb.Names.AddBuiltIn(BuiltInName.PrintArea, s, s.Name + "!$A$1:$D$10");
+
+        SheetPage p = Assert.Single(WorkbookRenderer.Layout(wb, Options()).Pages);
+
+        Assert.Equal("A1:D10", p.Body.ToString());
+    }
+
     [Fact]
     public void PrintTitlesRepeatOnEveryPageBelowThem()
     {

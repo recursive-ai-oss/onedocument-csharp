@@ -122,28 +122,21 @@ public sealed partial class Workbook
 
         // A merged range is written at its top left cell; the cells it covers are skipped.
         var spans = new Dictionary<(int Row, int Col), (int Rows, int Cols)>();
-        var covered = new HashSet<(int Row, int Col)>();
+        var merged = new List<(int Top, int Left, int Bottom, int Right)>();
         foreach (CellRange m in sheet.MergedCells)
         {
             int rows = m.BottomRight.Row - m.TopLeft.Row + 1;
             int cols = m.BottomRight.Column - m.TopLeft.Column + 1;
-            if (rows * cols <= 1 || rows * cols > 100_000)
+            if ((long)rows * cols is <= 1 or > 100_000)
             {
                 continue;
             }
 
             spans[(m.TopLeft.Row, m.TopLeft.Column)] = (rows, cols);
-            for (int r = m.TopLeft.Row; r <= m.BottomRight.Row; r++)
-            {
-                for (int c = m.TopLeft.Column; c <= m.BottomRight.Column; c++)
-                {
-                    if (r != m.TopLeft.Row || c != m.TopLeft.Column)
-                    {
-                        covered.Add((r, c));
-                    }
-                }
-            }
+            merged.Add((m.TopLeft.Row, m.TopLeft.Column, m.BottomRight.Row, m.BottomRight.Column));
         }
+
+        var covered = new RangeIndex(merged);
 
         sb.Append("<table>\n");
         int nextRow = 1;
@@ -163,13 +156,13 @@ public sealed partial class Workbook
                 int c = row.ColumnAt(i);
                 for (; col < c; col++)
                 {
-                    if (!covered.Contains((row.Row, col)))
+                    if (!covered.Covers(row.Row, col))
                     {
                         sb.Append("<td></td>");
                     }
                 }
 
-                if (!covered.Contains((row.Row, c)))
+                if (!covered.Covers(row.Row, c))
                 {
                     CellValue v = row.ValueAt(i);
                     int style = row.StyleAt(i);
