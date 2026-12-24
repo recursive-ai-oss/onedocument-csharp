@@ -86,6 +86,17 @@ public class OdsTests
         Assert.Throws<OfficeLimitException>(() => Fods(body, context: new OpenContext(new OfficeLimits { MaxAllocationBytes = 10_000_000 })));
     }
 
+    [Theory]
+    [InlineData("<office:annotation><text:p>n</text:p></office:annotation>", 1000)]
+    [InlineData("<text:p><text:span><text:a xlink:href=\"http://example.com/\">l</text:a></text:span></text:p>", 3000)]
+    public void Copies_of_a_comment_or_a_link_cost_more_than_their_bytes(string content, int copies)
+    {
+        string body = "<table:table table:name=\"S\"><table:table-row><table:table-cell table:number-columns-repeated=\"" + copies + "\">" + content + "</table:table-cell></table:table-row></table:table>";
+        var limits = new OfficeLimits { MaxAllocationBytes = 2_000_000 };
+        OfficeLimitException e = Assert.Throws<OfficeLimitException>(() => Fods(body, context: new OpenContext(limits)));
+        Assert.Equal(nameof(OfficeLimits.MaxAllocationBytes), e.LimitName);
+    }
+
     [Fact]
     public void A_filled_range_of_repeated_cells_opens()
     {

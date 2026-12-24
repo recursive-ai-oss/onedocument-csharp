@@ -778,7 +778,42 @@ internal sealed partial class OdsImporter
     // What one more copy of a row costs by itself, and of a cell (more where the cell takes more than a plain value in the file).
     private const int RowCopyCost = 16;
 
-    private static long CellCopyCost(MarkupNode cell) => 128 + (4 * Math.Max(0, OdfExpansionBudget.SizeOf(cell, 0) - 192));
+    // A comment or a hyperlink makes far more than the bytes it takes: each copy adds its own note or link to the sheet.
+    private const int AnnotationCopyCost = 4096;
+    private const int LinkCopyCost = 1024;
+
+    private static long CellCopyCost(MarkupNode cell)
+    {
+        long cost = 128 + (4 * Math.Max(0, OdfExpansionBudget.SizeOf(cell, 0) - 192));
+        bool link = false;
+        foreach (MarkupNode child in cell.ChildElements)
+        {
+            if (child.IsElement(Office, "annotation"))
+            {
+                cost += AnnotationCopyCost;
+            }
+            else if (child.IsElement(Text, "p"))
+            {
+                link |= HasLink(child, 0);
+            }
+        }
+
+        return link ? cost + LinkCopyCost : cost;
+    }
+
+    // As deep as the cell's text is read.
+    private static bool HasLink(MarkupNode parent, int depth)
+    {
+        foreach (MarkupNode child in parent.ChildElements)
+        {
+            if (child.IsElement(Text, "a") || (depth < 16 && HasLink(child, depth + 1)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // Returns what a copy of the row's cells costs. The copies a repeated cell makes are charged in the first row written; the
     // caller charges for the further rows before they are written.

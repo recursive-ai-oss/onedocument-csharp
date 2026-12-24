@@ -133,7 +133,7 @@ public sealed class OfficeLimits
     /// <summary>
     /// Gets the most bytes any single allocation driven by input may request (a table, a string, a buffer). It also bounds what one
     /// OpenDocument file may make out of little input through repeat counts, merged spans and <c>text:s</c> runs of spaces, all
-    /// added up: 64 per space, at least 128 per further copy of a spreadsheet cell and 32 per byte of a repeated part of a table in
+    /// added up: 64 per space, at least 128 per further copy of a spreadsheet cell (some 4,000 more with a comment, 1,000 more with a link) and 32 per byte of a repeated part of a table in
     /// a text document or presentation. Default 1 GiB.
     /// </summary>
     public long MaxAllocationBytes { get; init; } = DefaultMaxAllocationBytes;
