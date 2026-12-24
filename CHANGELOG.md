@@ -14,6 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A Word document with many `STYLEREF` fields, or one in a header over many pages, took time with the square of its size to convert to PDF, images or SVG.
 - A Word document with thousands of lists or list overrides took time with the square of their number to convert.
 - A table style with thousands of conditional formatting entries was read again for every paragraph and run of a table, so a file of a few kilobytes kept a server busy for a minute. It is now read once.
+- Styles based on one another in a chain thousands long made converting a small Word document take minutes. A chain is now followed over at most `OfficeLimits.MaxRecursionDepth` (256) styles; the styles further up are left out, and `docx.style-chain-too-long` says so once among the defects.
 
 ## [1.0.4] - 2026-12-24
 

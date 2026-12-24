@@ -42,9 +42,11 @@ public sealed partial class StyleSheet
         long? level = directLevel;
         if (style is not null)
         {
-            foreach (StyleDefinition s in style.Lineage.Reverse())
+            (StyleDefinition Style, MarkupRef Properties)[] set = ChainOf(style).Paragraph;
+            for (int i = set.Length - 1; i >= 0; i--)
             {
-                MarkupRef? np = s.ParagraphPropertiesElement is { } pp ? Wml.Child(pp, "numPr"u8) : null;
+                (StyleDefinition s, MarkupRef pp) = set[i];
+                MarkupRef? np = Wml.Child(pp, "numPr"u8);
                 if (np is null)
                 {
                     continue;
@@ -147,9 +149,9 @@ public sealed partial class StyleSheet
         var para = new Layer();
         if (style is not null)
         {
-            foreach (StyleDefinition s in style.Lineage)
+            foreach ((StyleDefinition s, MarkupRef pPr) in ChainOf(style).Paragraph)
             {
-                MergeContainer(para.Bag, s.ParagraphPropertiesElement, PropertySource.ParagraphStyle, s.Id, paragraph: true);
+                MergeContainer(para.Bag, pPr, PropertySource.ParagraphStyle, s.Id, paragraph: true);
             }
         }
 
@@ -199,18 +201,18 @@ public sealed partial class StyleSheet
         var para = new Layer();
         if (paraStyle is not null)
         {
-            foreach (StyleDefinition s in paraStyle.Lineage)
+            foreach ((StyleDefinition s, MarkupRef rPr) in ChainOf(paraStyle).Run)
             {
-                MergeContainer(para.Bag, s.RunPropertiesElement, PropertySource.ParagraphStyle, s.Id, paragraph: false);
+                MergeContainer(para.Bag, rPr, PropertySource.ParagraphStyle, s.Id, paragraph: false);
             }
         }
 
         var character = new Layer();
         if (charStyle is not null)
         {
-            foreach (StyleDefinition s in charStyle.Lineage)
+            foreach ((StyleDefinition s, MarkupRef rPr) in ChainOf(charStyle).Run)
             {
-                MergeContainer(character.Bag, s.RunPropertiesElement, PropertySource.CharacterStyle, s.Id, paragraph: false);
+                MergeContainer(character.Bag, rPr, PropertySource.CharacterStyle, s.Id, paragraph: false);
             }
         }
 
@@ -487,11 +489,12 @@ public sealed partial class StyleSheet
             }
         }
 
-        IReadOnlyList<StyleDefinition> lineage = style.Lineage;
+        StyleChain chain = ChainOf(style);
+        IReadOnlyList<StyleDefinition> lineage = chain.Styles;
         PropertySource source = PropertySource.TableStyle;
-        foreach (StyleDefinition s in lineage)
+        foreach ((StyleDefinition s, MarkupRef set) in paragraphProps ? chain.Paragraph : chain.Run)
         {
-            MergeContainer(bag, paragraphProps ? s.ParagraphPropertiesElement : s.RunPropertiesElement, source, s.Id, paragraphProps);
+            MergeContainer(bag, set, source, s.Id, paragraphProps);
         }
 
         // Which regions the cell is in.

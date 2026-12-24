@@ -1,4 +1,5 @@
 using System.Text;
+using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Documents.Styles;
 
 namespace RecursiveAI.OneDocument.Documents.Tests;
@@ -52,4 +53,71 @@ public sealed class StyleWorkTests
         Assert.Equal("wholeTable", Assert.Single(style.TableRegions).Type);
         Assert.True(run.ResolvedProperties.Flag("b"));
     }
+
+    [Fact]
+    public void AChainOfStylesIsFollowedToTheDepthLimitAndReportedOnce()
+    {
+        var defects = new DefectCollection();
+        using Document doc = TestDocs.Open("<w:p><w:pPr><w:pStyle w:val=\"s256\"/></w:pPr></w:p><w:p><w:pPr><w:pStyle w:val=\"s257\"/></w:pPr></w:p><w:p><w:pPr><w:pStyle w:val=\"s999\"/></w:pPr></w:p>", Chain(1000), defects: defects);
+        List<Paragraph> paragraphs = [.. doc.Body.Blocks().OfType<Paragraph>()];
+
+        // 256 references reach the first style of the chain, and with it its alignment; one more does not.
+        Assert.Equal("center", paragraphs[0].ResolvedProperties.Value("jc"));
+        Assert.DoesNotContain(defects, d => d.Code == "docx.style-chain-too-long");
+        Assert.Null(paragraphs[1].ResolvedProperties.Value("jc"));
+        Assert.Null(paragraphs[2].ResolvedProperties.Value("jc"));
+        Assert.Equal(257, doc.Styles.Find("s999")!.Lineage.Count);
+        Assert.Equal("s743", doc.Styles.Find("s999")!.Lineage[0].Id);
+        Defect defect = Assert.Single(defects, d => d.Code == "docx.style-chain-too-long");
+        Assert.Equal("/word/styles.xml", defect.Location.Container);
+        Assert.True(defect.Location.Offset > 0);
+    }
+
+    [Fact]
+    public void AChainOfStylesFollowsAnEditBetweenTwoReads()
+    {
+        using Document doc = TestDocs.Open("<w:p/>", Chain(3));
+        StyleDefinition last = doc.Styles.Find("s2")!;
+        Assert.Equal(["s0", "s1", "s2"], last.Lineage.Select(s => s.Id));
+
+        doc.Styles.Find("s1")!.View.RemoveBasedOn();
+
+        Assert.Equal(["s1", "s2"], last.Lineage.Select(s => s.Id));
+
+        // A style that set nothing gets paragraph properties: they reach the styles based on it.
+        Paragraph paragraph = doc.Body.Blocks().OfType<Paragraph>().Single();
+        paragraph.StyleId = "s2";
+        Assert.Null(paragraph.ResolvedProperties.Value("jc"));
+        doc.Styles.Find("s1")!.Markup.Node.AppendXml("<w:pPr><w:jc w:val=\"right\"/></w:pPr>"u8.ToArray());
+        Assert.Equal("right", paragraph.ResolvedProperties.Value("jc"));
+    }
+
+    [Fact]
+    public void TheWorkOfALongChainOfStylesDoesNotGrowWithItsLength()
+    {
+        Format(300); // loads what is loaded once
+        long few = Format(600);
+        long many = Format(4800);
+        Assert.True(many < few * 1.3, $"8 times the styles took {(double)many / few:0.0} times the memory traffic.");
+    }
+
+    // The memory traffic of formatting 50 paragraphs of the last style of a chain.
+    private static long Format(int styles)
+    {
+        using Document doc = TestDocs.Open(string.Concat(Enumerable.Repeat($"<w:p><w:pPr><w:pStyle w:val=\"s{styles - 1}\"/></w:pPr></w:p>", 50)), Chain(styles));
+        List<Paragraph> paragraphs = [.. doc.Body.Blocks().OfType<Paragraph>()];
+        _ = paragraphs[0].ResolvedProperties;
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        foreach (Paragraph paragraph in paragraphs)
+        {
+            _ = paragraph.ResolvedProperties;
+        }
+
+        return GC.GetAllocatedBytesForCurrentThread() - bytes;
+    }
+
+    // Styles s0, s1, ... each based on the one before; s0 centres.
+    private static string Chain(int count) => string.Concat(Enumerable.Range(0, count).Select(i =>
+        $"<w:style w:type=\"paragraph\" w:styleId=\"s{i}\"><w:name w:val=\"s{i}\"/>" +
+        (i == 0 ? "<w:pPr><w:jc w:val=\"center\"/></w:pPr>" : $"<w:basedOn w:val=\"s{i - 1}\"/>") + "</w:style>"));
 }

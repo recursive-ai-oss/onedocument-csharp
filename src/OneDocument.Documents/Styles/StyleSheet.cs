@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Markup;
 using RecursiveAI.OneDocument.Schema;
@@ -132,6 +133,8 @@ public sealed class StyleDefinition : IEquatable<StyleDefinition>
     /// <summary>
     /// Gets the chain of styles this one inherits from through <c>w:basedOn</c>, base first and this style last. A reference to a
     /// style that does not exist ends the chain (<c>docx.style-base-missing</c>); a cycle is cut where it closes (<c>docx.style-cycle</c>).
+    /// A chain is followed over at most <see cref="OfficeLimits.MaxRecursionDepth"/> references: the styles further up are left out
+    /// (<c>docx.style-chain-too-long</c>).
     /// </summary>
     public IReadOnlyList<StyleDefinition> Lineage => Sheet.LineageOf(this);
 
@@ -147,6 +150,13 @@ public sealed class StyleDefinition : IEquatable<StyleDefinition>
     /// <inheritdoc/>
     public override string ToString() => Id;
 }
+
+// A style's chain, base first, and which of its styles set paragraph and run properties.
+internal sealed record StyleChain(
+    int EditCount,
+    IReadOnlyList<StyleDefinition> Styles,
+    (StyleDefinition Style, MarkupRef Properties)[] Paragraph,
+    (StyleDefinition Style, MarkupRef Properties)[] Run);
 
 /// <summary>The formatting a table style applies to one region of the table (§17.7.6.6, <c>w:tblStylePr</c>).</summary>
 /// <param name="Type">The region: <c>wholeTable</c>, <c>firstRow</c>, <c>lastRow</c>, <c>firstCol</c>, <c>lastCol</c>, <c>band1Vert</c>, <c>band2Vert</c>, <c>band1Horz</c>, <c>band2Horz</c>, <c>neCell</c>, <c>nwCell</c>, <c>seCell</c> or <c>swCell</c>.</param>
@@ -187,6 +197,10 @@ public sealed partial class StyleSheet
     private Dictionary<string, StyleDefinition>? _byId;
     private Dictionary<string, StyleDefinition>? _byName;
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _chainEnds = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<MarkupNode, StyleChain> _chains = new();
+    private int _chainLinks;
+    private const int MaxRememberedLinks = 100_000;
 
     internal StyleSheet(Document owner, MarkupDocument? doc, string? partName)
     {
@@ -213,6 +227,12 @@ public sealed partial class StyleSheet
         _styles = null;
         _byId = null;
         _byName = null;
+        _chains.Clear();
+        _chainLinks = 0;
+        lock (_chainEnds)
+        {
+            _chainEnds.Clear();
+        }
     }
 
     /// <summary>Gets the styles in file order.</summary>
@@ -336,11 +356,51 @@ public sealed partial class StyleSheet
     /// <summary>Gets the theme the document's formatting refers to; <see cref="ThemeData.Empty"/> when it has none.</summary>
     public ThemeData Theme => _owner.Theme;
 
-    internal IReadOnlyList<StyleDefinition> LineageOf(StyleDefinition style)
+    internal IReadOnlyList<StyleDefinition> LineageOf(StyleDefinition style) => ChainOf(style).Styles;
+
+    // Every paragraph and run asks for the chain of its style, so it is followed once, and again after an edit. Only the styles that set
+    // paragraph or run properties are walked when those are resolved: the rest of a long chain then costs nothing. What is remembered
+    // is bounded, because each of thousands of styles can head a chain of hundreds; past the bound a chain is followed again.
+    internal StyleChain ChainOf(StyleDefinition style)
+    {
+        int edits = style.Markup.Node.Document!.EditCount;
+        if (_chains.TryGetValue(style.Markup.Node, out StyleChain? known) && known.EditCount == edits)
+        {
+            return known;
+        }
+
+        List<StyleDefinition> styles = FollowChain(style);
+        var paragraph = new List<(StyleDefinition, MarkupRef)>();
+        var run = new List<(StyleDefinition, MarkupRef)>();
+        foreach (StyleDefinition s in styles)
+        {
+            if (s.ParagraphPropertiesElement is { } pPr)
+            {
+                paragraph.Add((s, pPr));
+            }
+
+            if (s.RunPropertiesElement is { } rPr)
+            {
+                run.Add((s, rPr));
+            }
+        }
+
+        var chain = new StyleChain(edits, styles.AsReadOnly(), paragraph.ToArray(), run.ToArray());
+        if (Volatile.Read(ref _chainLinks) < MaxRememberedLinks)
+        {
+            Interlocked.Add(ref _chainLinks, styles.Count);
+            _chains[style.Markup.Node] = chain;
+        }
+
+        return chain;
+    }
+
+    private List<StyleDefinition> FollowChain(StyleDefinition style)
     {
         var chain = new List<StyleDefinition> { style };
         var seen = new HashSet<string>(StringComparer.Ordinal) { style.Id };
         StyleDefinition current = style;
+        int limit = _owner.Context.Limits.MaxRecursionDepth;
         while (current.BasedOnId is { } baseId)
         {
             StyleDefinition? next = Find(baseId);
@@ -358,6 +418,13 @@ public sealed partial class StyleSheet
                 break;
             }
 
+            // Every paragraph and run walks its chain, so a chain thousands long would cost the square of the file.
+            if (chain.Count > limit)
+            {
+                ReportLongChain(current, limit);
+                break;
+            }
+
             chain.Add(next);
             current = next;
         }
@@ -366,13 +433,48 @@ public sealed partial class StyleSheet
         return chain;
     }
 
+    // Reported once for a chain, whichever and however many of its styles are used: chains are told apart by the style they end at.
+    private void ReportLongChain(StyleDefinition cut, int limit)
+    {
+        lock (_chainEnds)
+        {
+            var path = new HashSet<string>(StringComparer.Ordinal);
+            StyleDefinition current = cut;
+            string? end;
+            while (!_chainEnds.TryGetValue(current.Id, out end))
+            {
+                if (!path.Add(current.Id) || Find(current.BasedOnId) is not { } next)
+                {
+                    end = current.Id;
+                    break;
+                }
+
+                current = next;
+            }
+
+            foreach (string id in path)
+            {
+                _chainEnds[id] = end;
+            }
+
+            Report("docx.style-chain-too-long", DefectKind.Reference, DefectSeverity.Repaired, end,
+                "Style '" + cut.Id + "' is more than " + limit.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                " styles down a chain of basedOn references; the styles further up are left out.", cut.Markup);
+        }
+    }
+
     internal void Report(string code, DefectKind kind, DefectSeverity severity, string key, string message, MarkupRef at)
     {
         // Each distinct problem is reported once however often it is met.
-        if (_reported.Add(code + "|" + key))
+        lock (_reported)
         {
-            _owner.Context.Defects.Report(new Defect(kind, code, severity, message, DefectLocation.InPart(_partName ?? "/word/styles.xml", at.IsValid ? at.Node.SourceStart : -1)));
+            if (!_reported.Add(code + "|" + key))
+            {
+                return;
+            }
         }
+
+        _owner.Context.Defects.Report(new Defect(kind, code, severity, message, DefectLocation.InPart(_partName ?? "/word/styles.xml", at.IsValid ? at.Node.SourceStart : -1)));
     }
 
     // --- editing ---
