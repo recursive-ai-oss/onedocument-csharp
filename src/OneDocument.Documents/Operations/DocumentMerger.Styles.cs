@@ -10,6 +10,62 @@ namespace RecursiveAI.OneDocument.Documents;
 internal sealed partial class DocumentMerger
 {
     private readonly Dictionary<string, string> _styleMap = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _mappedStyleIds = new(StringComparer.Ordinal);
+    private TargetStyles? _targetStyles;
+
+    // The destination's styles by id, name, and type and name. They are read once and then kept up as styles are added and replaced:
+    // looking through all of them for each source style takes the square of their number.
+    private sealed class TargetStyles
+    {
+        public readonly HashSet<string> Ids = new(StringComparer.Ordinal);
+        public readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, StyleDefinition>[] _byTypeAndName =
+        [
+            new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase),
+            new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase),
+        ];
+
+        public static string Key(StyleDefinition s) => s.Name ?? s.Id;
+
+        public StyleDefinition? Find(StyleType type, string name) => _byTypeAndName[(int)type].GetValueOrDefault(name);
+
+        // The first style of a type and name in file order is the one that is matched.
+        public void Add(StyleDefinition s)
+        {
+            Ids.Add(s.Id);
+            if (s.Name is { } name)
+            {
+                Names.Add(name);
+            }
+
+            _byTypeAndName[(int)s.Type].TryAdd(Key(s), s);
+        }
+
+        public void Replace(string key, StyleDefinition with) => _byTypeAndName[(int)with.Type][key] = with;
+    }
+
+    private TargetStyles Target
+    {
+        get
+        {
+            if (_targetStyles is null)
+            {
+                _targetStyles = new TargetStyles();
+                foreach (StyleDefinition s in _dst.Styles.Styles)
+                {
+                    _targetStyles.Add(s);
+                }
+            }
+
+            return _targetStyles;
+        }
+    }
+
+    private void SetStyleMap(string srcId, string id)
+    {
+        _styleMap[srcId] = id;
+        _mappedStyleIds.Add(id);
+    }
 
     internal static string PartOf(Document d, MarkupNode node) =>
         node.Document is { } doc ? d.Parts.NameOf(doc) ?? d.MainPartName : d.MainPartName;
@@ -37,15 +93,15 @@ internal sealed partial class DocumentMerger
         StyleDefinition? s = _same ? null : _src.Styles.Find(srcId);
         if (s is null)
         {
-            _styleMap[srcId] = srcId;
+            SetStyleMap(srcId, srcId);
             return srcId;
         }
 
         string name = s.Name ?? srcId;
-        StyleDefinition? d = _dst.Styles.Styles.FirstOrDefault(x => x.Type == s.Type && string.Equals(x.Name ?? x.Id, name, StringComparison.OrdinalIgnoreCase));
+        StyleDefinition? d = Target.Find(s.Type, name);
         if (d is null)
         {
-            string id = _dst.Styles.Find(srcId) is null ? srcId : UniqueStyleId(srcId);
+            string id = Target.Ids.Contains(srcId) ? UniqueStyleId(srcId) : srcId;
             CopyStyle(s, id, newName: null, keepDefault: false);
             _r.Count("styles");
             return id;
@@ -53,14 +109,14 @@ internal sealed partial class DocumentMerger
 
         if (MergeText.Canonical(s.Markup.Node.OuterXml, ignoreStyleId: true) == MergeText.Canonical(d.Markup.Node.OuterXml, ignoreStyleId: true))
         {
-            _styleMap[srcId] = d.Id;
+            SetStyleMap(srcId, d.Id);
             return d.Id;
         }
 
         switch (_o.Styles)
         {
             case StyleConflict.UseSource:
-                _styleMap[srcId] = d.Id;
+                SetStyleMap(srcId, d.Id);
                 string kept = d.Id; // the element d stands on is gone once it is replaced
                 ReplaceStyle(s, d);
                 _r.Resolve(new MergeResolution("merge.style-conflict", name, "used source",
@@ -75,7 +131,7 @@ internal sealed partial class DocumentMerger
                     "The style '" + name + "' is defined differently in the source; it was added as '" + newName + "' and the copied content uses that."));
                 return newId;
             default:
-                _styleMap[srcId] = d.Id;
+                SetStyleMap(srcId, d.Id);
                 _r.Resolve(new MergeResolution("merge.style-conflict", name, "kept destination",
                     "The style '" + name + "' is defined differently in the source; the copied content takes the destination's definition."));
                 return d.Id;
@@ -87,7 +143,7 @@ internal sealed partial class DocumentMerger
         for (int i = 2; ; i++)
         {
             string candidate = id + Num(i);
-            if (_dst.Styles.Find(candidate) is null && !_styleMap.ContainsValue(candidate))
+            if (!Target.Ids.Contains(candidate) && !_mappedStyleIds.Contains(candidate))
             {
                 return candidate;
             }
@@ -99,7 +155,7 @@ internal sealed partial class DocumentMerger
         for (int i = 2; ; i++)
         {
             string candidate = name + " (" + Num(i) + ")";
-            if (!_dst.Styles.Styles.Any(x => string.Equals(x.Name, candidate, StringComparison.OrdinalIgnoreCase)))
+            if (!Target.Names.Contains(candidate))
             {
                 return candidate;
             }
@@ -108,14 +164,16 @@ internal sealed partial class DocumentMerger
 
     private void CopyStyle(StyleDefinition s, string newId, string? newName, bool keepDefault)
     {
-        _styleMap[s.Id] = newId;
+        SetStyleMap(s.Id, newId);
         MarkupNode root = _dst.Styles.EnsureRootForMerge().Node;
         byte[] xml = MarkupFragment.Serialize(
             s.Markup.Node,
             root,
             MakeOptions(PartOf(_src, s.Markup.Node), PartOf(_dst, root), StyleHook(newId, newName, keepDefault)));
+        TargetStyles target = Target;
         root.AppendXml(xml);
         _dst.Styles.Invalidate();
+        target.Add(new StyleDefinition(_dst.Styles, new MarkupRef(root.LastChild)));
     }
 
     private void ReplaceStyle(StyleDefinition s, StyleDefinition d)
@@ -125,8 +183,20 @@ internal sealed partial class DocumentMerger
             s.Markup.Node,
             root,
             MakeOptions(PartOf(_src, s.Markup.Node), PartOf(_dst, root), StyleHook(d.Id, null, d.IsDefault)));
+        TargetStyles target = Target;
+        MarkupNode before = d.Markup.Node.PreviousSibling;
+        string oldName = TargetStyles.Key(d);
         d.Markup.Node.ReplaceWithXml(xml);
         _dst.Styles.Invalidate();
+        var replaced = new StyleDefinition(_dst.Styles, new MarkupRef(before.IsNull ? root.FirstChild : before.NextSibling));
+        if (string.Equals(oldName, TargetStyles.Key(replaced), StringComparison.OrdinalIgnoreCase))
+        {
+            target.Replace(oldName, replaced);
+        }
+        else
+        {
+            _targetStyles = null; // the old name no longer finds it: read the styles again
+        }
     }
 
     private static ExtraRewrite StyleHook(string id, string? name, bool keepDefault) => (e, eLocal, aLocal, value) =>

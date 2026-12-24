@@ -316,16 +316,37 @@ public sealed partial class StyleSheet
     /// <returns>The style, or null.</returns>
     public StyleDefinition? Default(StyleType type)
     {
-        foreach (StyleDefinition s in Styles)
+        EnsureIndex();
+        List<StyleDefinition> styles = _styles!;
+        if (styles.Count == 0 || (uint)type > (uint)StyleType.Numbering)
         {
-            if (s.IsDefault && s.Type == type)
-            {
-                return s;
-            }
+            return null;
         }
 
-        return null;
+        // Asked for every paragraph and run that names no style, so the styles are looked through once, and again after an edit.
+        int edits = _markup.Node.Document!.EditCount;
+        DefaultStyles? known = _defaults;
+        if (known is null || known.EditCount != edits || !ReferenceEquals(known.Of, styles))
+        {
+            var byType = new StyleDefinition?[(int)StyleType.Numbering + 1];
+            foreach (StyleDefinition s in styles)
+            {
+                if (s.IsDefault)
+                {
+                    byType[(int)s.Type] ??= s;
+                }
+            }
+
+            _defaults = known = new DefaultStyles(styles, edits, byType);
+        }
+
+        return known.ByType[(int)type];
     }
+
+    // The default style of each type, for one list of styles as it was after a number of edits.
+    private sealed record DefaultStyles(List<StyleDefinition> Of, int EditCount, StyleDefinition?[] ByType);
+
+    private DefaultStyles? _defaults;
 
     /// <summary>Gets the paragraph properties element of the document defaults (<c>w:docDefaults/w:pPrDefault/w:pPr</c>), or null.</summary>
     public MarkupRef? DefaultParagraphProperties => Wml.Child(Wml.Child(Wml.Child(_markup, "docDefaults"u8) ?? default, "pPrDefault"u8) ?? default, "pPr"u8);

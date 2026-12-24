@@ -1,6 +1,7 @@
 using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Documents.Styles;
+using RecursiveAI.OneDocument.Operations;
 
 namespace RecursiveAI.OneDocument.Documents.Tests;
 
@@ -130,6 +131,111 @@ public sealed class StyleWorkTests
         }
 
         return GC.GetAllocatedBytesForCurrentThread() - bytes;
+    }
+
+    [Fact]
+    public void TheDefaultStyleIsNotLookedForAmongAllStylesAtEachCall()
+    {
+        AskForDefaults(8); // loads what is loaded once
+        long few = AskForDefaults(500);
+        long many = AskForDefaults(4000);
+        Assert.True(many < few * 1.3 + 4096, $"8 times the styles took {(double)many / few:0.0} times the memory traffic.");
+    }
+
+    // The memory traffic of asking 200 times for the default of a type that none of the styles is.
+    private static long AskForDefaults(int styles)
+    {
+        using Document doc = TestDocs.Open("<w:p/>", string.Concat(Enumerable.Range(0, styles).Select(i =>
+            $"<w:style w:type=\"paragraph\" w:default=\"0\" w:styleId=\"s{i}\"/>")));
+        _ = doc.Styles.Default(StyleType.Paragraph);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++)
+        {
+            Assert.Null(doc.Styles.Default(StyleType.Paragraph));
+        }
+
+        return GC.GetAllocatedBytesForCurrentThread() - bytes;
+    }
+
+    [Fact]
+    public void TheDefaultStyleFollowsEditsBetweenTwoReads()
+    {
+        using Document doc = TestDocs.Open("<w:p/>", "<w:style w:type=\"paragraph\" w:styleId=\"a\"/><w:style w:type=\"paragraph\" w:styleId=\"b\"/>");
+        StyleSheet sheet = doc.Styles;
+        string? Current() => sheet.Default(StyleType.Paragraph)?.Id;
+        StyleDefinition a = sheet.Find("a")!;
+        StyleDefinition b = sheet.Find("b")!;
+        Assert.Null(Current());
+
+        b.Markup.Node.SetAttribute(TestDocs.WNs, "default", "1");
+        Assert.Equal("b", Current());
+        a.Markup.Node.SetAttribute(TestDocs.WNs, "default", "1");
+        Assert.Equal("a", Current()); // the first in file order
+        a.Markup.Node.SetAttribute(TestDocs.WNs, "type", "character");
+        Assert.Equal("b", Current());
+        Assert.Equal("a", sheet.Default(StyleType.Character)?.Id);
+        b.Markup.Node.SetAttribute(TestDocs.WNs, "default", "0");
+        Assert.Null(Current());
+
+        sheet.AddStyle("c", "c", StyleType.Paragraph).Markup.Node.SetAttribute(TestDocs.WNs, "default", "1");
+        Assert.Equal("c", Current());
+        sheet.Find("c")!.Markup.Node.Remove();
+        sheet.Invalidate();
+        Assert.Null(Current());
+    }
+
+    [Fact]
+    public void AppendingStylesTakesWorkThatGrowsWithTheirNumber()
+    {
+        AppendStyles(8); // loads what is loaded once
+        long few = AppendStyles(250);
+        long many = AppendStyles(2000);
+        Assert.True(many < few * 8 * 1.3, $"8 times the styles took {(double)many / few:0.0} times the memory traffic.");
+    }
+
+    // The memory traffic of appending a document with the given number of styles, half of them known to the destination by name
+    // and defined differently there, each used by one paragraph.
+    private static long AppendStyles(int count)
+    {
+        static string Style(int i, string alignment) =>
+            $"<w:style w:type=\"paragraph\" w:styleId=\"s{i}\"><w:name w:val=\"n{i}\"/><w:pPr><w:jc w:val=\"{alignment}\"/></w:pPr></w:style>";
+        using Document source = TestDocs.Open(
+            string.Concat(Enumerable.Range(0, count).Select(i => $"<w:p><w:pPr><w:pStyle w:val=\"s{i}\"/></w:pPr></w:p>")),
+            string.Concat(Enumerable.Range(0, count).Select(i => Style(i, "center"))));
+        using Document destination = TestDocs.Open("<w:p/>", string.Concat(Enumerable.Range(0, count / 2).Select(i => Style(i * 2, "right"))));
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        destination.Append(source, new MergeOptions { Styles = StyleConflict.KeepBoth });
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        Assert.Equal(count / 2 + count, destination.Styles.Styles.Count);
+        return bytes;
+    }
+
+    [Theory]
+    [InlineData(StyleConflict.KeepDestination)]
+    [InlineData(StyleConflict.UseSource)]
+    [InlineData(StyleConflict.KeepBoth)]
+    public void AppendingMatchesStylesAsItAddsAndReplacesThem(StyleConflict conflict)
+    {
+        static string Style(string id, string? name, string alignment) =>
+            $"<w:style w:type=\"paragraph\" w:styleId=\"{id}\">" + (name is null ? string.Empty : $"<w:name w:val=\"{name}\"/>") +
+            $"<w:pPr><w:jc w:val=\"{alignment}\"/></w:pPr></w:style>";
+        static string Body(params string[] ids) => string.Concat(ids.Select(id => $"<w:p><w:pPr><w:pStyle w:val=\"{id}\"/></w:pPr></w:p>"));
+
+        // x and y share a name the destination does not have; u and v share one it does; w takes an id it has for another name.
+        using Document source = TestDocs.Open(
+            Body("x", "y", "u", "v", "w"),
+            Style("x", "New", "center") + Style("y", "new", "center") + Style("u", "Old", "center") + Style("v", "OLD", "center") + Style("w", "Other", "center"));
+        using Document destination = TestDocs.Open("<w:p/>", Style("o", "Old", "right") + Style("w", "Mine", "right"));
+
+        destination.Append(source, new MergeOptions { Styles = conflict });
+
+        List<string?> used = [.. destination.Body.Blocks().OfType<Paragraph>().Skip(1).Select(p => p.StyleId)];
+        Assert.Equal("x", used[0]);
+        Assert.Equal(conflict == StyleConflict.KeepBoth ? "y2" : "x", used[1]);
+        Assert.Equal("w2", used[4]);
+        Assert.Equal(conflict == StyleConflict.KeepBoth ? "u2" : "o", used[2]);
+        Assert.Equal(conflict == StyleConflict.KeepBoth ? "v2" : "o", used[3]);
+        Assert.Equal(conflict == StyleConflict.KeepBoth ? 7 : 4, destination.Styles.Styles.Count);
     }
 
     // Styles s0, s1, ... each based on the one before; s0 centres.
