@@ -91,6 +91,7 @@ internal static class SheetReader
         int state = 0; // 0 head, 1 inside sheetData, 2 tail
         int lastRow = 0;
         var cache = new ExtraCache();
+        var merges = new Dictionary<int, RowMerge>();
         while (reader.Read())
         {
             if (state == 0)
@@ -160,7 +161,12 @@ internal static class SheetReader
                 continue;
             }
 
-            ReadRow(reader, store, context, scratch, partName, sheetName, rootPrefix, ref lastRow, cache);
+            ReadRow(reader, store, context, scratch, partName, sheetName, rootPrefix, ref lastRow, cache, merges);
+        }
+
+        foreach (RowMerge merge in merges.Values)
+        {
+            merge.Finish();
         }
 
         frame.Head = head.WrittenSpan.ToArray();
@@ -197,7 +203,7 @@ internal static class SheetReader
 
     private static bool TryInt(ReadOnlySpan<byte> v, out int value) => int.TryParse(v, NumberStyles.AllowLeadingSign | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out value);
 
-    private static void ReadRow(MarkupReader reader, CellStore store, OpenContext context, Scratch scratch, string partName, string sheetName, byte[] rootPrefix, ref int lastRow, ExtraCache cache)
+    private static void ReadRow(MarkupReader reader, CellStore store, OpenContext context, Scratch scratch, string partName, string sheetName, byte[] rootPrefix, ref int lastRow, ExtraCache cache, Dictionary<int, RowMerge> merges)
     {
         bool empty = reader.Kind == XmlTokenKind.EmptyElement;
         long rowOffset = reader.TokenOffset;
@@ -341,13 +347,13 @@ internal static class SheetReader
         {
             context.Defects.Report(new Defect(DefectKind.Structure, "xlsx.row-out-of-order", DefectSeverity.Repaired,
                 "Rows are not in ascending order; the row was merged into the row with the same number.", DefectLocation.InPart(partName, rowOffset)));
-            MergeRow(store, data);
+            MergeRow(store, data, merges);
         }
 
         OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordCount), context.Limits.MaxRecordCount, store.CellCount, DefectLocation.InPart(partName, rowOffset));
     }
 
-    private static void MergeRow(CellStore store, RowData data)
+    private static void MergeRow(CellStore store, RowData data, Dictionary<int, RowMerge> merges)
     {
         int idx = store.FindRowIndex(data.Row);
         if (idx < 0)
@@ -356,63 +362,72 @@ internal static class SheetReader
             return;
         }
 
-        RowData existing = store.Rows[idx];
-        // Cells of the later row win over equal columns of the earlier one.
-        var merged = new RowData(data.Row)
+        if (!merges.TryGetValue(data.Row, out RowMerge? merge))
         {
-            Height = data.Height >= 0 ? data.Height : existing.Height,
-            Flags = existing.Flags | data.Flags,
-            OutlineLevel = data.OutlineLevel != 0 ? data.OutlineLevel : existing.OutlineLevel,
-            Style = data.Style != 0 ? data.Style : existing.Style,
-            ExtraAttributes = data.ExtraAttributes ?? existing.ExtraAttributes,
-            ExtraChildren = data.ExtraChildren ?? existing.ExtraChildren,
-        };
-        int n = existing.Count + data.Count;
-        merged.Cols = new ushort[n];
-        merged.Kinds = new byte[n];
-        merged.Data = new long[n];
-        merged.Styles = new int[n];
-        int[] f = new int[n];
-        bool anyF = false;
-        int i = 0, j = 0, k = 0;
-        while (i < existing.Count || j < data.Count)
-        {
-            bool takeNew = j < data.Count && (i >= existing.Count || data.Cols[j] <= existing.Cols[i]);
-            if (takeNew)
-            {
-                if (i < existing.Count && data.Cols[j] == existing.Cols[i])
-                {
-                    i++;
-                }
-
-                merged.Cols[k] = data.Cols[j];
-                merged.Kinds[k] = data.Kinds[j];
-                merged.Data[k] = data.Data[j];
-                merged.Styles[k] = data.Styles[j];
-                f[k] = data.Formulas is null ? 0 : data.Formulas[j];
-                j++;
-            }
-            else
-            {
-                merged.Cols[k] = existing.Cols[i];
-                merged.Kinds[k] = existing.Kinds[i];
-                merged.Data[k] = existing.Data[i];
-                merged.Styles[k] = existing.Styles[i];
-                f[k] = existing.Formulas is null ? 0 : existing.Formulas[i];
-                i++;
-            }
-
-            anyF |= f[k] != 0;
-            k++;
+            merges[data.Row] = merge = new RowMerge(store.Rows[idx]);
         }
 
-        merged.Count = k;
-        if (anyF)
+        merge.Add(store, data);
+    }
+
+    // A row written in several pieces. Its cells are collected until the sheet has been read and put in order once: rebuilding
+    // the row for every piece would cost the square of their number.
+    private sealed class RowMerge
+    {
+        private readonly RowData _row;
+        private readonly Dictionary<ushort, (byte Kind, long Data, int Style, int Formula)> _cells = [];
+
+        public RowMerge(RowData row)
         {
-            merged.Formulas = f;
+            _row = row;
+            Take(row);
         }
 
-        store.ReplaceRow(existing, merged);
+        // Cells and row properties of a later piece win over those of an earlier one.
+        public void Add(CellStore store, RowData data)
+        {
+            _row.Height = data.Height >= 0 ? data.Height : _row.Height;
+            _row.Flags |= data.Flags;
+            _row.OutlineLevel = data.OutlineLevel != 0 ? data.OutlineLevel : _row.OutlineLevel;
+            _row.Style = data.Style != 0 ? data.Style : _row.Style;
+            _row.ExtraAttributes = data.ExtraAttributes ?? _row.ExtraAttributes;
+            _row.ExtraChildren = data.ExtraChildren ?? _row.ExtraChildren;
+            int before = _cells.Count;
+            Take(data);
+            store.CountLoadedCells(_cells.Count - before);
+        }
+
+        public void Finish()
+        {
+            ushort[] cols = [.. _cells.Keys];
+            Array.Sort(cols);
+            int n = cols.Length;
+            var kinds = new byte[n];
+            var values = new long[n];
+            var styles = new int[n];
+            var formulas = new int[n];
+            bool anyFormula = false;
+            for (int i = 0; i < n; i++)
+            {
+                (kinds[i], values[i], styles[i], formulas[i]) = _cells[cols[i]];
+                anyFormula |= formulas[i] != 0;
+            }
+
+            _row.Cols = cols;
+            _row.Kinds = kinds;
+            _row.Data = values;
+            _row.Styles = styles;
+            _row.Formulas = anyFormula ? formulas : null;
+            _row.Count = n;
+        }
+
+        private void Take(RowData data)
+        {
+            for (int i = 0; i < data.Count; i++)
+            {
+                _cells[data.Cols[i]] = (data.Kinds[i], data.Data[i], data.Styles[i], data.Formulas is null ? 0 : data.Formulas[i]);
+            }
+        }
     }
 
     private static RowData FinishRow(CellStore store, OpenContext context, Scratch s, int row, string partName, string sheetName, long rowOffset)

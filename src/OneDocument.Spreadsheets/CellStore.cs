@@ -440,12 +440,8 @@ public sealed partial class CellStore
         _cellCount += row.Count;
     }
 
-    internal void ReplaceRow(RowData existing, RowData replacement)
-    {
-        int idx = FindRowIndex(existing.Row);
-        _cellCount += replacement.Count - existing.Count;
-        _rows[idx] = replacement;
-    }
+    /// <summary>Counts cells a later piece of a row adds to it while loading.</summary>
+    internal void CountLoadedCells(int count) => _cellCount += count;
 
     internal void InsertLoadedRow(RowData row)
     {
