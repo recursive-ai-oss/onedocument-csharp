@@ -570,6 +570,12 @@ internal sealed partial class MarkdownExporter
             AlignFromRow(t, align);
         }
 
+        // Every row is filled to the widest one, so one wide row makes rows times columns cells. A cell costs about this much
+        // until the text is written.
+        const int BytesPerCell = 32;
+        OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxAllocationBytes), _doc.Context.Limits.MaxAllocationBytes,
+            (long)rows.Count * columns * BytesPerCell, DefectLocation.InPart(_doc.MainPartName));
+
         foreach (List<string> r in rows)
         {
             while (r.Count < columns)

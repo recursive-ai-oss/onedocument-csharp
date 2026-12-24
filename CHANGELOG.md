@@ -66,6 +66,7 @@ These end in `OfficeLimitException`, which names the limit to raise. We found no
 
 - `.doc` files that name one long list of paragraph properties from hundreds of thousands of paragraphs (`MaxExpansionRatio`).
 - `.odt` files that repeat one tracked deletion thousands of times, saving a workbook as `.ods`, HTML or Markdown when one long text in many cells adds up to more than the limit, and decks whose masters and layouts put more than about 524,000 shapes on all slides together (`MaxAllocationBytes`).
+- Tables of more than about 134 million cells, rows times columns, when the cell model is built (`Table.Logical()`, and so PDF and images), and of more than about 33 million when written as Markdown (`MaxAllocationBytes`). HTML of 65 KB could state such a table, and the process ran out of memory.
 
 ### Still slow
 
@@ -74,7 +75,8 @@ If you open files from others, pass a `CancellationToken` with a time limit. The
 - a page header of thousands of paragraphs in a document of many pages (also about 4 GB of memory), or many references to one very long bookmark, to PDF;
 - one text of tens of thousands of characters in thousands of cells, to PDF;
 - thousands of formulas or conditional formats that each read a whole column;
-- HTML with thousands of style rules such as `div div div p` over thousands of paragraphs.
+- HTML with thousands of style rules such as `div div div p` over thousands of paragraphs;
+- HTML tables with thousands of rows and cells that span many of them (also about 3 GB of memory).
 
 Inside one slide, one step of laying out a Word document, or one function over a very large range, the token is still looked at late.
 

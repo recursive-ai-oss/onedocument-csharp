@@ -132,6 +132,10 @@ public sealed class LogicalTable
             }
         }
 
+        // The grid has a slot for every row and grid column, and a few kilobytes of spans make billions of them.
+        OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxAllocationBytes), doc.Context.Limits.MaxAllocationBytes,
+            (long)rows.Count * columns * IntPtr.Size, DefectLocation.InPart(doc.MainPartName));
+
         // Pass 2: merges.
         var grid = new LogicalCell?[rows.Count][];
         var cells = new List<LogicalCell>();
