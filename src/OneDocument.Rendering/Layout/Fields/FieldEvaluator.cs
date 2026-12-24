@@ -336,30 +336,8 @@ internal static class FieldEvaluator
         FieldModel model = env.Model;
         bool last = f.HasSwitch("l");
         bool characterStyle = ids.Any(id => env.Doc.Styles.Find(id)?.Type == RecursiveAI.OneDocument.Documents.Styles.StyleType.Character);
-        string? Candidate(int idx)
-        {
-            if (idx < 0 || idx >= model.Paragraphs.Count)
-            {
-                return null;
-            }
-
-            return characterStyle ? CharacterStyleText(model.Paragraphs[idx], ids, last) : StyleMatches(model, ids, idx) ? model.Paragraphs[idx].Text.Replace('\n', ' ').Trim() : null;
-        }
-
-        int found = -1;
-        string? text = null;
-        bool Take(int idx)
-        {
-            if (Candidate(idx) is { } t)
-            {
-                found = idx;
-                text = t;
-                return true;
-            }
-
-            return false;
-        }
-
+        int found;
+        StyleRefIndex.Matches matches;
         if (site.Page is { } state)
         {
             env.UsedFacts = true;
@@ -368,67 +346,27 @@ internal static class FieldEvaluator
                 return null;
             }
 
-            int page = Math.Clamp(state.Physical - 1, 0, facts.ByPage.Length - 1);
-            List<int> here = facts.ByPage[page];
-            for (int k = 0; k < here.Count && found < 0; k++)
-            {
-                Take(last ? here[here.Count - 1 - k] : here[k]);
-            }
-
             // \l searches from the bottom of the page to the beginning of the document, then to the end; the default from the top of the page
             // back to the beginning, then from the bottom to the end.
-            for (int pg = page - 1; pg >= 0 && found < 0; pg--)
-            {
-                List<int> list = facts.ByPage[pg];
-                for (int k = list.Count - 1; k >= 0 && found < 0; k--)
-                {
-                    Take(list[k]);
-                }
-            }
-
-            for (int pg = page + 1; pg < facts.ByPage.Length && found < 0; pg++)
-            {
-                foreach (int idx in facts.ByPage[pg])
-                {
-                    if (Take(idx))
-                    {
-                        break;
-                    }
-                }
-            }
+            matches = env.StyleRefs.For(styleName, ids, characterStyle);
+            found = matches.OnPage(Math.Clamp(state.Physical - 1, 0, facts.ByPage.Length - 1), last);
         }
         else
         {
-            int from = site.ParagraphIndex;
-            if (from < 0)
+            if (site.ParagraphIndex < 0)
             {
                 return null;
             }
 
-            if (last)
-            {
-                for (int i = from + 1; i < model.Paragraphs.Count && found < 0; i++)
-                {
-                    Take(i);
-                }
+            matches = env.StyleRefs.For(styleName, ids, characterStyle);
+            found = matches.InBody(site.ParagraphIndex, last);
+        }
 
-                for (int i = from; i >= 0 && found < 0; i--)
-                {
-                    Take(i);
-                }
-            }
-            else
-            {
-                for (int i = from; i >= 0 && found < 0; i--)
-                {
-                    Take(i);
-                }
-
-                for (int i = from + 1; i < model.Paragraphs.Count && found < 0; i++)
-                {
-                    Take(i);
-                }
-            }
+        string? text = null;
+        if (found >= 0 && !matches.Texts.TryGetValue((found, last), out text))
+        {
+            text = characterStyle ? CharacterStyleText(model.Paragraphs[found], ids, last) : model.Paragraphs[found].Text.Replace('\n', ' ').Trim();
+            matches.Texts[(found, last)] = text ??= string.Empty;
         }
 
         if (found < 0)
@@ -477,9 +415,6 @@ internal static class FieldEvaluator
 
         return current.Length > 0 ? current.ToString().Trim() : result;
     }
-
-    private static bool StyleMatches(FieldModel model, HashSet<string> ids, int index) =>
-        index >= 0 && index < model.Paragraphs.Count && model.Paragraphs[index].ResolvedProperties.StyleId is { } id && ids.Contains(id);
 
     // ECMA-376 Part 1 §17.16.5.56 (SEQ).
     internal static string SeqText(FieldInfo info, FieldInstruction f) => info.SeqHidden ? string.Empty : NumberText(f, info.SeqValue, null);

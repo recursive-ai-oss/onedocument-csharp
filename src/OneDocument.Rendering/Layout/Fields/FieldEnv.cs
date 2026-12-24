@@ -9,6 +9,8 @@ internal sealed class FieldEnv
     private Dictionary<Paragraph, int>? _labelIndex;
     private readonly Dictionary<string, HashSet<string>> _styleIds = new(StringComparer.OrdinalIgnoreCase);
 
+    private StyleRefIndex? _styleRefs;
+
     public required Document Doc;
     public required FieldModel Model;
     public required LayoutOptions Options;
@@ -23,6 +25,8 @@ internal sealed class FieldEnv
     public NotePlan? Notes;
 
     public bool Update => Options.UpdateFields;
+
+    public StyleRefIndex StyleRefs => _styleRefs ??= new StyleRefIndex(Model, Facts);
 
     public IReadOnlyList<RecursiveAI.OneDocument.Documents.Numbering.ListLabel> Labels
     {
