@@ -21,6 +21,8 @@ internal sealed partial class OdtExporter
         public int RowSpan = 1;
     }
 
+    private readonly TableColumns _tableColumns = new();
+
     private void Table(StringBuilder sb, MarkupNode tbl)
     {
         _depth++;
@@ -49,13 +51,15 @@ internal sealed partial class OdtExporter
 
             // Grid positions of the cells (ECMA-376 Part 1 §17.4.17 gridSpan, §17.4.84 vMerge).
             var infos = new List<List<CellInfo>>();
+            var skipped = new List<int>();
             int maxCols = grid.Count;
             foreach (MarkupNode r in rows)
             {
                 var list = new List<CellInfo>();
                 int claimedBefore = Int(A(Child(Child(r, "trPr"), "gridBefore"), "val"));
-                int col = TableColumns.Before(claimedBefore);
+                int col = _tableColumns.Before(claimedBefore);
                 bool cut = claimedBefore > col;
+                skipped.Add(col);
                 foreach (MarkupNode tc in r.ChildElements)
                 {
                     if (!IsW(tc, "tc"))
@@ -65,7 +69,7 @@ internal sealed partial class OdtExporter
 
                     MarkupNode tcPr = Child(tc, "tcPr");
                     int claimed = Int(A(Child(tcPr, "gridSpan"), "val"), 1);
-                    int columns = TableColumns.Span(claimed, col);
+                    int columns = _tableColumns.Span(claimed, col);
                     cut |= claimed > columns;
                     var ci = new CellInfo
                     {
@@ -80,7 +84,7 @@ internal sealed partial class OdtExporter
 
                 if (cut)
                 {
-                    Lost("loss.table-columns", "table rows with too many columns", "A row that claims more than 1000 columns is written with 1000; the text of its cells is kept.");
+                    Lost("loss.table-columns", "table rows with too many columns", "A row is written with at most 1000 columns, and a document adds at most a million; the text of the cells is kept.");
                 }
 
                 maxCols = Math.Max(maxCols, col);
@@ -187,7 +191,7 @@ internal sealed partial class OdtExporter
                 }
 
                 sb.Append('>');
-                int gridBefore = TableColumns.Before(Int(A(Child(trPr, "gridBefore"), "val")));
+                int gridBefore = skipped[r];
                 for (int i = 0; i < gridBefore; i++)
                 {
                     sb.Append("<table:covered-table-cell/>");

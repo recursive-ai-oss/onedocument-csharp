@@ -100,6 +100,8 @@ internal sealed partial class RtfExporter
         }
     }
 
+    private readonly TableColumns _tableColumns = new();
+
     private void TableRow(MarkupNode row, List<int> grid, int gaph, int indent, string jc, MarkupNode borders, MarkupNode tblShd, int depth)
     {
         MarkupNode trPr = Child(row, "trPr");
@@ -126,8 +128,9 @@ internal sealed partial class RtfExporter
         }
 
         var cells = new List<CellInfo>();
-        bool cut = before > TableColumns.Max;
-        before = TableColumns.Before(before);
+        int claimedBefore = before;
+        before = _tableColumns.Before(claimedBefore);
+        bool cut = claimedBefore > before;
         int col = before;
         foreach (MarkupNode c in row.ChildElements)
         {
@@ -150,7 +153,7 @@ internal sealed partial class RtfExporter
                 }
             }
 
-            int columns = TableColumns.Span(span, col);
+            int columns = _tableColumns.Span(span, col);
             cut |= span > columns;
             cells.Add(new CellInfo { Node = c, Span = columns, StartCol = col, VMerge = vm });
             col += columns;
@@ -158,7 +161,7 @@ internal sealed partial class RtfExporter
 
         if (cut)
         {
-            _loss.Report("loss.rtf-table-columns", "table rows with too many columns", 1, "A row that claims more than 1000 columns is written with 1000; the text of its cells is kept.");
+            _loss.Report("loss.rtf-table-columns", "table rows with too many columns", 1, "A row is written with at most 1000 columns, and a document adds at most a million; the text of the cells is kept.");
         }
 
         int ColWidth(int index) => index < grid.Count ? grid[index] : 1440;

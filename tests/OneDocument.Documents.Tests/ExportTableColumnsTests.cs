@@ -54,6 +54,25 @@ public class ExportTableColumnsTests
     }
 
     [Theory]
+    [InlineData(OfficeFormat.Odt, "gridBefore")]
+    [InlineData(OfficeFormat.Odt, "gridSpan")]
+    [InlineData(OfficeFormat.Rtf, "gridSpan")]
+    [InlineData(OfficeFormat.Rtf, "gridBefore")]
+    public void Many_wide_rows_stop_adding_columns_at_the_budget(OfficeFormat format, string element)
+    {
+        string claim = "<w:" + element + " w:val=\"1000\"/>";
+        bool span = element == "gridSpan";
+        string rows = string.Concat(Enumerable.Range(0, 3000).Select(i => Row(span ? string.Empty : claim, ("c" + i + ";", span ? claim : string.Empty))));
+
+        (string text, int covered, long lost) = Export(Table(rows), format);
+
+        Assert.Contains("c0;", text, StringComparison.Ordinal);
+        Assert.Contains("c2999;", text, StringComparison.Ordinal);
+        Assert.InRange(covered, 0, TableColumns.Budget);
+        Assert.True(lost > 0);
+    }
+
+    [Theory]
     [InlineData(OfficeFormat.Odt)]
     [InlineData(OfficeFormat.Rtf)]
     public void A_wide_table_within_the_limit_is_written_whole(OfficeFormat format)
