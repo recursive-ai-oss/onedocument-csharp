@@ -23,6 +23,37 @@ public sealed class RepeatedWorkTests
         return (session, presentation);
     }
 
+    // Every slide paints its master's shapes again, so those are counted against the allocation limit, each slide once.
+    [Fact]
+    public void MasterShapesPaintedOnManySlidesCountAgainstTheAllocationLimit()
+    {
+        var deck = new TestPptx.Deck
+        {
+            MasterShapes = string.Concat(Enumerable.Repeat(TestPptx.DefaultMasterShapes, 50)),
+            LayoutShapes = string.Empty,
+        };
+        for (int i = 0; i < 20; i++)
+        {
+            deck.Slides.Add(new TestPptx.SlideSpec());
+        }
+
+        byte[] file = TestPptx.Build(deck);
+        using (Presentation presentation = Presentation.Open(new MemoryStream(file)))
+        {
+            var session = new RenderSession(presentation, new PresentationRenderOptions { Fonts = TestFonts.Library });
+            foreach (var page in session.Enumerate(out _))
+            {
+                session.PaintPage(page);
+                session.PaintPage(page);
+            }
+        }
+
+        var context = new OpenContext(new OfficeLimits { MaxAllocationBytes = 300_000 });
+        using Presentation limited = Presentation.Open(new MemoryStream(file), context);
+        var ex = Assert.Throws<OfficeLimitException>(() => PresentationRenderer.WritePdf(limited, new MemoryStream(), new PresentationRenderOptions { Fonts = TestFonts.Library }));
+        Assert.Equal(nameof(OfficeLimits.MaxAllocationBytes), ex.LimitName);
+    }
+
     [Theory]
     [InlineData(4)]
     [InlineData(40)]

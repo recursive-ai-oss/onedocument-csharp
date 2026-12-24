@@ -40,7 +40,15 @@ internal sealed partial class RenderSession
         Fields.Note = AddNote;
         Slides = presentation.Slides;
         Charts = new RecursiveAI.OneDocument.Charts.ChartCache();
+        _repeats = new RepeatBudget(presentation.Context.Limits);
     }
+
+    // What one shape of a layout or master costs for every slide it is painted on.
+    private const int BackdropShapeCost = 4096;
+
+    private readonly RepeatBudget _repeats;
+    private readonly Dictionary<string, int> _backdropShapes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<(int Slide, string Part)> _charged = [];
 
     public RecursiveAI.OneDocument.Charts.ChartCache Charts { get; set; } // set by tests to try other limits
 
@@ -337,12 +345,12 @@ internal sealed partial class RenderSession
 
             if (master is not null && (layout?.ShowMasterShapes ?? true))
             {
-                PaintBackdropShapes(list, master, x, y);
+                PaintBackdropShapes(list, master, index, x, y);
             }
 
             if (layout is not null)
             {
-                PaintBackdropShapes(list, layout, x, y);
+                PaintBackdropShapes(list, layout, index, x, y);
             }
 
             if (tagged)
@@ -356,10 +364,60 @@ internal sealed partial class RenderSession
     }
 
     // Shapes of a layout or master that show on the slides: not the placeholders, which only supply positions and formatting.
-    private void PaintBackdropShapes(DisplayList list, PresentationPart part, double x, double y)
+    private void PaintBackdropShapes(DisplayList list, PresentationPart part, int slide, double x, double y)
     {
+        ChargeBackdrop(part, slide);
         PartContext pc = Context(part);
         DrawingPainter.DrawShapes(list, NextId, part.ShapeTreeMarkup.Node, x, y, pc.Drawing, n => !IsHiddenShape(n) && !IsPlaceholder(n));
+    }
+
+    // A few stored shapes on a master are painted again on every slide that uses it. A slide painted twice is counted once.
+    private void ChargeBackdrop(PresentationPart part, int slide)
+    {
+        if (!_charged.Add((slide, part.PartName)))
+        {
+            return;
+        }
+
+        if (!_backdropShapes.TryGetValue(part.PartName, out int shapes))
+        {
+            foreach (MarkupNode n in part.ShapeTreeMarkup.Node.ChildElements)
+            {
+                if (!IsHiddenShape(n) && !IsPlaceholder(n))
+                {
+                    shapes += ShapeCount(n);
+                }
+            }
+
+            _backdropShapes[part.PartName] = shapes;
+        }
+
+        _repeats.Charge((long)shapes * BackdropShapeCost, "painting the shapes of a slide master or layout on many slides");
+    }
+
+    // The shapes an element of a shape tree draws; of alternate content, the first choice.
+    private static int ShapeCount(MarkupNode n)
+    {
+        string name = n.LocalNameString;
+        if (name is "sp" or "pic" or "cxnSp" or "graphicFrame")
+        {
+            return 1;
+        }
+
+        int count = 0;
+        if (name is "grpSp" or "AlternateContent" or "Choice")
+        {
+            foreach (MarkupNode c in n.ChildElements)
+            {
+                count += ShapeCount(c);
+                if (name == "AlternateContent")
+                {
+                    break;
+                }
+            }
+        }
+
+        return count;
     }
 
     private static bool IsHiddenShape(MarkupNode n)
@@ -431,7 +489,7 @@ internal sealed partial class RenderSession
                 list.BeginTag(NextId(), TagRole.Artifact);
             }
 
-            PaintBackdropShapes(list, master, 0, 0);
+            PaintBackdropShapes(list, master, index, 0, 0);
             if (Tagged)
             {
                 list.EndTag();

@@ -36,6 +36,7 @@ These change what `Recalculate` gives for formulas entered without the array ent
 - A formula reached by `INDIRECT` or `OFFSET` that had not been calculated yet was read with its old value, or as 0, also by a full recalculation, with no error. It is now calculated first, and a circle that goes through these functions is reported as one.
 - An `.xls` file of a few hundred kilobytes in which thousands of shapes show one picture took gigabytes of memory or minutes to convert or redact. The picture is now stored once in the workbook, however many shapes show it.
 - Converting a small spreadsheet whose many cells share one very long text to `.ods`, HTML or Markdown ran out of memory. What these exports write again now counts against `OfficeLimits.MaxAllocationBytes` (1 GiB by default), and past it they end in `OfficeLimitException`. A text of up to 1,000 characters is not counted.
+- A presentation with thousands of slides on a master of thousands of shapes took minutes to convert to PDF or images. Each shape of a master or layout now counts as 4 KiB of `OfficeLimits.MaxAllocationBytes` for each slide that shows it, and past the limit (about 260,000 shapes painted, by default) the conversion ends in `OfficeLimitException`.
 
 ### Stopping long work
 
