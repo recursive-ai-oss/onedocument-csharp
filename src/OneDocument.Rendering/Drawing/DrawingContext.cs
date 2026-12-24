@@ -18,6 +18,9 @@ public sealed class DrawingImages : IImageResolver
     private readonly Dictionary<string, byte[]> _bytes = new(StringComparer.Ordinal);
     private readonly ImageStore _store;
 
+    // A backend may ask for one page's pictures while another page is being painted on a different thread.
+    private readonly Lock _gate = new();
+
     /// <summary>Creates an empty set.</summary>
     public DrawingImages()
     {
@@ -25,10 +28,16 @@ public sealed class DrawingImages : IImageResolver
     }
 
     /// <inheritdoc/>
-    public RgbaImage? Resolve(ImageHandle handle) => _store.Resolve(handle);
+    public RgbaImage? Resolve(ImageHandle handle)
+    {
+        lock (_gate)
+        {
+            return _store.Resolve(handle);
+        }
+    }
 
     // The bitmaps a metafile painter produces, in the same handle space as the pictures.
-    internal RecursiveAI.OneDocument.Rendering.Metafiles.PictureImages Pictures => _pictures ??= new RecursiveAI.OneDocument.Rendering.Metafiles.PictureImages(_store);
+    internal RecursiveAI.OneDocument.Rendering.Metafiles.PictureImages Pictures => _pictures ??= new RecursiveAI.OneDocument.Rendering.Metafiles.PictureImages(_store, _gate);
 
     private RecursiveAI.OneDocument.Rendering.Metafiles.PictureImages? _pictures;
 
@@ -39,7 +48,7 @@ public sealed class DrawingImages : IImageResolver
     /// <returns>False when the bytes are not an image OneImage can decode.</returns>
     public bool TryGet(string key, byte[] bytes, out ImageInfo info)
     {
-        lock (_bytes)
+        lock (_gate)
         {
             _bytes.TryAdd(key, bytes);
             return _store.TryGetImage(key, out info);
@@ -55,7 +64,7 @@ public sealed class DrawingImages : IImageResolver
     internal bool TryGetVariant(string baseKey, string variant, Func<RgbaImage, RgbaImage> transform, out ImageInfo info)
     {
         string key = baseKey + "\u0002" + variant;
-        lock (_bytes)
+        lock (_gate)
         {
             if (_store.TryGetImage(key, out info))
             {

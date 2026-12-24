@@ -58,9 +58,12 @@ internal sealed class SheetPainter
 
     public static DisplayList Paint(SheetLayoutDocument doc, SheetPage page, RecursiveAI.OneDocument.Charts.ChartCache charts, CancellationToken cancellationToken = default)
     {
-        var painter = new SheetPainter(doc, page, charts);
-        painter.Run(cancellationToken);
-        return painter._list;
+        lock (doc.Context.PaintGate)
+        {
+            var painter = new SheetPainter(doc, page, charts);
+            painter.Run(cancellationToken);
+            return painter._list;
+        }
     }
 
     private ItemId Id(ushort part = 0, ushort sub = 0) => ItemId.Of(++_owner, part, sub);

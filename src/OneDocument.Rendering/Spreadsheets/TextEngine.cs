@@ -78,9 +78,6 @@ internal sealed class TextEngine(IFontProvider fonts)
     private const long KeptWeight = 2_000_000;
     private readonly RecentlyUsed<BlockKey, TextBlock> _blocks = new(KeptWeight);
 
-    // Pages of one layout may be painted from several threads; the matches, the shaping buffer and the kept blocks are shared.
-    private readonly Lock _gate = new();
-
     /// <summary>The number of texts shaped and broken into lines, not counting those found already done.</summary>
     public int LaidOut { get; private set; }
 
@@ -89,14 +86,6 @@ internal sealed class TextEngine(IFontProvider fonts)
     public List<string> Missing { get; } = [];
 
     public FontMatch? Resolve(string family, bool bold, bool italic)
-    {
-        lock (_gate)
-        {
-            return Match(family, bold, italic);
-        }
-    }
-
-    private FontMatch? Match(string family, bool bold, bool italic)
     {
         if (_matches.TryGetValue((family, bold, italic), out FontMatch? m))
         {
@@ -185,14 +174,6 @@ internal sealed class TextEngine(IFontProvider fonts)
     /// <param name="language">The language tag for shaping, or null.</param>
     /// <returns>The lines. A block may be returned again for the same request, so it must not be changed.</returns>
     public TextBlock Layout(IReadOnlyList<(string Text, TextStyle Style)> spans, double maxWidth, bool forceRightToLeft, string? language)
-    {
-        lock (_gate)
-        {
-            return Kept(spans, maxWidth, forceRightToLeft, language);
-        }
-    }
-
-    private TextBlock Kept(IReadOnlyList<(string Text, TextStyle Style)> spans, double maxWidth, bool forceRightToLeft, string? language)
     {
         long length = 0;
         for (int i = 0; i < spans.Count; i++)

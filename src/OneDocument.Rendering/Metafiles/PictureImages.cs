@@ -22,7 +22,10 @@ public sealed class PictureImages : IImageResolver
     }
 
     // A table that shares the handles of a drawing's image store, so one resolver serves both the pictures and the metafile bitmaps.
-    internal PictureImages(ImageStore shared) => _shared = shared;
+    internal PictureImages(ImageStore shared, Lock gate) => (_shared, _gate) = (shared, gate);
+
+    // The lock of the set whose store this table adds to.
+    private readonly Lock? _gate;
 
     /// <summary>Gets the number of images held.</summary>
     public int Count => _shared is null ? _images.Count : _count;
@@ -38,9 +41,12 @@ public sealed class PictureImages : IImageResolver
         ArgumentNullException.ThrowIfNull(image);
         if (_shared is not null)
         {
-            string key = "metafile-bitmap:" + (++_count).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            _shared.Add(key, image);
-            return _shared.TryGetImage(key, out ImageInfo info) ? info.Handle : default;
+            lock (_gate!)
+            {
+                string key = "metafile-bitmap:" + (++_count).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                _shared.Add(key, image);
+                return _shared.TryGetImage(key, out ImageInfo info) ? info.Handle : default;
+            }
         }
 
         _images.Add(image);

@@ -75,20 +75,21 @@ internal sealed class RenderContext
 
     public TextEngine Text { get; }
 
+    // Painting reads and fills what the pages of a layout share (text, styles, charts, pictures, conditional formats, the workbook's
+    // formulas), none of which is safe for several threads, so one page of a layout is painted at a time.
+    public Lock PaintGate { get; } = new();
+
     private readonly Dictionary<string, byte[]> _pictureBytes = new(StringComparer.OrdinalIgnoreCase);
 
     // A picture part's bytes, copied once however many drawings show it.
     public byte[] PictureBytes(string partName)
     {
-        lock (_pictureBytes)
+        if (!_pictureBytes.TryGetValue(partName, out byte[]? bytes))
         {
-            if (!_pictureBytes.TryGetValue(partName, out byte[]? bytes))
-            {
-                _pictureBytes[partName] = bytes = Workbook.Package.FindPart(partName)!.GetBytes().ToArray();
-            }
-
-            return bytes;
+            _pictureBytes[partName] = bytes = Workbook.Package.FindPart(partName)!.GetBytes().ToArray();
         }
+
+        return bytes;
     }
 
     // The runs of rich shared strings, read from their XML once each while they stay among the recently used.
@@ -102,24 +103,21 @@ internal sealed class RenderContext
     {
         // The XML is part of the key, so a table that was rewritten between two outputs is read again.
         ReadOnlyMemory<byte> xml = Workbook.SharedStrings.GetItemXml(index);
-        lock (_richRuns)
+        if (_richRuns.TryGet((xml, baseStyle), out List<(string, TextStyle)> runs))
         {
-            if (_richRuns.TryGet((xml, baseStyle), out List<(string, TextStyle)> runs))
-            {
-                return runs;
-            }
-
-            RichStringsRead++;
-            runs = CellContents.RichRuns(this, xml, baseStyle);
-            long weight = 16;
-            foreach ((string text, TextStyle _) in runs)
-            {
-                weight += 16 + text.Length;
-            }
-
-            _richRuns.Add((xml, baseStyle), runs, weight);
             return runs;
         }
+
+        RichStringsRead++;
+        runs = CellContents.RichRuns(this, xml, baseStyle);
+        long weight = 16;
+        foreach ((string text, TextStyle _) in runs)
+        {
+            weight += 16 + text.Length;
+        }
+
+        _richRuns.Add((xml, baseStyle), runs, weight);
+        return runs;
     }
 
     public TextStyle DefaultStyle { get; }
@@ -136,7 +134,7 @@ internal sealed class RenderContext
 
     public void Note(string code, string message, string? location = null)
     {
-        lock (Notes)
+        lock (PaintGate)
         {
             if (Notes.Count < 1000)
             {
