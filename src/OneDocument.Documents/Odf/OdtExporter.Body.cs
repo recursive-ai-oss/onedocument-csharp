@@ -856,22 +856,15 @@ internal sealed partial class OdtExporter
 
     // ---- notes ------------------------------------------------------------------------------------------------------------------------
 
+    private Dictionary<string, MarkupNode>? _footnotesById, _endnotesById, _commentsById;
+
     private string Note(MarkupNode reference, bool endnote)
     {
-        MarkupNode root = endnote ? _endnotesRoot : _footnotesRoot;
         string? id = A(reference, "id");
-        MarkupNode note = default;
-        if (!root.IsNull && id is not null)
-        {
-            foreach (MarkupNode n in root.ChildElements)
-            {
-                if (IsW(n, endnote ? "endnote" : "footnote") && A(n, "id") == id)
-                {
-                    note = n;
-                    break;
-                }
-            }
-        }
+        Dictionary<string, MarkupNode> byId = endnote
+            ? _endnotesById ??= StoriesById(_endnotesRoot, "endnote")
+            : _footnotesById ??= StoriesById(_footnotesRoot, "footnote");
+        MarkupNode note = id is null ? default : byId.GetValueOrDefault(id);
 
         string cls = endnote ? "endnote" : "footnote";
         if (note.IsNull || !EnterStory(cls, id!))
@@ -926,21 +919,11 @@ internal sealed partial class OdtExporter
 
     private MarkupNode CommentNode(string? id)
     {
-        if (id is null || _commentsRoot.IsNull)
-        {
-            return default;
-        }
-
-        foreach (MarkupNode n in _commentsRoot.ChildElements)
-        {
-            if (IsW(n, "comment") && A(n, "id") == id)
-            {
-                return n;
-            }
-        }
-
-        return default;
+        return id is null ? default : (_commentsById ??= StoriesById(_commentsRoot, "comment")).GetValueOrDefault(id);
     }
+
+    private static Dictionary<string, MarkupNode> StoriesById(MarkupNode root, string element) =>
+        ElementIndex.FirstById<string>(root, n => IsW(n, element) && A(n, "id") is { } id ? (true, id) : (false, string.Empty));
 
     private string AnnotationXml(string id, MarkupNode comment)
     {

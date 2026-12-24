@@ -683,6 +683,11 @@ internal sealed partial class RtfExporter
 
     // ---- notes and comments -------------------------------------------------------------------------------------------------------
 
+    private Dictionary<string, MarkupNode>? _footnotesById, _endnotesById, _commentsById;
+
+    private static Dictionary<string, MarkupNode> StoriesById(MarkupNode root, string element) =>
+        ElementIndex.FirstById<string>(root, n => IsW(n, element) && A(n, "id") is { } id ? (true, id) : (false, string.Empty));
+
     private void Note(MarkupNode reference, bool endnote)
     {
         string id = A(reference, "id") ?? string.Empty;
@@ -692,15 +697,10 @@ internal sealed partial class RtfExporter
             return;
         }
 
-        MarkupNode note = default;
-        foreach (MarkupNode n in root.ChildElements)
-        {
-            if (IsW(n, endnote ? "endnote" : "footnote") && A(n, "id") == id)
-            {
-                note = n;
-                break;
-            }
-        }
+        Dictionary<string, MarkupNode> byId = endnote
+            ? _endnotesById ??= StoriesById(root, "endnote")
+            : _footnotesById ??= StoriesById(root, "footnote");
+        MarkupNode note = byId.GetValueOrDefault(id);
 
         string kind = endnote ? "endnote" : "footnote";
         if (note.IsNull || !EnterStory(kind, id))
@@ -766,15 +766,7 @@ internal sealed partial class RtfExporter
             return;
         }
 
-        MarkupNode comment = default;
-        foreach (MarkupNode n in _commentsRoot.ChildElements)
-        {
-            if (IsW(n, "comment") && A(n, "id") == id)
-            {
-                comment = n;
-                break;
-            }
-        }
+        MarkupNode comment = (_commentsById ??= StoriesById(_commentsRoot, "comment")).GetValueOrDefault(id);
 
         if (comment.IsNull || !EnterStory("comment", id))
         {

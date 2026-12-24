@@ -887,23 +887,20 @@ internal sealed partial class HtmlExporter
 
         MarkupNode footnotes = LoadRelated("footnotes", out string? footnotesPart);
         MarkupNode endnotes = LoadRelated("endnotes", out string? endnotesPart);
+        Dictionary<int, List<MarkupNode>> footnotesById = NotesById(footnotes), endnotesById = NotesById(endnotes);
         _b.Append("<section class=\"footnotes\" role=\"doc-endnotes\"><ol>");
         string savedPart = _part;
         List<OpenList> savedLists = _lists;
         for (int i = 0; i < _notes.Count; i++)
         {
             (int number, bool endnote, int id, _noteDepth) = _notes[i];
-            MarkupNode root = endnote ? endnotes : footnotes;
             _part = (endnote ? endnotesPart : footnotesPart) ?? savedPart;
             _b.Append("<li id=\"fn-").Append(number.ToString(CultureInfo.InvariantCulture)).Append("\">");
-            foreach (MarkupNode note in root.ChildElements)
+            foreach (MarkupNode note in (endnote ? endnotesById : footnotesById).GetValueOrDefault(id) ?? [])
             {
-                if ((IsW(note, "footnote") || IsW(note, "endnote")) && Int(A(note, "id"), -99) == id && A(note, "type") is null or "normal")
-                {
-                    _lists = [];
-                    Blocks(note);
-                    CloseLists();
-                }
+                _lists = [];
+                Blocks(note);
+                CloseLists();
             }
 
             _b.Append("<a href=\"#fnref-").Append(number.ToString(CultureInfo.InvariantCulture)).Append("\" role=\"doc-backlink\" aria-label=\"Back to the text\"></a></li>");
@@ -913,5 +910,31 @@ internal sealed partial class HtmlExporter
         _part = savedPart;
         _lists = savedLists;
         _b.Append("</ol></section>");
+    }
+
+    // Every note that carries an id, in part order, so that each reference doesn't read the whole part to find them.
+    private static Dictionary<int, List<MarkupNode>> NotesById(MarkupNode root)
+    {
+        var map = new Dictionary<int, List<MarkupNode>>();
+        if (root.IsNull)
+        {
+            return map;
+        }
+
+        foreach (MarkupNode note in root.ChildElements)
+        {
+            if ((IsW(note, "footnote") || IsW(note, "endnote")) && A(note, "type") is null or "normal")
+            {
+                int id = Int(A(note, "id"), -99);
+                if (!map.TryGetValue(id, out List<MarkupNode>? same))
+                {
+                    map[id] = same = [];
+                }
+
+                same.Add(note);
+            }
+        }
+
+        return map;
     }
 }

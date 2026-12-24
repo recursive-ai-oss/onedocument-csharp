@@ -287,6 +287,9 @@ internal sealed partial class DocumentMerger
     private readonly List<long> _endnoteRefs = [];
     private readonly List<long> _commentRefs = [];
 
+    // What is in the three lists above, so that a reference is not searched for in them.
+    private readonly HashSet<(List<long>, long)> _listed = [];
+
     private void Prescan(List<MarkupNode> roots)
     {
         foreach (MarkupNode root in roots)
@@ -339,9 +342,9 @@ internal sealed partial class DocumentMerger
         }
     }
 
-    private static void AddRef(List<long> list, MarkupNode n)
+    private void AddRef(List<long> list, MarkupNode n)
     {
-        if (Wml.Long(WAttr(n, "id")) is { } id && !list.Contains(id))
+        if (Wml.Long(WAttr(n, "id")) is { } id && _listed.Add((list, id)))
         {
             list.Add(id);
         }
@@ -437,9 +440,10 @@ internal sealed partial class DocumentMerger
         }
 
         MarkupDocument? doc = _src.LoadRelatedByType(relationship.StartsWith("http", StringComparison.Ordinal) ? relationship : _src.OfficeRelationship(relationship), out _);
+        Dictionary<long, MarkupNode> byId = ById(doc?.Root ?? default, element);
         foreach (long id in refs.ToList())
         {
-            if (FindById(doc?.Root ?? default, element, id).IsNull)
+            if (!byId.ContainsKey(id))
             {
                 refs.Remove(id);
                 _r.Problem("merge." + (element == "comment" ? "comment" : "note") + "-missing", "The copied content refers to the " + element + " " + Num(id) + ", which the source does not have; the reference was left out.",
@@ -502,9 +506,10 @@ internal sealed partial class DocumentMerger
         MarkupDocument? srcDoc = _src.LoadRelatedByType(_src.OfficeRelationship(relationship), out string? srcPart);
         MarkupNode dstRoot = ensureDst().Node;
         string dstPart = _dst.Parts.PartNameOf(dstRoot) ?? "/word/" + relationship + ".xml";
+        Dictionary<long, MarkupNode> byId = ById(srcDoc?.Root ?? default, element);
         foreach (long id in refs)
         {
-            MarkupNode note = FindById(srcDoc?.Root ?? default, element, id);
+            MarkupNode note = byId.GetValueOrDefault(id);
             if (note.IsNull)
             {
                 _r.Problem("merge.note-missing", "A " + element + " reference points at a note the source does not have; the reference was left out.",
@@ -528,9 +533,10 @@ internal sealed partial class DocumentMerger
         MarkupNode dstRoot = _dst.Comments.EnsureRootForMerge().Node;
         string dstPart = _dst.Parts.PartNameOf(dstRoot) ?? "/word/comments.xml";
         long copied = 0;
+        Dictionary<long, MarkupNode> byId = ById(srcDoc?.Root ?? default, "comment");
         foreach (long id in _commentRefs)
         {
-            MarkupNode c = FindById(srcDoc?.Root ?? default, "comment", id);
+            MarkupNode c = byId.GetValueOrDefault(id);
             if (c.IsNull)
             {
                 _r.Problem("merge.comment-missing", "A comment marker points at a comment the source does not have; the markers were left out.",
@@ -550,23 +556,9 @@ internal sealed partial class DocumentMerger
         }
     }
 
-    private static MarkupNode FindById(MarkupNode root, string local, long id)
-    {
-        if (root.IsNull)
-        {
-            return default;
-        }
-
-        for (MarkupNode n = root.FirstChild; !n.IsNull; n = n.NextSibling)
-        {
-            if (n.Kind == MarkupNodeKind.Element && HubXml.IsWordNamespace(n.NamespaceUri) && n.LocalNameString == local && Wml.Long(WAttr(n, "id")) == id)
-            {
-                return n;
-            }
-        }
-
-        return default;
-    }
+    // Built before the copying starts, so that a document appended to itself finds the originals.
+    private static Dictionary<long, MarkupNode> ById(MarkupNode root, string local) =>
+        ElementIndex.FirstById<long>(root, n => HubXml.IsWordNamespace(n.NamespaceUri) && n.LocalNameString == local && Wml.Long(WAttr(n, "id")) is { } id ? (true, id) : (false, 0));
 
     // ---- what the destination does not take over --------------------------------------------------------------------------------
 

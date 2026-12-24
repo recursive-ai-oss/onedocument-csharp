@@ -239,6 +239,7 @@ public sealed class NoteCollection : IReadOnlyList<Note>
     private const string EndnotesContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml";
 
     private readonly Document _owner;
+    private readonly IdLookup<Note> _byId = new(static n => n.Id);
     private List<Note>? _items;
     private MarkupRef _root;
 
@@ -265,7 +266,7 @@ public sealed class NoteCollection : IReadOnlyList<Note>
     /// <summary>Finds a note by id. With duplicate ids (<c>docx.note-duplicate-id</c>) the first one wins.</summary>
     /// <param name="id">The note id.</param>
     /// <returns>The note, or null.</returns>
-    public Note? Find(long id) => Items.FirstOrDefault(n => n.Id == id);
+    public Note? Find(long id) => _byId.Find(Items, _root, id);
 
     /// <summary>Lists the notes that carry text: separator and continuation notes left out.</summary>
     /// <returns>The normal notes in part order.</returns>
@@ -285,12 +286,14 @@ public sealed class NoteCollection : IReadOnlyList<Note>
                 return _items;
             }
 
-            _items = [];
             MarkupDocument? doc = _owner.LoadRelatedByType(_owner.OfficeRelationship(PartLocalName), out string? name);
             if (doc is null)
             {
-                return _items;
+                return _items = [];
             }
+
+            // Assigned when full: a thread that only reads must not see part of the list.
+            var items = new List<Note>();
 
             _root = new MarkupRef(doc.Root);
             var seen = new HashSet<long>();
@@ -309,10 +312,10 @@ public sealed class NoteCollection : IReadOnlyList<Note>
                         DefectLocation.InPart(name!, e.Node.SourceStart)));
                 }
 
-                _items.Add(note);
+                items.Add(note);
             }
 
-            return _items;
+            return _items = items;
         }
     }
 
@@ -350,6 +353,7 @@ public sealed class NoteCollection : IReadOnlyList<Note>
 
         var note = new Note(_owner, Kind, new MarkupRef(added));
         Items.Add(note);
+        _byId.Forget();
         return note;
     }
 
@@ -372,6 +376,8 @@ public sealed class NoteCollection : IReadOnlyList<Note>
         {
             return false;
         }
+
+        _byId.Forget();
 
         foreach (NoteReference r in _owner.NoteReferences(Kind).Where(r => r.Id == note.Id))
         {
@@ -415,6 +421,7 @@ public sealed class NoteCollection : IReadOnlyList<Note>
             out _);
         _root = new MarkupRef(doc.Root);
         _items = [];
+        _byId.Forget();
         foreach (MarkupRef e in Wml.Elements(_root))
         {
             _items.Add(new Note(_owner, Kind, e));

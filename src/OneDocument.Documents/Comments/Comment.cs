@@ -151,6 +151,7 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
     private static readonly PartKind PeopleKind = new("people", "http://schemas.microsoft.com/office/2011/relationships/people", "application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml", "w15", Word2012Namespace, "people");
 
     private readonly Document _owner;
+    private readonly IdLookup<Comment> _byId = new(static c => c.Id);
     private List<Comment>? _items;
     private MarkupRef _root;
     private Dictionary<long, CommentAnchor>? _anchors;
@@ -172,7 +173,7 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
     /// <summary>Finds a comment by id; with duplicate ids (<c>docx.comment-duplicate-id</c>) the first wins.</summary>
     /// <param name="id">The comment id.</param>
     /// <returns>The comment or null.</returns>
-    public Comment? Find(long id) => Items.FirstOrDefault(c => c.Id == id);
+    public Comment? Find(long id) => _byId.Find(Items, _root, id);
 
     /// <summary>Lists the top-level comments (those that are not replies).</summary>
     /// <returns>The comments in part order.</returns>
@@ -194,12 +195,14 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
                 return _items;
             }
 
-            _items = [];
             MarkupDocument? doc = _owner.LoadRelatedByType(_owner.OfficeRelationship("comments"), out string? name);
             if (doc is null)
             {
-                return _items;
+                return _items = [];
             }
+
+            // Assigned when full: a thread that only reads must not see part of the list.
+            var items = new List<Comment>();
 
             _root = new MarkupRef(doc.Root);
             var seen = new HashSet<long>();
@@ -218,10 +221,10 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
                         DefectLocation.InPart(name!, e.Node.SourceStart)));
                 }
 
-                _items.Add(comment);
+                items.Add(comment);
             }
 
-            return _items;
+            return _items = items;
         }
     }
 
@@ -476,6 +479,7 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
 
         comment.Container.Node.Remove();
         Items.Remove(comment);
+        _byId.Forget();
         _anchors = null;
     }
 
@@ -589,6 +593,7 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
 
         var comment = new Comment(_owner, this, new MarkupRef(added));
         Items.Add(comment);
+        _byId.Forget();
 
         if (parentPara is not null || Part(ExtendedKind) is not null)
         {
@@ -758,5 +763,6 @@ public sealed class CommentCollection : IReadOnlyList<Comment>
             out _);
         _root = new MarkupRef(doc.Root);
         _items = [];
+        _byId.Forget();
     }
 }
