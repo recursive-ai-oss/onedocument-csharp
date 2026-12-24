@@ -269,6 +269,50 @@ public sealed class DocReaderTests
         Assert.Contains(defects, d => d.Code == "doc.piece-out-of-range" && d.Severity == DefectSeverity.Repaired && d.Location.Kind == DefectLocationKind.Record);
     }
 
+    [Theory]
+    [InlineData(1, 500_000_000)]
+    [InlineData(1, int.MaxValue)]
+    [InlineData(40, 500_000_000)]
+    public void Pieces_cannot_claim_more_text_than_the_stream_holds(int count, int claimed)
+    {
+        var builder = new DocBuilder();
+        for (int i = 0; i < count; i++)
+        {
+            builder.Piece("abcdefghi\r");
+        }
+
+        // The Clx: a type byte, a size, count + 1 character positions and then eight bytes for each piece, the text offset two bytes in.
+        byte[] doc = builder.Build();
+        int streamLength = 0;
+        doc = Mutate(doc, "/WordDocument", w =>
+        {
+            streamLength = w.Length;
+            return w;
+        });
+        doc = Mutate(doc, "/1Table", t =>
+        {
+            int first = 5 + ((count + 1) * 4) + 2;
+            for (int i = 1; i <= count; i++)
+            {
+                // Each piece claims an equal share and all of them point at the first one's text.
+                BinaryPrimitives.WriteInt32LittleEndian(t.AsSpan(5 + (i * 4)), (int)((long)claimed * i / count));
+                t.AsSpan(first, 4).CopyTo(t.AsSpan(first + ((i - 1) * 8)));
+            }
+
+            return t;
+        });
+
+        var defects = new DefectCollection();
+        using IByteSource src = ByteSource.FromMemory(doc);
+        DocFile f = DocFile.Open(src, new OpenContext(defects: defects));
+
+        Assert.InRange(f.Text.Length, 10, streamLength + 65_536);
+        Assert.StartsWith("abcdefghi\r", f.Text, StringComparison.Ordinal);
+        Assert.Contains(defects, d => d.Code == "doc.piece-out-of-range" && d.Location.Kind == DefectLocationKind.Record);
+        using Document converted = Document.Open(new MemoryStream(doc));
+        Assert.Contains("abcdefghi", converted.ExtractText(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_clx_cut_short_by_its_size_is_repaired()
     {

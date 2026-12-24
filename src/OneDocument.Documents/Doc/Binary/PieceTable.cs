@@ -38,6 +38,10 @@ public sealed class PieceTable
     /// <summary>Gets the number of characters the pieces cover.</summary>
     public int Length => Pieces.Count == 0 ? 0 : Pieces[^1].CpEnd;
 
+    // Positions a file may claim beyond one for each byte of the stream, so that a cut-off file keeps the positions its other
+    // structures name and reads the missing text as spaces.
+    private const int MissingTextAllowance = 65_536;
+
     internal static PieceTable Single(long offset, int length, bool eightBit) =>
         new([new Piece(0, length, offset, eightBit, 0)], []);
 
@@ -129,6 +133,10 @@ public sealed class PieceTable
             sink.Report(new Defect(DefectKind.Record, "doc.piece-cp-order", DefectSeverity.Repaired, "The first piece does not start at character position 0.", DefectLocation.InRecord(tablePath, plcOffset)));
         }
 
+        // A file can claim any number of characters and point any number of pieces at the same text. The text is held once per position,
+        // so the positions of all pieces together are bounded by what the stream holds.
+        long limit = Math.Min(wordLength + MissingTextAllowance, int.MaxValue);
+        int covered = 0;
         for (int i = 0; i < n; i++)
         {
             int cp0 = BinaryPrimitives.ReadInt32LittleEndian(plc[(i * 4)..]);
@@ -161,6 +169,31 @@ public sealed class PieceTable
                 // Keep the character positions (other structures index them); the missing characters read as spaces.
             }
 
+            if (cp0 < covered && cp0 < cp1)
+            {
+                // Only after a dropped piece: this one starts among positions an earlier piece already has.
+                sink.Report(new Defect(DefectKind.Record, "doc.piece-cp-order", DefectSeverity.Dropped, $"Piece {i} repeats character positions of an earlier piece; they were left out.", DefectLocation.InRecord(tablePath, plcOffset + (i * 4))));
+                if (cp1 <= covered)
+                {
+                    continue;
+                }
+
+                offset += (long)(covered - cp0) * (eight ? 1 : 2);
+                cp0 = covered;
+            }
+
+            if (cp1 > limit)
+            {
+                sink.Report(new Defect(DefectKind.Record, "doc.piece-out-of-range", DefectSeverity.Dropped, $"Piece {i} ends at character {cp1}, beyond what the WordDocument stream can hold; it was cut at {limit}.", DefectLocation.InRecord(tablePath, plcOffset + ((i + 1) * 4))));
+                if (cp0 >= limit)
+                {
+                    continue;
+                }
+
+                cp1 = (int)limit;
+            }
+
+            covered = Math.Max(covered, cp1);
             pieces.Add(new Piece(cp0, cp1, offset, eight, prm));
         }
 
