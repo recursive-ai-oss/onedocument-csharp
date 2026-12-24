@@ -40,6 +40,9 @@ internal sealed class NameInfo
 
     public required string Formula { get; init; }
 
+    /// <summary>True when the formula was left unread because it is past a limit.</summary>
+    public bool PastLimit { get; private set; }
+
     /// <summary>The parsed formula, or null when the text does not parse.</summary>
     public FormulaNode? GetTree(CalcBook book)
     {
@@ -49,10 +52,14 @@ internal sealed class NameInfo
             {
                 _parsed = true;
                 // Names are written in file form with absolute references (ECMA-376 Part 1 §18.2.5).
-                if (!FormulaParser.TryParse(Formula, out _tree, out _, new FormulaParserOptions { Limits = book.Workbook.Limits }))
+                // Stays set if reading throws a limit.
+                PastLimit = true;
+                if (!FormulaParser.TryParse(Formula, out _tree, out FormulaSyntaxError error, new FormulaParserOptions { Limits = book.Workbook.Limits }))
                 {
                     _tree = null;
                 }
+
+                PastLimit = _tree is null && error.Code is "formula.too-deep" or "formula.too-long";
             }
 
             return _tree;

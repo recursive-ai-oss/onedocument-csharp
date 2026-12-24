@@ -51,6 +51,12 @@ public sealed partial class Workbook
         return _calc.EvaluateAdHoc(formula, sheet.Name, row, column, originRow, originColumn);
     }
 
+    internal RecursiveAI.OneDocument.Calc.CalcValue EvaluateFormula(string formula, Worksheet sheet, int row, int column, out bool limited)
+    {
+        _calc ??= new CalcEngine(this);
+        return _calc.EvaluateAdHoc(formula, sheet.Name, row, column, out limited);
+    }
+
     /// <summary>Calculates every formula, whether or not anything it reads changed. Same as <see cref="Recalculate"/> with <see cref="RecalcOptions.Full"/>.</summary>
     /// <param name="options">Threads and functions; null for the defaults.</param>
     /// <param name="cancellationToken">Cancels between levels of formulas.</param>

@@ -66,6 +66,11 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
 {
     private const int MaxNameDepth = 16;
 
+    // Set when a name the formula being evaluated uses could not be read or worked out because of a limit. The value it gives is an
+    // ordinary error, which alone does not tell.
+    [ThreadStatic]
+    internal static bool LimitHit;
+
     private CalcBook Book => engine.Book;
 
     public CalcValue GetPivotData(string dataField, string? sheet, int row, int column, IReadOnlyList<KeyValuePair<string, CalcValue>> items) =>
@@ -247,6 +252,7 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
 
         if (info?.GetTree(Book) is not { } tree)
         {
+            LimitHit |= info?.PastLimit == true;
             return CalcValue.FromError(CalcError.Name);
         }
 
@@ -259,6 +265,7 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
         CalcWorker w = running ?? engine.TemporaryWorker();
         if (w.NameDepth >= MaxNameDepth)
         {
+            LimitHit = true;
             return CalcValue.FromError(CalcError.Ref);
         }
 
@@ -266,7 +273,10 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
         CalcWorker.Current = w;
         try
         {
-            return w.NameEvaluator(w.NameDepth).Evaluate(tree, new CalcCell(origin.Sheet, origin.Row, origin.Column));
+            Evaluator evaluator = w.NameEvaluator(w.NameDepth);
+            CalcValue value = evaluator.Evaluate(tree, new CalcCell(origin.Sheet, origin.Row, origin.Column));
+            LimitHit |= evaluator.RecursionLimitHit || evaluator.RegexTimedOut;
+            return value;
         }
         finally
         {

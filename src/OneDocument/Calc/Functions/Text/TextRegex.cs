@@ -235,6 +235,7 @@ internal static partial class TextFunctions
         }
         catch (RegexMatchTimeoutException)
         {
+            ev.RegexTimedOut = true;
             return Fx.Err(CalcError.Value);
         }
     }
@@ -306,6 +307,7 @@ internal static partial class TextFunctions
         }
         catch (RegexMatchTimeoutException)
         {
+            ev.RegexTimedOut = true;
             return Fx.Err(CalcError.Value);
         }
     }
@@ -368,6 +370,7 @@ internal static partial class TextFunctions
         }
         catch (RegexMatchTimeoutException)
         {
+            ev.RegexTimedOut = true;
             return Fx.Err(CalcError.Value);
         }
     }

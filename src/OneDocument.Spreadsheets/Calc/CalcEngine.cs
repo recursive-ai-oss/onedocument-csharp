@@ -99,6 +99,25 @@ internal sealed partial class CalcEngine
         return _adHoc.Dynamic.Evaluate(tree, new CalcCell(sheetName, row, column));
     }
 
+    // As EvaluateAdHoc, and says whether the formula ran into a limit, so that the value is not what Excel would give.
+    public CalcValue EvaluateAdHoc(string formula, string sheetName, int row, int column, out bool limited)
+    {
+        WorkbookResolver.LimitHit = false;
+        try
+        {
+            bool read = FormulaParser.TryParse(formula, out _, out FormulaSyntaxError error, new FormulaParserOptions { Limits = _wb.Limits });
+            CalcValue value = EvaluateAdHoc(formula, sheetName, row, column, row, column);
+            limited = (!read && error.Code is "formula.too-deep" or "formula.too-long") || WorkbookResolver.LimitHit
+                || (_adHoc is { } worker && (worker.Dynamic.RecursionLimitHit || worker.Dynamic.RegexTimedOut));
+            return value;
+        }
+        catch (OfficeLimitException)
+        {
+            limited = true;
+            return CalcValue.FromError(CalcError.Value);
+        }
+    }
+
     // ---- value conversion ---------------------------------------------------------------------------------------------------
 
     public static CalcValue ToCalc(Worksheet ws, in CellValue v) => v.Kind switch
@@ -366,7 +385,11 @@ internal sealed partial class CalcEngine
         }
 
         _result.Evaluated = _evaluated;
-        _result.TooDeepCells += _graph.TooDeepFormulas;
+        foreach (string cell in _graph.LimitCells)
+        {
+            _result.LimitCells.Enqueue(cell);
+        }
+
         _result.ExternalResolved = _books.Resolved;
         _result.ExternalMissing = _books.Missing;
         if (_externalResolver is not null)
@@ -730,11 +753,19 @@ internal sealed partial class CalcEngine
         }
 
         Evaluator ev = (g.Flags[n] & (CalcGraph.FlagSpilling | CalcGraph.FlagArray)) != 0 ? w.Dynamic : w.Legacy;
+        // A formula can be evaluated inside the evaluation of another, so the outer one's mark is kept aside.
+        bool outerLimit = WorkbookResolver.LimitHit;
         try
         {
             w.ServiceDenied = false;
             w.RangeBytes = 0;
+            WorkbookResolver.LimitHit = false;
             CalcValue result = ev.Evaluate(tree, new CalcCell(ws.Name, r, c));
+            if (ev.RecursionLimitHit || ev.RegexTimedOut || WorkbookResolver.LimitHit)
+            {
+                LimitReached(ws, r, c);
+            }
+
             if (w.ServiceDenied)
             {
                 // A web call that was denied: the cell keeps the value the file cached for it, if it has one.
@@ -747,18 +778,20 @@ internal sealed partial class CalcEngine
 
             return result;
         }
-        catch (OfficeLimitException e)
+        catch (OfficeLimitException)
         {
-            if (e.LimitName == nameof(OfficeLimits.MaxRecursionDepth))
-            {
-                Interlocked.Increment(ref _result.TooDeepCells);
-            }
-
+            LimitReached(ws, r, c);
             _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
                 "The formula exceeded a calculation limit; the cell shows #VALUE!.", DefectLocation.InCell(ws.Name, new CellAddress(r, c).ToString())));
             return CalcValue.FromError(CalcError.Value);
         }
+        finally
+        {
+            WorkbookResolver.LimitHit = outerLimit;
+        }
     }
+
+    private void LimitReached(Worksheet ws, int row, int column) => _result.LimitCells.Enqueue(ws.Name + "!" + new CellAddress(row, column));
 
     // ---- other workbooks and web services -------------------------------------------------------------------------------
 
@@ -1058,6 +1091,8 @@ internal sealed partial class CalcEngine
         {
             return true;
         }
+
+        LimitReached(ws, row, column);
 
         _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
             "The formula's range is too large to fill.", DefectLocation.InCell(ws.Name, new CellAddress(row, column).ToString())));

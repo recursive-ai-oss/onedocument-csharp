@@ -103,6 +103,9 @@ public sealed class Evaluator
     /// <summary>True when the last evaluation stopped a <c>LAMBDA</c> recursion at <see cref="OfficeLimits.MaxRecursionDepth"/> (the value there is <c>#NUM!</c>, as in Excel).</summary>
     public bool RecursionLimitHit { get; private set; }
 
+    // Set when a regular expression ran past its time limit in the last evaluation (the value there is #VALUE!).
+    internal bool RegexTimedOut { get; set; }
+
     /// <summary>Evaluates a formula for a cell.</summary>
     /// <param name="formula">The parsed formula (A1 coordinates are absolute positions in the sheet).</param>
     /// <param name="origin">The cell that holds the formula; positions <c>ROW()</c>, implicit intersection and <c>#This Row</c>, and names the sheet of unqualified references.</param>
@@ -119,6 +122,7 @@ public sealed class Evaluator
         _textBytes = 0;
         UsedVolatile = false;
         RecursionLimitHit = false;
+        RegexTimedOut = false;
         // Excel snaps a sum or difference that is almost zero to zero only when it is the last operation of the formula (not inside parentheses).
         _snapRoot = formula is BinaryNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } ? formula : null;
         try

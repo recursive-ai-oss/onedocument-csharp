@@ -230,8 +230,8 @@ internal sealed class CalcGraph : IPrecedentSink
         return attrs is not null && attrs.Contains(" cm=\"", StringComparison.Ordinal);
     }
 
-    /// <summary>Formulas this graph left unread because they are nested too deeply for the thread.</summary>
-    public int TooDeepFormulas { get; private set; }
+    /// <summary>The cells whose formulas this graph left unread because they are past a limit.</summary>
+    public HashSet<string> LimitCells { get; } = new(StringComparer.Ordinal);
 
     private bool TryParse(string text, Worksheet sheet, int row, int column, out FormulaNode? tree)
     {
@@ -252,15 +252,17 @@ internal sealed class CalcGraph : IPrecedentSink
                 return false;
             }
 
+            if (error.Code is "formula.too-deep" or "formula.too-long")
+            {
+                LimitCells.Add(sheet.Name + "!" + new CellAddress(row, column));
+            }
+
             Book.Workbook.OpenContext.Defects.Report(new Defect(DefectKind.Formula, "calc.formula-unparsable", DefectSeverity.Dropped,
                 "The formula cannot be read (" + error.Code + "); the cell keeps its stored value.", DefectLocation.InCell(sheet.Name, new CellAddress(row, column).ToString())));
         }
-        catch (OfficeLimitException e)
+        catch (OfficeLimitException)
         {
-            if (e.LimitName == nameof(OfficeLimits.MaxRecursionDepth))
-            {
-                TooDeepFormulas++;
-            }
+            LimitCells.Add(sheet.Name + "!" + new CellAddress(row, column));
 
             Book.Workbook.OpenContext.Defects.Report(new Defect(DefectKind.Formula, "calc.formula-unparsable", DefectSeverity.Dropped,
                 "The formula exceeds a limit; the cell keeps its stored value.", DefectLocation.InCell(sheet.Name, new CellAddress(row, column).ToString())));

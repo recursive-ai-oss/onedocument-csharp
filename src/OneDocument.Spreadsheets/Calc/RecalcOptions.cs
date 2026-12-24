@@ -34,8 +34,8 @@ public sealed class RecalcResult
     {
     }
 
-    // Formulas nested too deeply for the thread to work out. They show #VALUE!, which is not what Excel shows.
-    internal int TooDeepCells;
+    // The formula cells whose reading or calculation ended at a limit ("Sheet!A1"). What they show here is not what Excel shows.
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<string> LimitCells = new();
 
     /// <summary>Gets the number of formula cells in the workbook.</summary>
     public int Formulas { get; internal set; }

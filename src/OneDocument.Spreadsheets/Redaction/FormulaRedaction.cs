@@ -269,6 +269,12 @@ internal static class FormulaRedaction
             .Concat(PartFormulas(output, workbook, ctx));
         foreach ((string where, string formula, Worksheet ws, int row, int column) in others.ToArray())
         {
+            if (TooLargeToRead(formula, workbook))
+            {
+                PastLimit(ctx, where);
+                continue;
+            }
+
             if (!CanCalculate(formula, workbook, registry))
             {
                 // It stores no result of its own; what it lists is in cells, which are searched.
@@ -276,7 +282,12 @@ internal static class FormulaRedaction
                 continue;
             }
 
-            CalcValue value = workbook.EvaluateFormula(formula, ws, row, column, row, column);
+            CalcValue value = workbook.EvaluateFormula(formula, ws, row, column, out bool limited);
+            if (limited)
+            {
+                PastLimit(ctx, where);
+            }
+
             IEnumerable<CalcValue> values = [value];
             if (value.Array is { } array)
             {
@@ -309,8 +320,8 @@ internal static class FormulaRedaction
         {
             if (node is FunctionCallNode call && call.Name.Equals("HYPERLINK", StringComparison.OrdinalIgnoreCase) && call.Children.Count > 0)
             {
-                CalcValue value = workbook.EvaluateFormula(FormulaPrinter.Print(call.Children[0]), workbook.Sheets[sheet], row, column, row, column);
-                targets.Add(value.Kind is ValueKind.Text or ValueKind.Number or ValueKind.Boolean ? value.ToString() : null);
+                CalcValue value = workbook.EvaluateFormula(FormulaPrinter.Print(call.Children[0]), workbook.Sheets[sheet], row, column, out bool limited);
+                targets.Add(!limited && value.Kind is ValueKind.Text or ValueKind.Number or ValueKind.Boolean ? value.ToString() : null);
             }
 
             foreach (FormulaNode child in node.Children)
@@ -325,14 +336,31 @@ internal static class FormulaRedaction
     private static void RecalculationCheck(Workbook workbook, RedactionContext ctx, CancellationToken cancellationToken)
     {
         Calc.RecalcResult result = workbook.Recalculate(Options(), cancellationToken);
-        if (result.TooDeepCells > 0)
+        foreach (string cell in result.LimitCells.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxNamed))
         {
-            ctx.Report.Unchecked("redaction.unchecked", "/", "A formula is nested too deeply to be calculated here, so what the application shows for it was not checked.");
+            PastLimit(ctx, cell);
         }
 
         if (result.CircularCells > 0 || result.UnsettledCycles > 0)
         {
             ctx.Report.Gap("redaction.formula-not-calculated", "/", "Circular formulas do not settle. What they have stored was checked; the application may show something else when it calculates.");
+        }
+    }
+
+    private static void PastLimit(RedactionContext ctx, string location) =>
+        ctx.Report.Unchecked("redaction.unchecked", location, "The formula ran into a calculation limit here, so what the application shows for it was not checked.");
+
+    // Whether the formula is too long or too deeply nested to be read.
+    private static bool TooLargeToRead(string formula, Workbook workbook)
+    {
+        try
+        {
+            return !FormulaParser.TryParse(formula, out _, out FormulaSyntaxError error, new FormulaParserOptions { Limits = workbook.Limits })
+                && error.Code is "formula.too-deep" or "formula.too-long";
+        }
+        catch (OfficeLimitException)
+        {
+            return true;
         }
     }
 

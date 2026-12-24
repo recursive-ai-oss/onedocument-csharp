@@ -149,6 +149,72 @@ public sealed class DeepInputTests
     });
 
     // The formula puts the searched word together. A thread too small to work it out must not end with a report that says it is gone.
+    // A formula whose reading or calculation stops at a limit may show the text in the application, whatever it has stored.
+    [Theory]
+    [InlineData("recursion")]
+    [InlineData("memory")]
+    [InlineData("parentheses")]
+    [InlineData("names")]
+    [InlineData("recursion in a name")]
+    [InlineData("list")]
+    public void AFormulaCutShortByALimitIsNeverVerified(string shape)
+    {
+        const string secret = "\"sec\"&\"ret\"";
+        const string recursion = "LET(r,LAMBDA(s,n,IF(n=0,\"sec\"&\"ret\",s(s,n-1))),r(r,2000))";
+        string parentheses = new string('(', 100) + secret + new string(')', 100);
+        using var input = new MemoryStream();
+        using (Workbook made = Workbook.Create())
+        {
+            Worksheet sheet = made.Sheets[0];
+            switch (shape)
+            {
+                case "recursion":
+                    sheet["A1"].Formula = recursion;
+                    break;
+                case "memory":
+                    sheet["A1"].Formula = "IF(SUM(LEN(REPT(\"a\",32000)&SEQUENCE(100000)))>0," + secret + ")";
+                    break;
+                case "parentheses":
+                    sheet["A1"].Formula = parentheses;
+                    break;
+                case "names":
+                    for (int i = 0; i < 100; i++)
+                    {
+                        made.Names.Add("n_" + i, i < 99 ? "n_" + (i + 1) : secret);
+                    }
+
+                    sheet["A1"].Formula = "n_0";
+                    break;
+                case "recursion in a name":
+                    made.Names.Add("deep", recursion);
+                    sheet["A1"].Formula = "deep";
+                    break;
+                default:
+                    sheet["A1"].SetString("x");
+                    sheet.Validations.Add([CellRange.Parse("B1")], new DataValidationSpec { Type = DataValidationType.List, Formula1 = parentheses });
+                    break;
+            }
+
+            made.SaveAs(input, OfficeFormat.Xlsx);
+        }
+
+        if (shape != "list")
+        {
+            StoreResult(input, "harmless");
+        }
+
+        var plan = new RedactionPlan();
+        plan.Matches.Add(RedactionMatch.Literal("secret"));
+        using var output = new MemoryStream();
+        input.Position = 0;
+        using Workbook workbook = Workbook.Open(input);
+
+        RedactionReport report = workbook.Redact(plan, output);
+
+        Assert.False(report.Verified);
+        Assert.Contains(report.Gaps, n => n.Code == "redaction.unchecked" && (n.Location.Contains("A1", StringComparison.Ordinal) || n.Location.Contains("name", StringComparison.Ordinal) || n.Location.Contains("sheet1", StringComparison.Ordinal)));
+    }
+
     [Theory]
     [InlineData(10, false)]
     [InlineData(2000, false)]
