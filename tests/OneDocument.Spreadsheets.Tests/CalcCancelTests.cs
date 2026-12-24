@@ -62,4 +62,16 @@ public sealed class CalcCancelTests
         workbook.Recalculate(options);
         Assert.All(Enumerable.Range(1, Rows), i => Assert.Equal(i + 1, sheet["B" + i].Value.Number));
     }
+
+    [Fact]
+    public void CancellingStopsInsideOneFormula()
+    {
+        using Workbook workbook = Workbook.Create();
+        workbook.Sheets[0]["A1"].Formula = "SUM(MAP(SEQUENCE(100000),LAMBDA(x,STOP(x))))";
+        var options = new RecalcOptions { Functions = Registry() };
+
+        CancelledRecalculate(workbook, options);
+
+        Assert.InRange(_calls, 1, 2000);
+    }
 }

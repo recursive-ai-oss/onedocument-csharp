@@ -19,8 +19,8 @@ public sealed partial class Workbook
     /// graph on the next call (a pass over the formulas, no evaluation); a value edit costs only its dependents. A circular reference
     /// reads as 0 and is reported to the open context's defects as <c>calc.circular-reference</c>. A dynamic-array formula that cannot spill
     /// shows <c>#SPILL!</c>.</para>
-    /// <para>Cancelling is noticed before every formula. A formula
-    /// that has started runs to its end first. No limit on time applies, so a caller
+    /// <para>Cancelling is noticed before every formula, and inside a formula as it goes through <c>LAMBDA</c> calls, long arrays and
+    /// <c>MMULT</c>; a single pass of one other function over a large range runs to its end first. No limit on time applies, so a caller
     /// that needs one cancels the token after it. A cancelled call leaves some cells with new values and some with old ones; the next call
     /// calculates every formula again.</para>
     /// </remarks>

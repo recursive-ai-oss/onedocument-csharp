@@ -19,7 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Stopping long work
 
-- Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula.
+- Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula, and while a `LAMBDA`, a long array or `MMULT` runs.
 - A recalculation that was cancelled left the formulas it had not reached with their old values for good: the next `Recalculate` found nothing to do. The next call now calculates every formula again.
 
 ## [1.0.4] - 2026-12-24

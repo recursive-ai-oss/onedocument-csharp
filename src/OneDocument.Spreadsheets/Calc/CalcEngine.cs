@@ -921,6 +921,7 @@ internal sealed partial class CalcEngine
         bool outerLimit = WorkbookResolver.LimitHit;
         try
         {
+            ev.Cancellation = _cancel;
             w.ServiceDenied = false;
             w.RangeBytes = 0;
             WorkbookResolver.LimitHit = false;

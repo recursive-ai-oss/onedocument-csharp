@@ -106,6 +106,9 @@ public sealed class Evaluator
     // Set when a regular expression ran past its time limit in the last evaluation (the value there is #VALUE!).
     internal bool RegexTimedOut { get; set; }
 
+    // Set by a recalculation that may be cancelled; looked at now and then while one formula runs.
+    internal CancellationToken Cancellation { get; set; }
+
     /// <summary>Evaluates a formula for a cell.</summary>
     /// <param name="formula">The parsed formula (A1 coordinates are absolute positions in the sheet).</param>
     /// <param name="origin">The cell that holds the formula; positions <c>ROW()</c>, implicit intersection and <c>#This Row</c>, and names the sheet of unqualified references.</param>
@@ -181,6 +184,11 @@ public sealed class Evaluator
 
     private void Step()
     {
+        if ((_steps & 1023) == 0)
+        {
+            Cancellation.ThrowIfCancellationRequested();
+        }
+
         if (++_steps > _options.MaxSteps)
         {
             throw new OfficeLimitException("MaxEvaluationSteps", _options.MaxSteps, _steps);
@@ -212,6 +220,7 @@ public sealed class Evaluator
     // Functions that scan or build arrays pay for the cells they touch, so MaxSteps bounds their work as it does a lifted call.
     internal void ChargeSteps(long count)
     {
+        Cancellation.ThrowIfCancellationRequested();
         _steps += count;
         if (_steps > _options.MaxSteps)
         {

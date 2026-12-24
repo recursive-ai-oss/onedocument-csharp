@@ -99,6 +99,7 @@ internal static partial class MathFunctions
         var p = new double[n, m];
         for (int i = 0; i < n; i++)
         {
+            ev.Cancellation.ThrowIfCancellationRequested();
             for (int j = 0; j < m; j++)
             {
                 double s = 0;
