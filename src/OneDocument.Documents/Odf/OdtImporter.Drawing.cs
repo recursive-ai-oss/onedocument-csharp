@@ -112,16 +112,7 @@ internal sealed partial class OdtImporter
             return null;
         }
 
-        foreach (OdfStyle st in self._styles.Chain(style))
-        {
-            string? v = OdfMarkup.Attribute(st.Properties("graphic-properties"), ns, local);
-            if (v is not null)
-            {
-                return v;
-            }
-        }
-
-        return null;
+        return self._lineage.Resolve(style, "graphic-properties", ns, local);
     }
 
     private (long Cx, long Cy) FrameSize(MarkupNode frame)

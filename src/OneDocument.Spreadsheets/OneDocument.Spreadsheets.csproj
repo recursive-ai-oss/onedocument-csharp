@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One internal helper for the three OpenDocument importers. -->
+    <Compile Include="../Shared/OdfStyleLineage.cs" Link="Odf/OdfStyleLineage.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../OneDocument/OneDocument.csproj" />
     <ProjectReference Include="../OneDocument.Schema/OneDocument.Schema.csproj" />
   </ItemGroup>

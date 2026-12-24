@@ -210,7 +210,7 @@ internal sealed partial class OdpImporter
     }
 
     private ShapeStyle StyleOf(MarkupNode n) =>
-        new(_styles, A(n, OdfNamespaces.Presentation, "style-name"), A(n, OdfNamespaces.Draw, "style-name"), A(n, OdfNamespaces.Draw, "text-style-name"));
+        new(_lineage, A(n, OdfNamespaces.Presentation, "style-name"), A(n, OdfNamespaces.Draw, "style-name"), A(n, OdfNamespaces.Draw, "text-style-name"));
 
     // ---- geometric shapes -----------------------------------------------------------------------------------------------------
 

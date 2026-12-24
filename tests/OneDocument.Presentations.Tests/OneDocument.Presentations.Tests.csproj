@@ -35,4 +35,8 @@
     <PackageReference Include="RecursiveAI.OneHtml" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/Growth.cs" Link="Growth.cs" />
+  </ItemGroup>
+
 </Project>

@@ -11,12 +11,12 @@ namespace RecursiveAI.OneDocument.Presentations.Odf;
 // family defaults come last, so that a default never beats a style that sets the property explicitly.
 internal sealed class StyleCascade
 {
-    private readonly OdfStyleSet _set;
+    private readonly OdfStyleLineage _lineage;
     private readonly OdfStyle?[] _styles;
 
-    public StyleCascade(OdfStyleSet set, params OdfStyle?[] strongestFirst)
+    public StyleCascade(OdfStyleLineage lineage, params OdfStyle?[] strongestFirst)
     {
-        _set = set;
+        _lineage = lineage;
         _styles = strongestFirst;
     }
 
@@ -28,35 +28,22 @@ internal sealed class StyleCascade
         var all = new OdfStyle?[_styles.Length + 1];
         all[0] = stronger;
         Array.Copy(_styles, 0, all, 1, _styles.Length);
-        return new StyleCascade(_set, all) { AutoColor = AutoColor };
+        return new StyleCascade(_lineage, all) { AutoColor = AutoColor };
     }
 
     public string? Get(string properties, string ns, string attribute)
     {
         foreach (OdfStyle? s in _styles)
         {
-            if (s is null)
+            if (s is not null && _lineage.ResolveWithoutDefault(s, properties, ns, attribute) is { } v)
             {
-                continue;
-            }
-
-            foreach (OdfStyle link in _set.Chain(s))
-            {
-                if (link.IsDefault)
-                {
-                    continue;
-                }
-
-                if (OdfMarkup.Attribute(link.Properties(properties), ns, attribute) is { } v)
-                {
-                    return v;
-                }
+                return v;
             }
         }
 
         foreach (OdfStyle? s in _styles)
         {
-            if (s is not null && _set.GetDefault(s.Family) is { } def && OdfMarkup.Attribute(def.Properties(properties), ns, attribute) is { } v)
+            if (s is not null && _lineage.Set.GetDefault(s.Family) is { } def && OdfMarkup.Attribute(def.Properties(properties), ns, attribute) is { } v)
             {
                 return v;
             }
@@ -80,18 +67,9 @@ internal sealed class StyleCascade
     {
         foreach (OdfStyle? s in _styles)
         {
-            if (s is null)
+            if (s is not null && _lineage.PropertyChild(s, properties, ns, local) is { IsNull: false } c)
             {
-                continue;
-            }
-
-            foreach (OdfStyle link in _set.Chain(s))
-            {
-                MarkupNode c = OdfMarkup.Child(link.Properties(properties), ns, local);
-                if (!c.IsNull)
-                {
-                    return c;
-                }
+                return c;
             }
         }
 
@@ -103,15 +81,15 @@ internal sealed class StyleCascade
 // (a paragraph style giving the frame's text its defaults).
 internal sealed class ShapeStyle
 {
-    public ShapeStyle(OdfStyleSet set, string? presentationStyle, string? graphicStyle, string? textStyle, OdfStyle? extraText = null)
+    public ShapeStyle(OdfStyleLineage lineage, string? presentationStyle, string? graphicStyle, string? textStyle, OdfStyle? extraText = null)
     {
-        Presentation = presentationStyle is null ? null : set.Find("presentation", presentationStyle);
-        Graphic = graphicStyle is null ? null : set.Find("graphic", graphicStyle);
-        TextDefaults = textStyle is null ? null : set.Find("paragraph", textStyle);
-        Shape = new StyleCascade(set, Presentation, Graphic);
+        Presentation = presentationStyle is null ? null : lineage.Set.Find("presentation", presentationStyle);
+        Graphic = graphicStyle is null ? null : lineage.Set.Find("graphic", graphicStyle);
+        TextDefaults = textStyle is null ? null : lineage.Set.Find("paragraph", textStyle);
+        Shape = new StyleCascade(lineage, Presentation, Graphic);
         if (Graphic is null && Presentation is null)
         {
-            Shape = new StyleCascade(set, set.GetDefault("graphic"));
+            Shape = new StyleCascade(lineage, lineage.Set.GetDefault("graphic"));
         }
 
         Text = Shape.With(TextDefaults).With(extraText);

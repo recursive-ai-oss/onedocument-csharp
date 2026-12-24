@@ -23,6 +23,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A recalculation that was cancelled left the formulas it had not reached with their old values for good: the next `Recalculate` found nothing to do. The next call now calculates every formula again.
 - Cancelling the conversion of a workbook to PDF or images waited until the conditional formats of the sheet had all been worked out. It now stops between cells.
 - Exporting a Word document or a workbook to images or SVG did not look at the cancellation token until the whole file was laid out. It now does.
+- Opening, extracting the text of or converting an OpenDocument file (`.odt`, `.ods`, `.odp` and their flat forms) with a long chain of parent styles took time and memory with the square of its length: a file of 68 KB took 41 seconds and 10 GB. Both now grow in line with the file.
 
 ## [1.0.4] - 2026-12-24
 

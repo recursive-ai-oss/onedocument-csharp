@@ -245,7 +245,7 @@ internal sealed partial class OdpImporter
         }
 
         sb.Append("><a:txBody>");
-        var style = new ShapeStyle(_styles, null, null, null, cs);
+        var style = new ShapeStyle(_lineage, null, null, null, cs);
         var inner = new StringBuilder();
         var holder = new StringBuilder();
         WriteTextBody(scope, holder, cell, style, "p:txBody", placeholder: true);
@@ -266,24 +266,9 @@ internal sealed partial class OdpImporter
         }
 
         MarkupNode props = cs.Properties("table-cell-properties");
-        MarkupNode gprops = default;
-        foreach (OdfStyle link in _styles.Chain(cs))
-        {
-            foreach (MarkupNode c in link.Element.ChildElements)
-            {
-                if (c.LocalNameString == "graphic-properties" && gprops.IsNull)
-                {
-                    gprops = c;
-                }
-            }
+        MarkupNode gprops = _lineage.Child(cs, "graphic-properties");
 
-            if (!gprops.IsNull)
-            {
-                break;
-            }
-        }
-
-        string? Prop(string ns, string name) => _styles.Resolve(cs, "table-cell-properties", ns, name);
+        string? Prop(string ns, string name) => _lineage.Resolve(cs, "table-cell-properties", ns, name);
         var sb = new StringBuilder("<a:tcPr");
         long Pad(string side) => OdpUnits.Emu(Prop(OdfNamespaces.Fo, "padding-" + side) ?? Prop(OdfNamespaces.Fo, "padding") ?? A(gprops, OdfNamespaces.Fo, "padding-" + side), -1);
         foreach ((string side, string attr) in new[] { ("left", "marL"), ("right", "marR"), ("top", "marT"), ("bottom", "marB") })

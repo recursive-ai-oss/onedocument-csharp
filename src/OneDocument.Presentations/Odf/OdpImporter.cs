@@ -32,6 +32,7 @@ internal sealed partial class OdpImporter
     private readonly ILossSink _loss;
     private readonly CancellationToken _ct;
     private readonly OdfStyleSet _styles;
+    private readonly OdfStyleLineage _lineage;
     private readonly bool _template;
     private readonly Dictionary<string, string> _fonts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _footerDecls = new(StringComparer.Ordinal);
@@ -52,6 +53,7 @@ internal sealed partial class OdpImporter
         _template = template;
         _ct = cancellationToken;
         _styles = package.Styles;
+        _lineage = new OdfStyleLineage(_styles);
     }
 
     // One part being written: its XML text, relationships and the next shape id.
@@ -283,7 +285,7 @@ internal sealed partial class OdpImporter
             bool hidden = false;
             if (A(page, OdfNamespaces.Draw, "style-name") is { } dp && _styles.Find("drawing-page", dp) is { } dps)
             {
-                hidden = _styles.Resolve(dps, "drawing-page-properties", OdfNamespaces.Presentation, "visibility") == "hidden";
+                hidden = _lineage.Resolve(dps, "drawing-page-properties", OdfNamespaces.Presentation, "visibility") == "hidden";
             }
 
             pages.Add(new PageInfo { Node = page, Master = master, Layout = layout, Number = pages.Count + 1, Hidden = hidden });
@@ -608,7 +610,7 @@ internal sealed partial class OdpImporter
     private void AppendStyleLevel(StringBuilder sb, int level, OdfStyle? style, OdfStyle? listHolder, bool titleLevel)
     {
         string tag = "a:lvl" + OdpUnits.I(level) + "pPr";
-        var cascade = new StyleCascade(_styles, style);
+        var cascade = new StyleCascade(_lineage, style);
         sb.Append('<').Append(tag).Append(" marL=\"").Append(OdpUnits.I(titleLevel ? 0 : 228600 + (level - 1) * 457200)).Append("\" indent=\"").Append(titleLevel ? "0" : "-228600").Append("\" algn=\"")
             .Append(titleLevel ? "ctr" : "l").Append("\" defTabSz=\"914400\">");
         if (!titleLevel)
@@ -637,13 +639,13 @@ internal sealed partial class OdpImporter
             return "";
         }
 
-        string? fill = _styles.Resolve(style, "drawing-page-properties", OdfNamespaces.Draw, "fill");
+        string? fill = _lineage.Resolve(style, "drawing-page-properties", OdfNamespaces.Draw, "fill");
         if (fill is null or "none")
         {
             return "";
         }
 
-        string xml = FillXml(fill, key => _styles.Resolve(style, "drawing-page-properties", OdfNamespaces.Draw, key), key => _styles.Resolve(style, "drawing-page-properties", OdfNamespaces.Fo, key), part, style.Element);
+        string xml = FillXml(fill, key => _lineage.Resolve(style, "drawing-page-properties", OdfNamespaces.Draw, key), key => _lineage.Resolve(style, "drawing-page-properties", OdfNamespaces.Fo, key), part, style.Element);
         return xml.Length == 0 ? "" : "<p:bg><p:bgPr>" + xml + "<a:effectLst/></p:bgPr></p:bg>";
     }
 
@@ -683,7 +685,7 @@ internal sealed partial class OdpImporter
                 int id = part.NextId();
                 sb.Append("<p:sp><p:nvSpPr><p:cNvPr id=\"").Append(id).Append("\" name=\"Notes Placeholder ").Append(id).Append("\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:spPr/>");
                 MarkupNode box = Child(frame, OdfNamespaces.Draw, "text-box");
-                var style = new ShapeStyle(_styles, A(frame, OdfNamespaces.Presentation, "style-name"), A(frame, OdfNamespaces.Draw, "style-name"), A(frame, OdfNamespaces.Draw, "text-style-name"));
+                var style = new ShapeStyle(_lineage, A(frame, OdfNamespaces.Presentation, "style-name"), A(frame, OdfNamespaces.Draw, "style-name"), A(frame, OdfNamespaces.Draw, "text-style-name"));
                 WriteTextBody(scope, sb, box, style, "p:txBody", placeholder: true);
                 sb.Append("</p:sp>");
                 wroteBody = true;
@@ -749,7 +751,7 @@ internal sealed partial class OdpImporter
         }
 
         OdfStyle? dp = A(page.Node, OdfNamespaces.Draw, "style-name") is { } n ? _styles.Find("drawing-page", n) : null;
-        bool Shown(string attribute) => dp is not null && _styles.Resolve(dp, "drawing-page-properties", OdfNamespaces.Presentation, attribute) == "true";
+        bool Shown(string attribute) => dp is not null && _lineage.Resolve(dp, "drawing-page-properties", OdfNamespaces.Presentation, attribute) == "true";
         foreach (MarkupNode frame in page.Master.Node.ChildElements)
         {
             if (!Is(frame, OdfNamespaces.Draw, "frame"))

@@ -148,53 +148,13 @@ internal sealed partial class OdtImporter
         OdfStyle? style = styleName is null ? null : _styles.Find("paragraph", styleName);
         if (style is not null)
         {
-            var autos = new List<OdfStyle>();
-            foreach (OdfStyle s in _styles.Chain(style))
-            {
-                if (s.IsDefault)
-                {
-                    break;
-                }
-
-                if (!s.IsAutomatic)
-                {
-                    r.StyleId = StyleIdOf("paragraph", s.Name);
-                    if (r.MasterPage is null)
-                    {
-                        r.MasterPage = s.MasterPageName;
-                    }
-
-                    break;
-                }
-
-                autos.Add(s);
-                r.MasterPage ??= s.MasterPageName;
-            }
-
+            Inherited i = _lineage.Inherit(style, _inheritedParagraphs, NothingInherited, InheritParagraph);
+            r.StyleId = i.StyleId;
+            r.PPr = i.PPr;
+            r.RPr = i.RPr;
+            r.DirectListStyle = i.ListStyle;
             // A master page on an inherited style also starts a new page.
-            if (r.MasterPage is null)
-            {
-                foreach (OdfStyle s in _styles.Chain(style))
-                {
-                    if (s.MasterPageName is { Length: > 0 } mp)
-                    {
-                        r.MasterPage = mp;
-                        break;
-                    }
-                }
-            }
-
-            for (int i = autos.Count - 1; i >= 0; i--)
-            {
-                OdfStyle a = autos[i];
-                r.PPr.Merge(ParaProps(a.Properties("paragraph-properties"), inStyle: false));
-                r.RPr.Merge(RunProps(a.Properties("text-properties"), _baseHalfPoints));
-                if (a.ListStyleName is { Length: > 0 } ls)
-                {
-                    r.DirectListStyle = ls;
-                }
-            }
-
+            r.MasterPage = i.MasterPage ?? _lineage.MasterPage(style);
             if (r.PPr.Get("pageBreakBefore") is { } pb && !pb.Contains("w:val=\"0\"", StringComparison.Ordinal))
             {
                 r.BreakBefore = true;
@@ -220,30 +180,42 @@ internal sealed partial class OdtImporter
             return (null, direct);
         }
 
-        string? id = null;
-        var autos = new List<OdfStyle>();
-        foreach (OdfStyle s in _styles.Chain(style))
+        return _lineage.Inherit(style, _inheritedSpans, (null, new PropBag()), InheritSpan);
+    }
+
+    // What a paragraph style takes from its automatic ancestors and the first common one. The bags are shared between styles and
+    // never changed once made.
+    private sealed record Inherited(string? StyleId, PropBag PPr, PropBag RPr, string? ListStyle, string? MasterPage);
+
+    private static readonly Inherited NothingInherited = new(null, new PropBag(), new PropBag(), null, null);
+
+    private readonly Dictionary<OdfStyle, Inherited> _inheritedParagraphs = [];
+    private readonly Dictionary<OdfStyle, (string? StyleId, PropBag Direct)> _inheritedSpans = [];
+
+    private Inherited InheritParagraph(OdfStyle s, Inherited parent) => s.IsAutomatic
+        ? parent with
         {
-            if (s.IsDefault)
-            {
-                break;
-            }
+            PPr = Over(parent.PPr, ParaProps(s.Properties("paragraph-properties"), inStyle: false)),
+            RPr = Over(parent.RPr, RunProps(s.Properties("text-properties"), _baseHalfPoints)),
+            ListStyle = s.ListStyleName is { Length: > 0 } ls ? ls : parent.ListStyle,
+            MasterPage = s.MasterPageName ?? parent.MasterPage,
+        }
+        : parent with { StyleId = StyleIdOf("paragraph", s.Name), MasterPage = s.MasterPageName };
 
-            if (!s.IsAutomatic)
-            {
-                id = StyleIdOf("text", s.Name);
-                break;
-            }
+    private (string? StyleId, PropBag Direct) InheritSpan(OdfStyle s, (string? StyleId, PropBag Direct) parent) => s.IsAutomatic
+        ? (parent.StyleId, Over(parent.Direct, RunProps(s.Properties("text-properties"), _baseHalfPoints)))
+        : (StyleIdOf("text", s.Name), parent.Direct);
 
-            autos.Add(s);
+    private static PropBag Over(PropBag inherited, PropBag own)
+    {
+        if (own.IsEmpty)
+        {
+            return inherited;
         }
 
-        for (int i = autos.Count - 1; i >= 0; i--)
-        {
-            direct.Merge(RunProps(autos[i].Properties("text-properties"), _baseHalfPoints));
-        }
-
-        return (id, direct);
+        PropBag all = inherited.Clone();
+        all.Merge(own);
+        return all;
     }
 
     // ---- styles.xml -----------------------------------------------------------------------------------------------------------

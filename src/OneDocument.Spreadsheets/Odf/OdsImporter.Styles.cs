@@ -84,23 +84,14 @@ internal sealed partial class OdsImporter
         return index;
     }
 
-    private string? Prop(OdfStyle? style, string group, string ns, string name) => style is null ? null : _styles.Resolve(style, group, ns, name);
+    private string? Prop(OdfStyle? style, string group, string ns, string name) => style is null ? null : _lineage.Resolve(style, group, ns, name);
 
     private int XfOf(OdfStyle? style, MarkupNode at)
     {
         int numFmt = 0;
         if (style is not null)
         {
-            string? dataName = null;
-            foreach (OdfStyle s in _styles.Chain(style))
-            {
-                dataName = A(s.Element, Style, "data-style-name");
-                if (dataName is not null)
-                {
-                    break;
-                }
-            }
-
+            string? dataName = _lineage.ElementAttribute(style, Style, "data-style-name");
             if (dataName is not null)
             {
                 numFmt = NumFmtId(DataCode(dataName, at));
@@ -471,16 +462,7 @@ internal sealed partial class OdsImporter
             sb.Append(font);
         }
 
-        string? dataName = null;
-        foreach (OdfStyle s in _styles.Chain(style))
-        {
-            dataName = A(s.Element, Style, "data-style-name");
-            if (dataName is not null)
-            {
-                break;
-            }
-        }
-
+        string? dataName = _lineage.ElementAttribute(style, Style, "data-style-name");
         if (dataName is not null)
         {
             string code = DataCode(dataName, at);

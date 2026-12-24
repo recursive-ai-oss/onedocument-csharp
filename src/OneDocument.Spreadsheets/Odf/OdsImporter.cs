@@ -33,6 +33,7 @@ internal sealed partial class OdsImporter
     private readonly ILossSink _loss;
     private readonly CancellationToken _ct;
     private readonly OdfStyleSet _styles;
+    private readonly OdfStyleLineage _lineage;
     private DateSystem _dateSystem = DateSystem.Date1900;
     private long _budget;
     private readonly OdfExpansionBudget _expansion;
@@ -44,6 +45,7 @@ internal sealed partial class OdsImporter
         _loss = loss;
         _ct = ct;
         _styles = pkg.Styles;
+        _lineage = new OdfStyleLineage(_styles);
         _budget = ctx.Limits.MaxRecordCount;
         _expansion = new OdfExpansionBudget(ctx.Limits);
     }

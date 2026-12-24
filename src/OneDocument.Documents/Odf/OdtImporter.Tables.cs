@@ -397,19 +397,7 @@ internal sealed partial class OdtImporter
     private void ApplyCellStyle(PropBag tcPr, OdfStyle style)
     {
         // Properties inherit along the style chain (an automatic cell style names a common one as its parent).
-        MarkupNode merged = default;
-        foreach (OdfStyle st in _styles.Chain(style))
-        {
-            MarkupNode cp = st.Properties("table-cell-properties");
-            if (cp.IsNull)
-            {
-                continue;
-            }
-
-            merged = cp;
-            break;
-        }
-
+        MarkupNode merged = _lineage.PropertyGroup(style, "table-cell-properties");
         if (merged.IsNull)
         {
             return;

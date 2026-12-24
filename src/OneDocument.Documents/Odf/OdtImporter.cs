@@ -31,6 +31,7 @@ internal sealed partial class OdtImporter
     private readonly ILossSink _loss;
     private readonly CancellationToken _ct;
     private readonly OdfStyleSet _styles;
+    private readonly OdfStyleLineage _lineage;
     private readonly bool _template;
     private Story _main = null!;
     private readonly List<(Story Story, string ContentType)> _extraParts = [];
@@ -53,6 +54,7 @@ internal sealed partial class OdtImporter
         _template = template;
         _ct = cancellationToken;
         _styles = package.Styles;
+        _lineage = new OdfStyleLineage(_styles);
     }
 
     /// <summary>One part being written: its buffer, its XML writer and the relationships its content needs.</summary>
