@@ -23,6 +23,7 @@ internal sealed class PartContext
     private bool _indexed;
     private SlideMaster? _master;
     private bool _masterRead;
+    private ILookup<string, Relationship>? _relationships;
 
     public PartContext(RenderSession session, PresentationPart part)
     {
@@ -38,7 +39,7 @@ internal sealed class PartContext
         Theme = session.ThemeOf(themeOwner);
         Map = RenderSession.ColorMapOf(part);
         Colors = new ColorResolver(Theme, Map);
-        Drawing = new DrawingContext(Colors, session.Images, ImageBytes, part.PartName) { Tagged = session.Tagged, Fonts = session.Fonts };
+        Drawing = new DrawingContext(Colors, session.Images, ImageBytes, part.PartName) { Tagged = session.Tagged, Fonts = session.Fonts, ImagePart = ImagePartName };
         Drawing.TextPainter = PaintShapeText;
         Drawing.ShapeResolver = ResolveShape;
         Drawing.ShapeTagger = TagShape;
@@ -85,19 +86,35 @@ internal sealed class PartContext
             return cached;
         }
 
-        byte[]? bytes = null;
-        foreach (Relationship r in Part.Relationships)
+        byte[]? bytes = ImagePartName(relationshipId) is { } name ? _session.PictureBytes(name) : null;
+        _images[relationshipId] = bytes;
+        return bytes;
+    }
+
+    // The part an embedded picture's relationship points to, or null.
+    private string? ImagePartName(string relationshipId)
+    {
+        foreach (Relationship r in Relationships(relationshipId))
         {
-            if (r.Id == relationshipId && r.TargetMode == RelationshipTargetMode.Internal && OpcPackage.TryResolveTarget(Part.PartName, r, out PartUri target)
+            if (r.TargetMode == RelationshipTargetMode.Internal && OpcPackage.TryResolveTarget(Part.PartName, r, out PartUri target)
                 && Part.Owner.Package.FindPart(target.Value) is { } part)
             {
-                bytes = part.GetBytes().ToArray();
-                break;
+                return part.Name;
             }
         }
 
-        _images[relationshipId] = bytes;
-        return bytes;
+        return null;
+    }
+
+    // Indexed once: every picture asks by id.
+    private IEnumerable<Relationship> Relationships(string id)
+    {
+        if (_relationships is null)
+        {
+            _relationships = Part.Relationships.ToLookup(static r => r.Id, StringComparer.Ordinal);
+        }
+
+        return _relationships[id];
     }
 
     /// <summary>The target of an external hyperlink relationship, or null.</summary>

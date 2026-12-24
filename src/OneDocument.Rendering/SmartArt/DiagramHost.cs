@@ -285,6 +285,7 @@ public static class DiagramHost
         MarkupNode tree = Dx.Child(drawing.Root, "spTree");
         var ctx = new DrawingContext(parent.Colors, parent.Images, drawingPart is null ? null : rel => ImageBytes(package, drawingPart, rel), drawingPart ?? sourcePartName + "#diagram")
         {
+            ImagePart = drawingPart is null ? null : rel => ResolvePart(package, drawingPart, rel),
             Tagged = parent.Tagged,
             Fonts = parent.Fonts,
         };

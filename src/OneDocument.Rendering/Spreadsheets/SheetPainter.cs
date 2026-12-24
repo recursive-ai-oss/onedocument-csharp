@@ -1220,27 +1220,32 @@ internal sealed class SheetPainter
         {
             IOpcPackage package = _ctx.Workbook.Package;
             var bytes = new Dictionary<string, byte[]?>(StringComparer.Ordinal);
-            byte[]? ImageBytes(string rid)
+            string? ImagePartName(string rid)
             {
-                if (bytes.TryGetValue(rid, out byte[]? cached))
-                {
-                    return cached;
-                }
-
-                byte[]? found = null;
+                string? found = null;
                 foreach (Relationship r in package.GetRelationships(drawingPart))
                 {
                     // Linked (external) pictures are never opened.
                     if (r.Id == rid && OpcPackage.TryResolveTarget(drawingPart, r, out PartUri uri) && package.FindPart(uri.Value) is { } part)
                     {
-                        found = part.GetBytes().ToArray();
+                        found = part.Name;
                     }
                 }
 
-                return bytes[rid] = found;
+                return found;
             }
 
-            c = new DrawingContext(new ColorResolver(_ctx.DrawingTheme), _ctx.Images, ImageBytes, drawingPart) { Tagged = Tagged, Fonts = _ctx.Fonts };
+            byte[]? ImageBytes(string rid)
+            {
+                if (!bytes.TryGetValue(rid, out byte[]? cached))
+                {
+                    bytes[rid] = cached = ImagePartName(rid) is { } name ? _ctx.PictureBytes(name) : null;
+                }
+
+                return cached;
+            }
+
+            c = new DrawingContext(new ColorResolver(_ctx.DrawingTheme), _ctx.Images, ImageBytes, drawingPart) { Tagged = Tagged, Fonts = _ctx.Fonts, ImagePart = ImagePartName };
             c.ChartPainter = (rel, list, x, y, w, h) =>
             {
                 if (_ctx.Charts.Load(drawingPart, rel, out bool refused) is not { } chart)

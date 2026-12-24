@@ -78,6 +78,22 @@ internal sealed class RenderContext
 
     public TextEngine Text { get; }
 
+    private readonly Dictionary<string, byte[]> _pictureBytes = new(StringComparer.OrdinalIgnoreCase);
+
+    // A picture part's bytes, copied once however many drawings show it.
+    public byte[] PictureBytes(string partName)
+    {
+        lock (_pictureBytes)
+        {
+            if (!_pictureBytes.TryGetValue(partName, out byte[]? bytes))
+            {
+                _pictureBytes[partName] = bytes = Workbook.Package.FindPart(partName)!.GetBytes().ToArray();
+            }
+
+            return bytes;
+        }
+    }
+
     public TextStyle DefaultStyle { get; }
 
     public double MaxDigitWidth { get; }

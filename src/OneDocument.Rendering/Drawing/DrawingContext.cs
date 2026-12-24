@@ -39,8 +39,11 @@ public sealed class DrawingImages : IImageResolver
     /// <returns>False when the bytes are not an image OneImage can decode.</returns>
     public bool TryGet(string key, byte[] bytes, out ImageInfo info)
     {
-        _bytes.TryAdd(key, bytes);
-        return _store.TryGetImage(key, out info);
+        lock (_bytes)
+        {
+            _bytes.TryAdd(key, bytes);
+            return _store.TryGetImage(key, out info);
+        }
     }
 
     /// <summary>Registers (once) a picture derived from another, such as a recoloured copy, and looks it up.</summary>
@@ -52,19 +55,22 @@ public sealed class DrawingImages : IImageResolver
     internal bool TryGetVariant(string baseKey, string variant, Func<RgbaImage, RgbaImage> transform, out ImageInfo info)
     {
         string key = baseKey + "\u0002" + variant;
-        if (_store.TryGetImage(key, out info))
+        lock (_bytes)
         {
-            return true;
-        }
+            if (_store.TryGetImage(key, out info))
+            {
+                return true;
+            }
 
-        info = default;
-        if (!_store.TryGetImage(baseKey, out ImageInfo baseInfo) || _store.Resolve(baseInfo.Handle) is not { } original)
-        {
-            return false;
-        }
+            info = default;
+            if (!_store.TryGetImage(baseKey, out ImageInfo baseInfo) || _store.Resolve(baseInfo.Handle) is not { } original)
+            {
+                return false;
+            }
 
-        _store.Add(key, transform(original));
-        return _store.TryGetImage(key, out info);
+            _store.Add(key, transform(original));
+            return _store.TryGetImage(key, out info);
+        }
     }
 }
 
@@ -102,6 +108,9 @@ public sealed class DrawingContext
     internal Func<string, byte[]?> ImageBytes { get; }
 
     internal string Scope { get; }
+
+    // The part a picture relationship points to, when the host knows it. Parts that show one picture part then share one image.
+    internal Func<string, string?>? ImagePart { get; init; }
 
     /// <summary>
     /// Gets or sets a hook that lays out and paints the text of a shape. Called with the text body (<c>wps:txbx</c>/<c>p:txBody</c> element

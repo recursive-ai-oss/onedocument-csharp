@@ -8,6 +8,25 @@ internal static class ImageEffects
 {
     public static bool Handles(string name) => name is "alphaModFix" or "grayscl" or "biLevel" or "duotone" or "lum" or "clrChange";
 
+    // The colours the effects resolve to, as text.
+    public static string Colors(List<MarkupNode> effects, ColorResolver colors)
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (MarkupNode e in effects)
+        {
+            foreach (MarkupNode c in e.ChildElements)
+            {
+                DrawingColor? color = e.LocalNameString switch { "duotone" => colors.Resolve(c), "clrChange" => colors.ResolveChild(c), _ => null };
+                if (color is { } x)
+                {
+                    text.Append('|').Append(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{x.R},{x.G},{x.B},{x.A}"));
+                }
+            }
+        }
+
+        return text.ToString();
+    }
+
     public static RgbaImage Apply(RgbaImage source, List<MarkupNode> effects, ColorResolver colors)
     {
         byte[] px = (byte[])source.Pixels.Clone();

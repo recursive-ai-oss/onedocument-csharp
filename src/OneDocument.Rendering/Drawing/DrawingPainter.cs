@@ -1052,7 +1052,7 @@ public static partial class DrawingPainter
                     }
                 }
 
-                string key = ctx.Scope + "|" + embed;
+                string key = ctx.ImagePart?.Invoke(embed) is { } pictured ? "part|" + pictured : ctx.Scope + "|" + embed;
                 ok = ctx.Images.TryGet(key, bytes, out info);
                 if (ok)
                 {
@@ -1142,7 +1142,8 @@ public static partial class DrawingPainter
                 return true;
             }
 
-            string signature = string.Concat(parts.Select(p => p.OuterXml));
+            // The same effect can name scheme colours, which differ between themes, so the colours they come to are part of the name.
+            string signature = string.Concat(parts.Select(p => p.OuterXml)) + ImageEffects.Colors(parts, ctx.Colors);
             DrawingColor? bgPlaceholder = null;
             _ = bgPlaceholder;
             if (!ctx.Images.TryGetVariant(key, signature, img => ImageEffects.Apply(img, parts, ctx.Colors), out ImageInfo variant))

@@ -50,6 +50,19 @@ internal sealed partial class RenderSession
     /// <summary>The number of layouts and masters read for their placeholders.</summary>
     public int PlaceholderPartsRead => Placeholders.PartsRead;
 
+    private readonly Dictionary<string, byte[]> _pictureBytes = new(StringComparer.OrdinalIgnoreCase);
+
+    // A picture part's bytes, copied once however many slides show it.
+    public byte[] PictureBytes(string partName)
+    {
+        if (!_pictureBytes.TryGetValue(partName, out byte[]? bytes))
+        {
+            _pictureBytes[partName] = bytes = Presentation.Package.FindPart(partName)!.GetBytes().ToArray();
+        }
+
+        return bytes;
+    }
+
     public Presentation Presentation { get; }
 
     public PresentationRenderOptions Options { get; }
