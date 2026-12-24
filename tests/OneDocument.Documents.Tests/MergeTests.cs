@@ -143,6 +143,7 @@ public class MergeTests
             Assert.Equal("used source", Assert.Single(r.ResolutionsOf("merge.style-conflict")).Resolution);
             Assert.Contains("w:val=\"40\"", dst.Styles.Find("Heading1")!.Markup.Node.OuterXml);
             Assert.Single(dst.Styles.Styles, s => s.Name == "heading 1");
+            Assert.Equal("Heading1", dst.Body.Paragraphs().ElementAt(1).StyleId);
         }
     }
 

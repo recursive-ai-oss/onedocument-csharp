@@ -61,10 +61,11 @@ internal sealed partial class DocumentMerger
         {
             case StyleConflict.UseSource:
                 _styleMap[srcId] = d.Id;
+                string kept = d.Id; // the element d stands on is gone once it is replaced
                 ReplaceStyle(s, d);
                 _r.Resolve(new MergeResolution("merge.style-conflict", name, "used source",
                     "The style '" + name + "' is defined differently in the source; the destination's definition was replaced, so text already in the destination that uses it changes."));
-                return d.Id;
+                return kept;
             case StyleConflict.KeepBoth:
                 string newName = UniqueStyleName(name);
                 string newId = UniqueStyleId(srcId);
