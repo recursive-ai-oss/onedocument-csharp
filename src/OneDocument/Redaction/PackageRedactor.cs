@@ -20,6 +20,12 @@ internal static class PackageRedactor
             return;
         }
 
+        if (depth > 0)
+        {
+            // The outermost package was checked before anything was done to it.
+            FieldNesting.Check(package, ctx.Limits, prefix);
+        }
+
         if (ctx.Plan.Options.DropThumbnails)
         {
             DropThumbnails(package, ctx, prefix);

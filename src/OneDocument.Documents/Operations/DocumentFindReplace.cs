@@ -1,3 +1,4 @@
+using System.Linq;
 using RecursiveAI.OneDocument.Documents.Revisions;
 using Rev = RecursiveAI.OneDocument.Documents.Revisions;
 using RecursiveAI.OneDocument.Markup;
@@ -82,7 +83,7 @@ public sealed partial class Document
     /// <param name="options">What to search; null searches every story with a literal, case-insensitive pattern.</param>
     /// <returns>The hits in document order, parts in the order body, headers and footers, footnotes, endnotes, comments; text boxes follow the paragraphs of the part that anchors them.</returns>
     /// <exception cref="ArgumentException">The pattern is empty or not a valid regular expression.</exception>
-    /// <exception cref="OfficeLimitException">A regular expression ran past <see cref="OfficeLimits.RegexMatchTimeoutMilliseconds"/>.</exception>
+    /// <exception cref="OfficeLimitException">Fields nest deeper than <see cref="OfficeLimits.MaxRecursionDepth"/> in a part that is searched; nothing has been changed. Or a regular expression ran past <see cref="OfficeLimits.RegexMatchTimeoutMilliseconds"/>.</exception>
     public IReadOnlyList<TextHit> Find(string pattern, DocumentFindOptions? options = null)
     {
         options ??= new DocumentFindOptions();
@@ -142,6 +143,15 @@ public sealed partial class Document
         // The units are collected first: text boxes are registered with the document before any edit, so their alternate copies
         // are brought up to date when the changes are committed.
         List<SearchUnit> units = SearchUnits(options.Stories);
+        // Asked before the first edit, so that a refused document is left as it was.
+        foreach (string part in units.Select(static u => u.Part).Distinct())
+        {
+            if (Parts.Load(part, required: false) is { } markup)
+            {
+                FieldNesting.Check(markup, Context.Limits, part);
+            }
+        }
+
         foreach (SearchUnit unit in units)
         {
             int index = 0;

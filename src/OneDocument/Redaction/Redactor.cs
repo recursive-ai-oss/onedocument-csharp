@@ -31,6 +31,12 @@ internal static class Redactor
         using var staged = new MemoryStream();
         file.SaveAs(staged, format, cancellationToken);
         staged.Position = 0;
+        using (OpcPackage package = OpcPackage.Open(staged, new OpenContext(file.Limits), leaveOpen: true))
+        {
+            FieldNesting.Check(package, file.Limits, string.Empty);
+        }
+
+        staged.Position = 0;
         if (plan.Matches.Count > 0 && file.PrepareRedaction(staged.ToArray(), ctx, cancellationToken) is { } prepared)
         {
             staged.SetLength(0);
