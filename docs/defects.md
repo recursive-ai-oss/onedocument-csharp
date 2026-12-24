@@ -112,6 +112,7 @@ A defect's `Code` is a stable, lower-case, dot-separated identifier: `<layer>.<p
 | `packaging.cfb-bad-link` | repaired | A sibling or child link is invalid, loops or shares a subtree. |
 | `packaging.cfb-orphaned-entry` | repaired | An entry cannot be reached from the root and was attached to it. |
 | `packaging.cfb-damaged-stream` | repaired | A stream's sector chain is short, loops or leaves the file; the stream was shortened (`CfbStreamPart.IsDamaged`). |
+| `packaging.cfb-depth-cut` | repaired | A storage is nested deeper than the depth limit and its content is not listed. Not reported: the container reader is not asked to cut at a depth. |
 | `xml.unexpected-end` | fatal | The part ends inside a tag, comment, CDATA section or processing instruction, or with elements still open. The offset is the end of the input. |
 | `xml.dtd-refused` | fatal | The part has a document type declaration or an entity declaration. DTDs are never read; there is no switch. The offset is the `<!`. |
 | `xml.invalid-character` | fatal | A character XML 1.0 does not allow: a control character other than tab, line feed and carriage return, `<` in an attribute value, `]]>` in text. |

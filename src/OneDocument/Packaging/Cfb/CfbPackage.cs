@@ -598,6 +598,7 @@ public sealed class CfbPackage : IPackage
             CfbDamageKind.BadEntry => ("packaging.cfb-bad-entry", "a directory entry has invalid fields"),
             CfbDamageKind.BadLink => ("packaging.cfb-bad-link", "a sibling or child link is invalid"),
             CfbDamageKind.OrphanedEntry => ("packaging.cfb-orphaned-entry", "an entry is not reachable from the root"),
+            CfbDamageKind.DepthCut => ("packaging.cfb-depth-cut", "a storage is nested deeper than the limit and its content is not listed"),
             _ => ("packaging.cfb-damaged-stream", "a stream's sector chain is damaged"),
         };
         string where = d.EntryName is null ? string.Empty : "/" + Escape(d.EntryName);
