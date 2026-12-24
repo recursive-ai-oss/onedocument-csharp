@@ -12,6 +12,8 @@ internal sealed partial class CalcEngine
     private double _iterationDelta = 0.001;
     private CancellationToken _cancel;
 
+    internal CancellationToken Cancellation => _cancel;
+
     private void ReadIterationSettings()
     {
         _iterate = _wb.IsIterativeCalculation;

@@ -74,4 +74,17 @@ public sealed class CalcCancelTests
 
         Assert.InRange(_calls, 1, 2000);
     }
+
+    [Fact]
+    public void CancellingStopsInsideTheFormulaOfAName()
+    {
+        using Workbook workbook = Workbook.Create();
+        workbook.Names.Add("big", "SUM(MAP(SEQUENCE(100000),LAMBDA(x,STOP(x))))");
+        workbook.Sheets[0]["A1"].Formula = "big";
+        var options = new RecalcOptions { Functions = Registry() };
+
+        CancelledRecalculate(workbook, options);
+
+        Assert.InRange(_calls, 1, 2000);
+    }
 }

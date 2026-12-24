@@ -50,13 +50,14 @@ internal sealed class CalcWorker
     /// <summary>How deeply names are being evaluated inside each other.</summary>
     public int NameDepth { get; set; }
 
-    public Evaluator NameEvaluator(int depth)
+    public Evaluator NameEvaluator(int depth, CancellationToken cancellationToken)
     {
         while (_nameEvaluators.Count <= depth)
         {
             _nameEvaluators.Add(_engine.NewEvaluator(legacy: false));
         }
 
+        _nameEvaluators[depth].Cancellation = cancellationToken;
         return _nameEvaluators[depth];
     }
 }
@@ -273,7 +274,7 @@ internal sealed class WorkbookResolver(CalcEngine engine) : ICalcResolver, IRunn
         CalcWorker.Current = w;
         try
         {
-            Evaluator evaluator = w.NameEvaluator(w.NameDepth);
+            Evaluator evaluator = w.NameEvaluator(w.NameDepth, engine.Cancellation);
             CalcValue value = evaluator.Evaluate(tree, new CalcCell(origin.Sheet, origin.Row, origin.Column));
             LimitHit |= evaluator.RecursionLimitHit || evaluator.RegexTimedOut;
             return value;
