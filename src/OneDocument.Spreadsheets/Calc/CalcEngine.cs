@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneDocument.Calc;
 using RecursiveAI.OneDocument.Diagnostics;
 
@@ -884,7 +885,8 @@ internal sealed partial class CalcEngine
 
     private bool EvalInline(CalcWorker w, int n)
     {
-        if (w.Stack.Count >= MaxInlineDepth)
+        // Each formula waiting for another is a level of this thread's stack, which may be small.
+        if (w.Stack.Count >= MaxInlineDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
             return false;
         }
@@ -932,7 +934,7 @@ internal sealed partial class CalcEngine
             return NoChange;
         }
 
-        Evaluator ev = (g.Flags[n] & (CalcGraph.FlagSpilling | CalcGraph.FlagArray)) != 0 ? w.Dynamic : w.Legacy;
+        Evaluator ev = w.For(legacy: (g.Flags[n] & (CalcGraph.FlagSpilling | CalcGraph.FlagArray)) == 0);
         // A formula can be evaluated inside the evaluation of another, so the outer one's mark is kept aside.
         bool outerLimit = WorkbookResolver.LimitHit;
         try

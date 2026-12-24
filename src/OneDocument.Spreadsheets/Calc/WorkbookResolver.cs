@@ -11,6 +11,7 @@ internal sealed class CalcWorker
 
     private readonly CalcEngine _engine;
     private readonly List<Evaluator> _nameEvaluators = [];
+    private readonly List<(Evaluator Legacy, Evaluator Dynamic)> _inlineEvaluators = [];
 
     public CalcWorker(CalcEngine engine)
     {
@@ -49,6 +50,24 @@ internal sealed class CalcWorker
 
     /// <summary>How deeply names are being evaluated inside each other.</summary>
     public int NameDepth { get; set; }
+
+    /// <summary>The evaluator for a formula. One that is calculated while another waits for its value needs evaluators of its own.</summary>
+    public Evaluator For(bool legacy)
+    {
+        int waiting = Stack.Count - 1;
+        if (waiting <= 0)
+        {
+            return legacy ? Legacy : Dynamic;
+        }
+
+        while (_inlineEvaluators.Count < waiting)
+        {
+            _inlineEvaluators.Add((_engine.NewEvaluator(legacy: true), _engine.NewEvaluator(legacy: false)));
+        }
+
+        (Evaluator implicitOne, Evaluator arrayOne) = _inlineEvaluators[waiting - 1];
+        return legacy ? implicitOne : arrayOne;
+    }
 
     public Evaluator NameEvaluator(int depth, CancellationToken cancellationToken)
     {

@@ -63,4 +63,21 @@ public sealed class CalcRunTimeReferenceTests
 
         Assert.True(result.CircularCells > 0);
     }
+
+    // INDIRECT formulas that read each other: each is calculated while the one that reads it waits, and that one then goes on.
+    [Fact]
+    public void TheWaitingFormulaGoesOnWhereItWas()
+    {
+        using Workbook workbook = Workbook.Create();
+        Worksheet sheet = workbook.Sheets[0];
+        sheet["A1"].Value = 1;
+        sheet["H1"].Formula = "100+INDIRECT(\"B1\")+SUM(ROW(A1),INDIRECT(\"C1\"))";
+        sheet["B1"].Formula = "10+INDIRECT(\"C1\")";
+        sheet["C1"].Formula = "INDIRECT(\"A1\")+2";
+
+        workbook.Recalculate();
+
+        Assert.Equal(13, sheet["B1"].Value.Number);
+        Assert.Equal(117, sheet["H1"].Value.Number);
+    }
 }
