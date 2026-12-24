@@ -39,8 +39,14 @@ internal sealed class CalcWorker
     /// <summary>Set when the formula being evaluated called a web function that was denied.</summary>
     public bool ServiceDenied { get; set; }
 
-    /// <summary>The formulas being evaluated inline, outermost first.</summary>
+    /// <summary>The formulas being evaluated inline or waiting to be evaluated again, outermost first.</summary>
     public List<int> Stack { get; } = [];
+
+    /// <summary>How many of <see cref="Stack"/> are waiting: those from here on are on the thread's stack now.</summary>
+    public int Base { get; set; }
+
+    /// <summary>The formula that would have gone too deep, or -1.</summary>
+    public int CutOff { get; set; } = -1;
 
     /// <summary>Formulas found to be part of a circular reference while inline.</summary>
     public HashSet<int> Circular { get; } = [];
@@ -54,7 +60,7 @@ internal sealed class CalcWorker
     /// <summary>The evaluator for a formula. One that is calculated while another waits for its value needs evaluators of its own.</summary>
     public Evaluator For(bool legacy)
     {
-        int waiting = Stack.Count - 1;
+        int waiting = Stack.Count - Base - 1;
         if (waiting <= 0)
         {
             return legacy ? Legacy : Dynamic;

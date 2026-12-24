@@ -732,7 +732,7 @@ internal sealed partial class CalcEngine
                 {
                     if (_state[n] == Dirty)
                     {
-                        EvalInline(main, n);
+                        EvalDeep(main, n);
                     }
                 }
             }
@@ -860,7 +860,8 @@ internal sealed partial class CalcEngine
     /// <returns>True when the cell was calculated just now, so its stored value should be read again.</returns>
     public bool ReadInline(CalcWorker w, int sheet, int row, int column)
     {
-        int n = _graph!.Find(sheet, row, column);
+        // Once a formula was cut off, the ones waiting for it are evaluated again later: what they still read here does not count.
+        int n = w.CutOff < 0 ? _graph!.Find(sheet, row, column) : -1;
         if (n < 0)
         {
             return false;
@@ -883,27 +884,53 @@ internal sealed partial class CalcEngine
         return false;
     }
 
+    // Calculates a formula and, before it, the ones it turns out to read. Each formula waiting for another is a level of this thread's
+    // stack, so only so many wait there. Where one more would, the whole run of them is given up and stays on the worker's list, the one
+    // cut off is calculated first and then the waiting ones again, the deepest first. None of them is written from a value not yet there,
+    // and a chain may be as long as the sheet.
+    private void EvalDeep(CalcWorker w, int root)
+    {
+        EvalInline(w, root);
+        while (w.CutOff >= 0 || w.Stack.Count > 0)
+        {
+            int next = w.CutOff;
+            w.CutOff = -1;
+            if (next < 0)
+            {
+                next = w.Stack[^1];
+                w.Stack.RemoveAt(w.Stack.Count - 1);
+                _state[next] = Dirty;
+            }
+
+            w.Base = w.Stack.Count;
+            if (_state[next] == Dirty)
+            {
+                EvalInline(w, next);
+            }
+        }
+
+        w.Base = 0;
+    }
+
     private bool EvalInline(CalcWorker w, int n)
     {
-        // Each formula waiting for another is a level of this thread's stack, which may be small.
-        if (w.Stack.Count >= MaxInlineDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        // The first level is always taken, so that each run gets further than the one before.
+        int depth = w.Stack.Count - w.Base;
+        if (depth >= MaxInlineDepth || (depth > 0 && !RuntimeHelpers.TryEnsureSufficientExecutionStack()))
         {
-            ReportTooDeep(w.Stack.Count > 0 ? w.Stack[^1] : n);
+            w.CutOff = n;
             return false;
         }
 
         _state[n] = Running;
         w.Stack.Add(n);
-        CalcValue v;
-        try
+        CalcValue v = EvalNode(w, n);
+        if (w.CutOff >= 0)
         {
-            v = EvalNode(w, n);
-        }
-        finally
-        {
-            w.Stack.RemoveAt(w.Stack.Count - 1);
+            return false; // It stays running on the list: reached again from further down, it is a circle.
         }
 
+        w.Stack.RemoveAt(w.Stack.Count - 1);
         _evaluated++;
         // With iterative calculation on, a circle found here keeps what one round gave instead of being cut to 0.
         if (w.Circular.Remove(n) && !_iterate)
@@ -973,17 +1000,6 @@ internal sealed partial class CalcEngine
         {
             WorkbookResolver.LimitHit = outerLimit;
         }
-    }
-
-    // The formula reads one that is not calculated here, so what it shows, and what reads it, may be out of date.
-    private void ReportTooDeep(int n)
-    {
-        CalcGraph.Decode(_graph!.Keys[n], out int s, out int r, out int c);
-        Worksheet ws = Book.Sheets[s];
-        LimitReached(ws, r, c);
-        _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
-            "Too many formulas reached through INDIRECT or OFFSET wait for each other; this one used a value that had not been calculated.",
-            DefectLocation.InCell(ws.Name, new CellAddress(r, c).ToString())));
     }
 
     private void LimitReached(Worksheet ws, int row, int column) => _result.LimitCells.Enqueue(ws.Name + "!" + new CellAddress(row, column));

@@ -101,21 +101,98 @@ public sealed class CalcRunTimeReferenceTests
         Assert.Equal(6, sheet["H3"].Value.Number);
     }
 
+    // A running total written with OFFSET, adding up downwards (from the row above) or upwards (from the row below). Upwards, each
+    // formula is calculated while the one that reads it waits.
+    private static Workbook RunningTotal(int rows, bool down, string add)
+    {
+        Workbook workbook = Workbook.Create();
+        Worksheet sheet = workbook.Sheets[0];
+        for (int i = 2; i <= rows + 1; i++)
+        {
+            sheet["B" + i].Value = 1;
+            sheet["C" + i].Formula = "OFFSET(C" + i + "," + (down ? "-1" : "1") + ",0)+" + add + "(B" + i + ")";
+        }
+
+        return workbook;
+    }
+
+    private static void AssertTotals(Worksheet sheet, int rows, bool down, int first)
+    {
+        for (int k = 1; k <= rows; k++)
+        {
+            int row = down ? k + 1 : rows + 2 - k;
+            Assert.Equal(first + k - 1, sheet["C" + row].Value.Number);
+        }
+    }
+
+    [Theory]
+    [InlineData(1000, true, 1)]
+    [InlineData(1000, false, 1)]
+    [InlineData(1000, false, 4)]
+    [InlineData(50000, true, 1)]
+    [InlineData(50000, true, 4)]
+    [InlineData(50000, false, 1)]
+    [InlineData(50000, false, 4)]
+    public void ARunningTotalOfAnyLengthAddsUp(int rows, bool down, int threads)
+    {
+        using Workbook workbook = RunningTotal(rows, down, "N");
+        Worksheet sheet = workbook.Sheets[0];
+        var options = new Calc.RecalcOptions { MaxDegreeOfParallelism = threads };
+
+        Calc.RecalcResult result = workbook.Recalculate(options);
+
+        Assert.Equal(0, result.CircularCells);
+        Assert.Empty(result.LimitCells);
+        AssertTotals(sheet, rows, down, 1);
+
+        sheet[down ? "B2" : "B" + (rows + 1)].Value = 11;
+        workbook.Recalculate(options);
+        AssertTotals(sheet, rows, down, 11);
+    }
+
     [Fact]
-    public void AChainTooDeepToFollowIsReported()
+    public void ACancelledLongChainIsFinishedByTheNextCall()
+    {
+        using var cancel = new CancellationTokenSource();
+        int calls = 0;
+        RecursiveAI.OneDocument.Calc.FunctionRegistry registry = RecursiveAI.OneDocument.Calc.FunctionRegistry.CreateDefault();
+        registry.AddCustom("STOP", 1, 1, args =>
+        {
+            if (++calls == 700)
+            {
+                cancel.Cancel();
+            }
+
+            return args[0];
+        });
+        using Workbook workbook = RunningTotal(1000, false, "STOP");
+        var options = new Calc.RecalcOptions { Functions = registry, MaxDegreeOfParallelism = 1 };
+
+        Assert.ThrowsAny<OperationCanceledException>(() => workbook.Recalculate(options, cancel.Token));
+        workbook.Recalculate(options);
+
+        AssertTotals(workbook.Sheets[0], 1000, false, 1);
+    }
+
+    [Theory]
+    [InlineData(50)]
+    [InlineData(1000)]
+    public void ALongCircleThroughOffsetIsReportedAsOne(int rows)
     {
         using Workbook workbook = Workbook.Create();
         Worksheet sheet = workbook.Sheets[0];
-        for (int i = 1; i <= 300; i++)
+        for (int i = 1; i < rows; i++)
         {
-            sheet["B" + i].Formula = "INDIRECT(\"B" + (i + 1) + "\")+1";
+            sheet["A" + i].Formula = "OFFSET(A" + i + ",1,0)+1";
         }
 
-        sheet["B301"].Value = 0;
+        sheet["A" + rows].Formula = "OFFSET(A" + rows + "," + (1 - rows) + ",0)+1";
+        sheet["B1"].Formula = "A1+7";
 
         Calc.RecalcResult result = workbook.Recalculate();
 
-        Assert.NotEqual(300, sheet["B1"].Value.Number);
-        Assert.NotEmpty(result.LimitCells);
+        Assert.Equal(rows, result.CircularCells);
+        Assert.All(Enumerable.Range(1, rows), i => Assert.Equal(0, sheet["A" + i].Value.Number));
+        Assert.Equal(7, sheet["B1"].Value.Number);
     }
 }
