@@ -83,10 +83,11 @@ public static class DocumentRenderer
         try
         {
             using var writer = new DisplayListPdfWriter(destination, pdfOptions, images);
+            var charts = new RecursiveAI.OneDocument.Charts.ChartCache();
             foreach (LayoutPage page in layout.Pages)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                DisplayList list = LayoutPainter.Paint(page, paint);
+                DisplayList list = LayoutPainter.Paint(page, paint, charts);
                 var setup = new PdfPageSetup(page.Width * LayoutPainter.PixelsPerPoint, page.Height * LayoutPainter.PixelsPerPoint);
                 writer.AddPage(list, setup, cancellationToken);
             }

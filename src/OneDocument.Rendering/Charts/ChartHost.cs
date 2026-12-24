@@ -239,10 +239,11 @@ public static class ChartHost
     }
 }
 
-// The charts of one rendering. A part is read once however many frames show it. What is kept is bounded, so a file with many large
+// The charts of one output call (a PDF, an export, one painted page), never kept on a layout: painting a layout again starts
+// afresh, and pages painted on several threads share nothing. A part is read once however many frames show it. What is kept is bounded, so a file with many large
 // charts does not hold them all at once; reading again a chart that did not fit is bounded too, so such a file cannot take time
 // without end. Sizes are counted in cached points, plus the part's bytes and a floor per chart.
-internal sealed class ChartCache(IOpcPackage package, long heldLimit = 8_000_000, long rereadLimit = 64_000_000)
+internal sealed class ChartCache(long heldLimit = 8_000_000, long rereadLimit = 64_000_000)
 {
     internal const string RereadLimitNote = "chart.reread-limit";
     internal const string RereadLimitMessage = "The file's charts are too large to keep and are shown too often to read again for each frame; a chart is left out.";
@@ -256,7 +257,7 @@ internal sealed class ChartCache(IOpcPackage package, long heldLimit = 8_000_000
     public int Reads { get; private set; }
 
     // The chart a relationship id of the source part names; null when there is none to draw. `refused` says the limit is why.
-    public ChartPart? Load(string sourcePartName, string relationshipId, out bool refused)
+    public ChartPart? Load(IOpcPackage package, string sourcePartName, string relationshipId, out bool refused)
     {
         refused = false;
         if (ChartHost.PartNameOf(package, sourcePartName, relationshipId) is not { } name)

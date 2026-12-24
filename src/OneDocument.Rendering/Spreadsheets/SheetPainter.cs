@@ -39,8 +39,11 @@ internal sealed class SheetPainter
     private double _bodyTop;
     private ConditionalResults _cf = null!;
 
-    private SheetPainter(SheetLayoutDocument doc, SheetPage page)
+    private readonly RecursiveAI.OneDocument.Charts.ChartCache _charts;
+
+    private SheetPainter(SheetLayoutDocument doc, SheetPage page, RecursiveAI.OneDocument.Charts.ChartCache charts)
     {
+        _charts = charts;
         _ctx = doc.Context;
         _page = page;
         _plan = page.Plan;
@@ -53,9 +56,9 @@ internal sealed class SheetPainter
         _owner = (uint)(page.Index % 4000) << 20;
     }
 
-    public static DisplayList Paint(SheetLayoutDocument doc, SheetPage page)
+    public static DisplayList Paint(SheetLayoutDocument doc, SheetPage page, RecursiveAI.OneDocument.Charts.ChartCache charts)
     {
-        var painter = new SheetPainter(doc, page);
+        var painter = new SheetPainter(doc, page, charts);
         painter.Run();
         return painter._list;
     }
@@ -1251,7 +1254,7 @@ internal sealed class SheetPainter
             c = new DrawingContext(new ColorResolver(_ctx.DrawingTheme), _ctx.Images, ImageBytes, drawingPart) { Tagged = Tagged, Fonts = _ctx.Fonts, ImagePart = ImagePartName };
             c.ChartPainter = (rel, list, x, y, w, h) =>
             {
-                if (_ctx.Charts.Load(drawingPart, rel, out bool refused) is not { } chart)
+                if (_charts.Load(package, drawingPart, rel, out bool refused) is not { } chart)
                 {
                     if (refused)
                     {

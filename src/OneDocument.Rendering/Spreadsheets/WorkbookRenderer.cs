@@ -33,7 +33,7 @@ public static class WorkbookRenderer
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(page);
-        return SheetPainter.Paint(layout, page);
+        return SheetPainter.Paint(layout, page, new RecursiveAI.OneDocument.Charts.ChartCache());
     }
 
     /// <summary>Lays a workbook out and writes it as a PDF.</summary>
@@ -90,10 +90,11 @@ public static class WorkbookRenderer
                 writer.AddPage(blank, new PdfPageSetup(612 * 96.0 / 72, 792 * 96.0 / 72), cancellationToken);
             }
 
+            var charts = new RecursiveAI.OneDocument.Charts.ChartCache();
             foreach (SheetPage page in layout.Pages)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                DisplayList list = Paint(layout, page);
+                DisplayList list = SheetPainter.Paint(layout, page, charts);
                 writer.AddPage(list, new PdfPageSetup(page.Width * LayoutPainter.PixelsPerPoint, page.Height * LayoutPainter.PixelsPerPoint), cancellationToken);
             }
 

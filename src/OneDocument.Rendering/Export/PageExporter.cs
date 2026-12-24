@@ -355,6 +355,7 @@ public static class PageExporter
     private sealed class DocumentPages : PageSource
     {
         private readonly LayoutDocument _layout;
+        private readonly RecursiveAI.OneDocument.Charts.ChartCache _charts = new();
         private readonly PaintOptions _paint;
 
         public DocumentPages(Document document, PageExportOptions opt, bool tagged)
@@ -372,7 +373,7 @@ public static class PageExporter
         public override (double Width, double Height) Size(int index) =>
             (_layout.Pages[index].Width * LayoutPainter.PixelsPerPoint, _layout.Pages[index].Height * LayoutPainter.PixelsPerPoint);
 
-        public override DisplayList Paint(int index) => LayoutPainter.Paint(_layout.Pages[index], _paint);
+        public override DisplayList Paint(int index) => LayoutPainter.Paint(_layout.Pages[index], _paint, _charts);
 
         protected override void CollectNotes()
         {
@@ -396,6 +397,7 @@ public static class PageExporter
     private sealed class WorkbookPages : PageSource
     {
         private readonly SheetLayoutDocument _layout;
+        private readonly RecursiveAI.OneDocument.Charts.ChartCache _charts = new();
 
         public WorkbookPages(Workbook workbook, PageExportOptions opt, bool tagged)
         {
@@ -415,7 +417,7 @@ public static class PageExporter
         {
             if (_layout.Pages.Count > 0)
             {
-                return WorkbookRenderer.Paint(_layout, _layout.Pages[index]);
+                return SheetPainter.Paint(_layout, _layout.Pages[index], _charts);
             }
 
             var blank = new DisplayList();

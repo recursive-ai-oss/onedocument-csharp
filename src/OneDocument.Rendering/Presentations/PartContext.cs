@@ -46,7 +46,7 @@ internal sealed class PartContext
         Drawing.FramePainter = PaintFrame;
         Drawing.ChartPainter = (rel, list, x, y, w, h) =>
         {
-            if (session.Charts.Load(part.PartName, rel, out bool refused) is not { } chart)
+            if (session.Charts.Load(part.Owner.Package, part.PartName, rel, out bool refused) is not { } chart)
             {
                 if (refused)
                 {

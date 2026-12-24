@@ -57,15 +57,18 @@ public static class LayoutPainter
     /// <param name="options">Tagging and language; null for the defaults.</param>
     /// <returns>A finished display list the size of the page in CSS pixels.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="page"/> is null.</exception>
-    public static DisplayList Paint(LayoutPage page, PaintOptions? options = null)
+    public static DisplayList Paint(LayoutPage page, PaintOptions? options = null) => Paint(page, options, new RecursiveAI.OneDocument.Charts.ChartCache());
+
+    // For an output of several pages, which reads each chart once: the cache belongs to that one call.
+    internal static DisplayList Paint(LayoutPage page, PaintOptions? options, RecursiveAI.OneDocument.Charts.ChartCache charts)
     {
         ArgumentNullException.ThrowIfNull(page);
-        var painter = new PagePainter(options ?? new PaintOptions());
+        var painter = new PagePainter(options ?? new PaintOptions(), charts);
         painter.Paint(page);
         return painter.List;
     }
 
-    private sealed class PagePainter(PaintOptions options)
+    private sealed class PagePainter(PaintOptions options, RecursiveAI.OneDocument.Charts.ChartCache charts)
     {
         private const double K = PixelsPerPoint;
         private uint _owner;
@@ -87,7 +90,7 @@ public static class LayoutPainter
                 c.Fonts = sources.Layout?.Fonts;
                 c.ChartPainter = (rel, list, x, y, w, h) =>
                 {
-                    if (sources.Chart(rel, out bool refused) is not { } chart)
+                    if (sources.Chart(charts, rel, out bool refused) is not { } chart)
                     {
                         if (refused)
                         {
