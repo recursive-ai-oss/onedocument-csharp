@@ -25,17 +25,42 @@ internal static class Pml
             return null;
         }
 
-        foreach (MarkupNode c in parent.Node.ChildElements)
+        // A name that is not there is looked for through every child: a text body of thousands of paragraphs is asked for its list
+        // style once per paragraph. Past the first few children the answer is remembered until the next edit, as the typed views do.
+        int seen = 0;
+        MarkupNode c = parent.Node.FirstChild;
+        for (; !c.IsNull && seen < MarkupDocument.ChildScanBudget; c = c.NextSibling, seen++)
         {
-            var r = new MarkupRef(c);
-            if (r.Namespace == ns && c.LocalNameString == local)
+            if (Is(c, ns, local))
             {
-                return r;
+                return new MarkupRef(c);
             }
         }
 
-        return null;
+        if (c.IsNull)
+        {
+            return null;
+        }
+
+        if (!parent.Node.TryGetChildLookup(Tag(ns), local, out MarkupNode found))
+        {
+            while (!c.IsNull && !Is(c, ns, local))
+            {
+                c = c.NextSibling;
+            }
+
+            found = c;
+            parent.Node.RememberChild(Tag(ns), local, found);
+        }
+
+        return found.IsNull ? null : new MarkupRef(found);
     }
+
+    // Apart from the tags of other lookups, which match names their own way (the typed views use the namespace, layout -1).
+    private static int Tag(SchemaNamespace ns) => -2 - (int)ns;
+
+    private static bool Is(MarkupNode c, SchemaNamespace ns, string local) =>
+        c.Kind == MarkupNodeKind.Element && new MarkupRef(c).Namespace == ns && c.LocalNameString == local;
 
     public static MarkupRef? P(MarkupRef parent, string local) => Child(parent, SchemaNamespace.Presentation, local);
 

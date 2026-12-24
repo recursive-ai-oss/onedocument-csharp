@@ -173,4 +173,22 @@ public class PresentationFindReplaceTests
             Assert.Equal("e-e-e-e-e", slide.Shapes[^1].TextBody!.Text);
         }
     }
+
+    // A text body without a list style is asked for one once per paragraph, by redaction among others.
+    [Fact]
+    public void ResolvingTheFormatOfEveryParagraphTakesWorkInProportionToTheirNumber() =>
+        Growth.AssertLinear(1000, count =>
+        {
+            string paragraphs = string.Concat(Enumerable.Repeat("<a:p><a:r><a:t>a</a:t></a:r></a:p>", count));
+            var (deck, slide) = Deck(string.Empty);
+            Decks.AddShapeXml(slide, Shape.Replace("<a:lstStyle/>", string.Empty, StringComparison.Ordinal).Replace("{0}", paragraphs, StringComparison.Ordinal));
+            TextBody body = slide.Shapes[^1].TextBody!;
+            return () =>
+            {
+                foreach (TextParagraph paragraph in body.Paragraphs)
+                {
+                    _ = paragraph.ResolveFormat();
+                }
+            };
+        });
 }

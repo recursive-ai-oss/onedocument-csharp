@@ -39,6 +39,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - HTML import now uses RecursiveAI.OneHtml 1.14.0 (was 1.5.1). Documents made from HTML change where the old version departed from HTML and CSS: relative font sizes are no longer applied twice to text inside headings and other elements; list items follow the alignment around them; `font` shorthands with a percentage size, media queries with viewport units and legacy `-webkit-` properties are honoured; text with `font-size: 0` is kept at 1 point; a percentage `line-height` becomes a minimum line height instead of a multiple; form control text kept with `HtmlSanitization.KeepInert` gets the font of a browser's controls.
 - Replacing text took time with the square of the number of matches in one paragraph (`.docx` and `.pptx`) or in one rich-text cell (`.xlsx`): 4,000 matches in a file of 3 KB ran for more than 100 seconds. It now grows in line with the matches. The files written are the same as before.
 - A page header or footer was laid out from the start for every page, so a long header in a document of many pages took minutes and gigabytes. A header or footer paragraph without fields or drawings is now laid out once.
+- Redacting a `.pptx` with thousands of paragraphs in one shape took time and memory with the square of their number: a file of under 10 KB ran for more than two minutes. It now grows in line with the paragraphs, and what is removed is unchanged.
 
 ## [1.0.4] - 2026-12-24
 
