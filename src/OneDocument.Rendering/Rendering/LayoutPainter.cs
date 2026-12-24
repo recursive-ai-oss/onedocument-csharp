@@ -92,6 +92,11 @@ public static class LayoutPainter
                         return false;
                     }
 
+                    foreach (RecursiveAI.OneDocument.Charts.ChartNote cut in chart.Chart.Notes.Where(static n => n.Code == RecursiveAI.OneDocument.Charts.ChartReader.PointsCut))
+                    {
+                        captured.Note(cut.Code, cut.Message);
+                    }
+
                     RecursiveAI.OneDocument.Charts.ChartHost.Paint(list, chart.Chart, x, y, w, h, chart.Theme, sources.Layout?.Fonts);
                     return true;
                 };

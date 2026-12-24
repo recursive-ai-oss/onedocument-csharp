@@ -48,6 +48,11 @@ internal sealed class PartContext
                 return false;
             }
 
+            foreach (Charts.ChartNote cut in chart.Chart.Notes.Where(static n => n.Code == Charts.ChartReader.PointsCut))
+            {
+                Drawing!.Note(cut.Code, cut.Message);
+            }
+
             Charts.ChartHost.Paint(list, chart.Chart, x, y, w, h, chart.Theme, session.Fonts);
             return true;
         };

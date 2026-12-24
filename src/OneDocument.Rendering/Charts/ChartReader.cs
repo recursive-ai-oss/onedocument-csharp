@@ -14,6 +14,42 @@ public static class ChartReader
 {
     private const int MaxPoints = 2_000_000;
 
+    // What all the caches of one chart may hold together: a count is one attribute, and every series has its own.
+    private const int MaxChartPoints = 4_000_000;
+
+    private sealed class PointBudget(ChartSpace space)
+    {
+        private int _left = MaxChartPoints;
+        private bool _noted;
+
+        public int Take(int wanted)
+        {
+            int granted = Math.Min(wanted, _left);
+            _left -= granted;
+            if (granted < wanted && !_noted)
+            {
+                _noted = true;
+                space.Notes.Add(new ChartNote(PointsCut, "The chart's series hold more than 4,000,000 points together; the points past that are not drawn."));
+            }
+
+            return granted;
+        }
+
+        // Lengthens the list up to the point at idx, as far as the budget goes.
+        public bool Reach<T>(List<T> list, int idx)
+        {
+            for (int i = Take(Math.Max(0, idx + 1 - list.Count)); i > 0; i--)
+            {
+                list.Add(default!);
+            }
+
+            return idx < list.Count;
+        }
+    }
+
+    /// <summary>The note a chart carries when its data was cut.</summary>
+    internal const string PointsCut = "chart.points-cut";
+
     // Each level of categories is a level of the tree a treemap or sunburst draws by recursion, and each holds every point.
     private static void CheckLevels(int levels) =>
         OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), OfficeLimits.DefaultMaxRecursionDepth, levels);
@@ -440,6 +476,8 @@ public static class ChartReader
 
     private sealed class ClassicReader(ChartSpace space)
     {
+        private readonly PointBudget _points = new(space);
+
         public void Read(MarkupNode root)
         {
             Nesting.Check();
@@ -719,7 +757,7 @@ public static class ChartReader
             return g;
         }
 
-        private static ChartSeries Series(MarkupNode ser, ChartGroup group)
+        private ChartSeries Series(MarkupNode ser, ChartGroup group)
         {
             var s = new ChartSeries
             {
@@ -741,19 +779,19 @@ public static class ChartReader
                 switch (c.LocalNameString)
                 {
                     case "cat":
-                        s.Categories = Data(c);
+                        s.Categories = Data(c, _points);
                         break;
                     case "val":
-                        s.Values = Data(c);
+                        s.Values = Data(c, _points);
                         break;
                     case "xVal":
-                        s.XValues = Data(c);
+                        s.XValues = Data(c, _points);
                         break;
                     case "yVal":
-                        s.Values = Data(c);
+                        s.Values = Data(c, _points);
                         break;
                     case "bubbleSize":
-                        s.BubbleSizes = Data(c);
+                        s.BubbleSizes = Data(c, _points);
                         break;
                     case "marker":
                         s.Marker = Marker(c);
@@ -790,7 +828,7 @@ public static class ChartReader
             return s;
         }
 
-        private static ChartErrorBars ErrBars(MarkupNode c)
+        private ChartErrorBars ErrBars(MarkupNode c)
         {
             var e = new ChartErrorBars
             {
@@ -805,9 +843,9 @@ public static class ChartReader
             Fill(Child(c, "minus"), e.Minus);
             return e;
 
-            static void Fill(MarkupNode holder, List<double?> into)
+            void Fill(MarkupNode holder, List<double?> into)
             {
-                ChartData? d = Data(holder);
+                ChartData? d = Data(holder, _points);
                 if (d is { IsNumeric: true })
                 {
                     into.AddRange(d.Numbers);
@@ -848,7 +886,7 @@ public static class ChartReader
         }
 
         // c:cat, c:val, c:xVal ... : numRef/numLit/strRef/strLit/multiLvlStrRef.
-        internal static ChartData? Data(MarkupNode holder)
+        private static ChartData? Data(MarkupNode holder, PointBudget points)
         {
             if (holder.IsNull)
             {
@@ -866,21 +904,16 @@ public static class ChartReader
                     MarkupNode cache = n == "numRef" ? Child(c, "numCache") : c;
                     d.FormatCode = Child(cache, "formatCode") is { IsNull: false } fc ? fc.InnerText : null;
                     int count = Math.Clamp(Int(Val(cache, "ptCount")) ?? 0, 0, MaxPoints);
-                    for (int i = 0; i < count; i++)
-                    {
-                        d.Numbers.Add(null);
-                    }
+                    points.Reach(d.Numbers, count - 1);
 
                     foreach (MarkupNode pt in Children(cache, "pt"))
                     {
                         if (Int(pt.GetAttribute("idx")) is { } idx && idx >= 0 && idx < MaxPoints)
                         {
-                            while (d.Numbers.Count <= idx)
+                            if (points.Reach(d.Numbers, idx))
                             {
-                                d.Numbers.Add(null);
+                                d.Numbers[idx] = Dbl(Child(pt, "v").InnerText.Trim());
                             }
-
-                            d.Numbers[idx] = Dbl(Child(pt, "v").InnerText.Trim());
                         }
                     }
 
@@ -890,7 +923,7 @@ public static class ChartReader
                 if (n is "strRef" or "strLit")
                 {
                     d.Reference = n == "strRef" ? Child(c, "f").InnerText : null;
-                    ReadStrings(n == "strRef" ? Child(c, "strCache") : c, d.Strings);
+                    ReadStrings(n == "strRef" ? Child(c, "strCache") : c, d.Strings, points);
                     return d;
                 }
 
@@ -903,21 +936,16 @@ public static class ChartReader
                     foreach (MarkupNode lvl in Children(cache, "lvl"))
                     {
                         var list = new List<string?>();
-                        for (int i = 0; i < count; i++)
-                        {
-                            list.Add(null);
-                        }
+                        points.Reach(list, count - 1);
 
                         foreach (MarkupNode pt in Children(lvl, "pt"))
                         {
                             if (Int(pt.GetAttribute("idx")) is { } idx && idx >= 0 && idx < MaxPoints)
                             {
-                                while (list.Count <= idx)
+                                if (points.Reach(list, idx))
                                 {
-                                    list.Add(null);
+                                    list[idx] = Child(pt, "v").InnerText;
                                 }
-
-                                list[idx] = Child(pt, "v").InnerText;
                             }
                         }
 
@@ -938,24 +966,19 @@ public static class ChartReader
             return null;
         }
 
-        private static void ReadStrings(MarkupNode cache, List<string?> into)
+        private static void ReadStrings(MarkupNode cache, List<string?> into, PointBudget points)
         {
             int count = Math.Clamp(Int(Val(cache, "ptCount")) ?? 0, 0, MaxPoints);
-            for (int i = 0; i < count; i++)
-            {
-                into.Add(null);
-            }
+            points.Reach(into, count - 1);
 
             foreach (MarkupNode pt in Children(cache, "pt"))
             {
                 if (Int(pt.GetAttribute("idx")) is { } idx && idx >= 0 && idx < MaxPoints)
                 {
-                    while (into.Count <= idx)
+                    if (points.Reach(into, idx))
                     {
-                        into.Add(null);
+                        into[idx] = Child(pt, "v").InnerText;
                     }
-
-                    into[idx] = Child(pt, "v").InnerText;
                 }
             }
         }
@@ -1017,6 +1040,7 @@ public static class ChartReader
     private sealed class ExtendedReader(ChartSpace space)
     {
         private readonly Dictionary<string, ExData> _data = [];
+        private readonly PointBudget _points = new(space);
 
         private sealed class ExData
         {
@@ -1041,7 +1065,7 @@ public static class ChartReader
                         continue;
                     }
 
-                    ChartData data = Dim(dim, n == "numDim");
+                    ChartData data = Dim(dim, n == "numDim", _points);
                     if (n == "strDim")
                     {
                         ex.Categories ??= data;
@@ -1105,7 +1129,7 @@ public static class ChartReader
         }
 
         // cx:strDim / cx:numDim: cx:f, then cx:lvl (ptCount, formatCode, name) with cx:pt idx.
-        private static ChartData Dim(MarkupNode dim, bool numeric)
+        private static ChartData Dim(MarkupNode dim, bool numeric, PointBudget points)
         {
             var d = new ChartData { IsNumeric = numeric, Reference = Child(dim, "f").InnerText };
             bool firstLevel = true;
@@ -1114,6 +1138,7 @@ public static class ChartReader
                 int count = Math.Clamp(Int(lvl.GetAttribute("ptCount")) ?? 0, 0, MaxPoints);
                 var strings = new List<string?>();
                 var nums = new List<double?>();
+                count = points.Take(count);
                 for (int i = 0; i < count; i++)
                 {
                     strings.Add(null);
@@ -1124,10 +1149,15 @@ public static class ChartReader
                 {
                     if (Int(pt.GetAttribute("idx")) is { } idx && idx >= 0 && idx < MaxPoints)
                     {
-                        while (strings.Count <= idx)
+                        for (int i = points.Take(Math.Max(0, idx + 1 - strings.Count)); i > 0; i--)
                         {
                             strings.Add(null);
                             nums.Add(null);
+                        }
+
+                        if (idx >= strings.Count)
+                        {
+                            continue;
                         }
 
                         string text = pt.InnerText;

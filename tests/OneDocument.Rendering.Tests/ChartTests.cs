@@ -15,6 +15,17 @@ public sealed class ChartTests
 
     private static ChartSpace Read(string name) => ChartReader.Read(Encoding.UTF8.GetBytes(Sample(name).Xml), name);
 
+    [Fact]
+    public void TheSeriesOfOneChartShareOneBudgetOfPoints()
+    {
+        string series = "<c:ser><c:val><c:numRef><c:numCache><c:ptCount val=\"2000000\"/><c:pt idx=\"1999999\"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>";
+        ChartSpace chart = ChartReader.Read(Encoding.UTF8.GetBytes("<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart><c:plotArea><c:barChart>" +
+            string.Concat(Enumerable.Repeat(series, 5)) + "</c:barChart></c:plotArea></c:chart></c:chartSpace>"));
+        Assert.Equal(4_000_000, chart.Groups.Sum(g => g.Series.Sum(s => s.Values?.Numbers.Count ?? 0)));
+        Assert.Equal(1, chart.Groups[0].Series[1].Values!.Numbers[^1]);
+        Assert.Single(chart.Notes, n => n.Code == "chart.points-cut");
+    }
+
     [Theory]
     [MemberData(nameof(Names))]
     public void EverySampleReadsAndKeepsItsBytes(string name)
