@@ -44,7 +44,7 @@ internal sealed partial class RenderSession
     }
 
     // What one shape of a layout or master costs for every slide it is painted on.
-    private const int BackdropShapeCost = 4096;
+    private const int BackdropShapeCost = 2048;
 
     private readonly RepeatBudget _repeats;
     private readonly Dictionary<string, int> _backdropShapes = new(StringComparer.OrdinalIgnoreCase);

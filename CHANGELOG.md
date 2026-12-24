@@ -65,7 +65,7 @@ Time and memory now grow in line with the file, unless a limit is named.
 These end in `OfficeLimitException`, which names the limit to raise. We found no ordinary file that comes near them.
 
 - `.doc` files that name one long list of paragraph properties from hundreds of thousands of paragraphs (`MaxExpansionRatio`).
-- `.odt` files that repeat one tracked deletion thousands of times, saving a workbook as `.ods`, HTML or Markdown when one long text in many cells adds up to more than the limit, and decks whose masters and layouts put more than about 262,000 shapes on all slides together (`MaxAllocationBytes`).
+- `.odt` files that repeat one tracked deletion thousands of times, saving a workbook as `.ods`, HTML or Markdown when one long text in many cells adds up to more than the limit, and decks whose masters and layouts put more than about 524,000 shapes on all slides together (`MaxAllocationBytes`).
 
 ### Still slow
 
