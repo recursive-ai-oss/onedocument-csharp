@@ -69,4 +69,33 @@ public sealed class LayoutWorkTests
         Assert.InRange(layout.Pages.Count, pages - 1, shape == "lists" ? pages * 2 : pages + 1);
         return allocated;
     }
+
+    // A header is on every page. What looks the same on each is formatted once; a page number is formatted for each.
+    [Fact]
+    public void TheParagraphsOfAHeaderThatLookTheSameOnEveryPageAreFormattedOnce()
+    {
+        const int Pages = 40;
+        const int Paragraphs = 200;
+        string header = "<w:p><w:r><w:t xml:space=\"preserve\">Page </w:t></w:r><w:fldSimple w:instr=\" PAGE \"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>" +
+            string.Concat(Enumerable.Repeat(TestDocx.P("h"), Paragraphs));
+        byte[] bytes = PageDocs.Build(
+            string.Concat(Enumerable.Repeat("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>", Pages - 1)),
+            PageDocs.Sect(PageDocs.Ref("header", "default", "header1.xml")),
+            [("header1.xml", PageDocs.Story("hdr", header))]);
+        using Document document = Document.Open(new MemoryStream(bytes));
+
+        long before = LayoutEngine.StoryParagraphsFormatted;
+        LayoutDocument layout = LayoutEngine.Layout(document, new LayoutOptions { Fonts = Fonts }, TestContext.Current.CancellationToken);
+        long formatted = LayoutEngine.StoryParagraphsFormatted - before;
+
+        int pages = layout.Pages.Count;
+        Assert.InRange(pages, Pages - 1, Pages);
+        Assert.InRange(formatted, Paragraphs + pages, 4 * (Paragraphs + pages)); // a layout takes a few passes at most
+        for (int i = 0; i < pages; i++)
+        {
+            List<string> texts = [.. layout.Pages[i].Children.OfType<LayoutParagraph>().Where(p => p.Story == LayoutStory.Header).Select(p => p.Text)];
+            Assert.Equal(Paragraphs + 1, texts.Count);
+            Assert.Equal("Page " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), texts[0]);
+        }
+    }
 }

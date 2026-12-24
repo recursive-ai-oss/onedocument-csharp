@@ -109,6 +109,10 @@ public static partial class LayoutEngine
     }
 
     // The page-by-page placement state. Page set-up (section geometry, headers and footers, columns, decorations) is in Pages/Flow.Pages.cs.
+    // Counts the header and footer paragraphs formatted on this thread, for the test that bounds the work.
+    [ThreadStatic]
+    internal static long StoryParagraphsFormatted;
+
     private sealed partial class Flow(LayoutContext ctx, LayoutOptions options, PageTotals? totals, bool probe)
     {
         private readonly List<LayoutPage> _pages = [];

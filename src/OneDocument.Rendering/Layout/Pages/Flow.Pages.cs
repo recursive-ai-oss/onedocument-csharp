@@ -443,7 +443,27 @@ public static partial class LayoutEngine
             ctx.PageFields = state;
             try
             {
-                CollectStory(story.Blocks(), list, width, 0);
+                foreach (StorySlot slot in StoryOf(story, width))
+                {
+                    if (slot.Same is { } same)
+                    {
+                        list.Add(same);
+                    }
+                    else if (slot.Block is Paragraph p)
+                    {
+                        StoryParagraphsFormatted++;
+                        FormattedParagraph fp = ParagraphFormatter.Format(p, ctx, width);
+                        list.Add(fp);
+                        if (slot.LooksAlike)
+                        {
+                            slot.Same = fp;
+                        }
+                    }
+                    else
+                    {
+                        ctx.NoteOnce("layout.table-skipped", "layout.table-skipped", "Tables are not laid out yet; their content is left out of the pages.", slot.Block);
+                    }
+                }
             }
             finally
             {
@@ -454,24 +474,66 @@ public static partial class LayoutEngine
             return list;
         }
 
-        private void CollectStory(IEnumerable<BlockElement> elements, List<FormattedParagraph> into, double width, int depth)
+        // A paragraph (or a table, which is only reported) of a header or footer. LooksAlike: the paragraph comes out the same on every
+        // page, so its lines, once cut, are kept in Same.
+        private sealed class StorySlot(BlockElement block)
+        {
+            public readonly BlockElement Block = block;
+            public readonly bool LooksAlike = block is Paragraph p && IsSameOnEveryPage(p.Markup.Node);
+            public FormattedParagraph? Same;
+        }
+
+        // A header or footer is on every page of its sections, so reading and formatting all of it for each page would cost its size
+        // times the pages. It is read once for each text width in a pass, and a paragraph is formatted again for a page only where its
+        // outcome can differ from page to page.
+        private readonly Dictionary<(string Part, double Width), List<StorySlot>> _storySlots = [];
+
+        private List<StorySlot> StoryOf(HeaderFooter story, double width)
+        {
+            if (_storySlots.TryGetValue((story.PartName, width), out List<StorySlot>? known))
+            {
+                return known;
+            }
+
+            var slots = new List<StorySlot>();
+            CollectStory(story.Blocks(), slots, 0);
+            _storySlots[(story.PartName, width)] = slots;
+            return slots;
+        }
+
+        private static void CollectStory(IEnumerable<BlockElement> elements, List<StorySlot> into, int depth)
         {
             Nesting.Check();
             foreach (BlockElement b in elements)
             {
                 switch (b)
                 {
-                    case Paragraph p:
-                        into.Add(ParagraphFormatter.Format(p, ctx, width));
+                    case Paragraph or Table:
+                        into.Add(new StorySlot(b));
                         break;
                     case BlockContentControl cc when depth < 16:
-                        CollectStory(cc.Content.Blocks(), into, width, depth + 1);
-                        break;
-                    case Table:
-                        ctx.NoteOnce("layout.table-skipped", "layout.table-skipped", "Tables are not laid out yet; their content is left out of the pages.", b);
+                        CollectStory(cc.Content.Blocks(), into, depth + 1);
                         break;
                 }
             }
+        }
+
+        // A field may show the page's number or text from the page. A drawing may be a text box that holds such a field, and is left to
+        // be formatted each time as well.
+        private static bool IsSameOnEveryPage(MarkupNode element)
+        {
+            Nesting.Check();
+            foreach (MarkupNode child in element.ChildElements)
+            {
+                ReadOnlySpan<byte> name = child.LocalName;
+                if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8) || name.SequenceEqual("fldSimple"u8) || name.SequenceEqual("drawing"u8) ||
+                    name.SequenceEqual("pict"u8) || name.SequenceEqual("object"u8) || name.SequenceEqual("AlternateContent"u8) || !IsSameOnEveryPage(child))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static double StoryHeight(List<FormattedParagraph> fps)
@@ -593,44 +655,59 @@ public static partial class LayoutEngine
         // A text watermark in the header (see Watermarks): one diagonal string centred in the text area, behind the text.
         private void AddWatermark(LayoutPage page, HeaderFooter header, SectionGeometry geo, LayoutRect area)
         {
-            foreach (BlockElement b in header.Blocks())
+            if (WatermarkOf(header) is not { } spec)
             {
-                if (b is not Paragraph p)
-                {
-                    continue;
-                }
-
-                if (FindWatermark(p.Markup.Node, 0) is not { } spec)
-                {
-                    continue;
-                }
-
-                FontMatch? font = ctx.ResolveFont(spec.Family, spec.Bold, spec.Italic);
-                if (font is null || DecorationText.Shape(spec.Text, font.Face, 100) is not { } probeShape || probeShape.Width <= 0)
-                {
-                    return;
-                }
-
-                // The shape's width is the text's width: the text path is scaled to fill it.
-                double size = Math.Clamp(100 * spec.ShapeWidth / probeShape.Width, 6, 600);
-                (GlyphData g, double w) = DecorationText.Shape(spec.Text, font.Face, size)!.Value;
-                double cx = area.X + (area.Width / 2);
-                double cy = area.Y + (area.Height / 2);
-                page.Add(new LayoutDecoration(LayoutDecorationKind.Watermark)
-                {
-                    Bounds = new LayoutRect(cx - (w / 2), cy - (size / 2), w, size),
-                    Text = spec.Text,
-                    Baseline = cy + (size * 0.35),
-                    Rotation = spec.Rotation,
-                    FontSize = size,
-                    Color = spec.Color,
-                    Opacity = spec.Opacity,
-                    Face = font.Face,
-                    Glyphs = g,
-                });
-                _ = geo;
                 return;
             }
+
+            FontMatch? font = ctx.ResolveFont(spec.Family, spec.Bold, spec.Italic);
+            if (font is null || DecorationText.Shape(spec.Text, font.Face, 100) is not { } probeShape || probeShape.Width <= 0)
+            {
+                return;
+            }
+
+            // The shape's width is the text's width: the text path is scaled to fill it.
+            double size = Math.Clamp(100 * spec.ShapeWidth / probeShape.Width, 6, 600);
+            (GlyphData g, double w) = DecorationText.Shape(spec.Text, font.Face, size)!.Value;
+            double cx = area.X + (area.Width / 2);
+            double cy = area.Y + (area.Height / 2);
+            page.Add(new LayoutDecoration(LayoutDecorationKind.Watermark)
+            {
+                Bounds = new LayoutRect(cx - (w / 2), cy - (size / 2), w, size),
+                Text = spec.Text,
+                Baseline = cy + (size * 0.35),
+                Rotation = spec.Rotation,
+                FontSize = size,
+                Color = spec.Color,
+                Opacity = spec.Opacity,
+                Face = font.Face,
+                Glyphs = g,
+            });
+            _ = geo;
+        }
+
+        // The first watermark shape of each header, looked for once in a pass.
+        private readonly Dictionary<string, WatermarkSpec?> _watermarks = [];
+
+        private WatermarkSpec? WatermarkOf(HeaderFooter header)
+        {
+            if (_watermarks.TryGetValue(header.PartName, out WatermarkSpec? known))
+            {
+                return known;
+            }
+
+            WatermarkSpec? found = null;
+            foreach (BlockElement b in header.Blocks())
+            {
+                if (b is Paragraph p && FindWatermark(p.Markup.Node, 0) is { } spec)
+                {
+                    found = spec;
+                    break;
+                }
+            }
+
+            _watermarks[header.PartName] = found;
+            return found;
         }
 
         private static WatermarkSpec? FindWatermark(MarkupNode n, int depth)
