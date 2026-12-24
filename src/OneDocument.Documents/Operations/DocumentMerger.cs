@@ -78,6 +78,19 @@ internal sealed partial class DocumentMerger
     /// <summary>Copies the chosen blocks of the source before block <paramref name="insertAt"/> of the destination (the end when it equals the block count).</summary>
     public MergeReport Execute(int insertAt)
     {
+        _dst.BeforeMainRelationship = WriteRelationships;
+        try
+        {
+            return Merge(insertAt);
+        }
+        finally
+        {
+            _dst.BeforeMainRelationship = null;
+        }
+    }
+
+    private MergeReport Merge(int insertAt)
+    {
         if (_src.IsStrict != _dst.IsStrict)
         {
             throw new OfficeUnsupportedException(
@@ -151,6 +164,7 @@ internal sealed partial class DocumentMerger
             ReportSectionLoss(finalSect.Value, governing);
         }
 
+        WriteRelationships();
         if (prefix is not null)
         {
             Insert(before, dstBody, prefix);
@@ -170,6 +184,7 @@ internal sealed partial class DocumentMerger
         _r.Count("blocks", blocks.Count);
         CopyNotes();
         CopyComments();
+        WriteRelationships();
         ReportEnvironmentLoss();
         FinishRevisionReport();
         EnsureIgnorables();

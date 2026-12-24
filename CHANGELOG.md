@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A `.ppt` file of a few hundred kilobytes whose thousands of slide entries all name one slide took minutes and gigabytes of memory to convert or redact. A slide container is now read for one entry only; the other entries are dropped and listed as `ppt.slide-repeated` among the defects.
 - A document with thousands of footnotes or endnotes took time and memory with the square of their number to convert to HTML, ODT, Markdown or RTF, or to append: a Word file of 88 KB took over 100 seconds. Both now grow in line with the notes.
 - A document with thousands of comments, such as overlapping ones, took time with the square of their number to convert to ODT or RTF, or to append: a file of 172 KB took over 100 seconds. It now grows in line with the comments.
+- Appending a document with thousands of sections that have headers or footers took time and memory far beyond their number: an RTF file of 112 KB took over 100 seconds. Both now grow in line with the file.
 
 ### Stopping long work
 

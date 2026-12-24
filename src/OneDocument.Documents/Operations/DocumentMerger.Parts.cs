@@ -24,7 +24,7 @@ internal sealed partial class DocumentMerger
             return known;
         }
 
-        Relationship? rel = _src.Package.GetRelationships(srcPart).FirstOrDefault(r => r.Id == id);
+        Relationship? rel = SourceRelationships(srcPart).GetValueOrDefault(id);
         if (rel is null)
         {
             _r.Problem("merge.relationship-missing", "The copied content refers to relationship '" + id + "', which the source part does not have; the reference was kept as written.",
@@ -164,6 +164,27 @@ internal sealed partial class DocumentMerger
         return index;
     }
 
+    // A document with many headers brings many parts and relationships, so what is looked up for each of them is kept: the
+    // source's relationships by id, the next free number of a part name, and the destination's new relationships until they are
+    // all there, because a package takes a part's list as a whole.
+    private readonly Dictionary<string, Dictionary<string, Relationship>> _sourceRelationships = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _nextPartNumber = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PendingRelationships> _pending = new(StringComparer.Ordinal);
+
+    private Dictionary<string, Relationship> SourceRelationships(string srcPart)
+    {
+        if (!_sourceRelationships.TryGetValue(srcPart, out Dictionary<string, Relationship>? byId))
+        {
+            _sourceRelationships[srcPart] = byId = new Dictionary<string, Relationship>(StringComparer.Ordinal);
+            foreach (Relationship r in _src.Package.GetRelationships(srcPart))
+            {
+                byId.TryAdd(r.Id, r);
+            }
+        }
+
+        return byId;
+    }
+
     private string UniquePartName(string preferred)
     {
         if (_dst.Package.FindPart(preferred) is null)
@@ -181,11 +202,12 @@ internal sealed partial class DocumentMerger
         }
 
         stem = stem[..end];
-        for (int i = 1; ; i++)
+        for (int i = _nextPartNumber.GetValueOrDefault(stem + ext, 1); ; i++)
         {
             string candidate = stem + Num(i) + ext;
             if (_dst.Package.FindPart(candidate) is null)
             {
+                _nextPartNumber[stem + ext] = i;
                 return candidate;
             }
         }
@@ -193,23 +215,67 @@ internal sealed partial class DocumentMerger
 
     private string AddRelationship(string dstPart, string type, string target, RelationshipTargetMode mode)
     {
-        var rels = new List<Relationship>(_dst.Package.GetRelationships(dstPart));
-        Relationship? same = rels.FirstOrDefault(r => r.Type == type && r.Target == target && r.TargetMode == mode);
-        if (same is not null)
+        if (!_pending.TryGetValue(dstPart, out PendingRelationships? pending))
         {
-            return same.Id;
+            _pending[dstPart] = pending = new PendingRelationships(_dst.Package.GetRelationships(dstPart));
         }
 
-        int n = 1;
-        while (rels.Exists(r => r.Id == "rId" + Num(n)))
+        return pending.Add(type, target, mode);
+    }
+
+    // Hands the destination the relationships added so far.
+    private void WriteRelationships()
+    {
+        foreach ((string part, PendingRelationships pending) in _pending)
         {
-            n++;
+            if (pending.Changed)
+            {
+                _dst.Package.SetRelationships(part, pending.List);
+            }
         }
 
-        string id = "rId" + Num(n);
-        rels.Add(new Relationship(id, type, target, mode));
-        _dst.Package.SetRelationships(dstPart, rels);
-        return id;
+        _pending.Clear();
+    }
+
+    private sealed class PendingRelationships
+    {
+        private readonly Dictionary<(string Type, string Target, RelationshipTargetMode Mode), string> _same = [];
+        private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
+        private int _next = 1;
+
+        public PendingRelationships(IReadOnlyList<Relationship> existing)
+        {
+            List = [.. existing];
+            foreach (Relationship r in List)
+            {
+                _same.TryAdd((r.Type, r.Target, r.TargetMode), r.Id);
+                _ids.Add(r.Id);
+            }
+        }
+
+        public List<Relationship> List { get; }
+
+        public bool Changed { get; private set; }
+
+        public string Add(string type, string target, RelationshipTargetMode mode)
+        {
+            if (_same.TryGetValue((type, target, mode), out string? known))
+            {
+                return known;
+            }
+
+            while (_ids.Contains("rId" + Num(_next)))
+            {
+                _next++;
+            }
+
+            string id = "rId" + Num(_next);
+            List.Add(new Relationship(id, type, target, mode));
+            _ids.Add(id);
+            _same.Add((type, target, mode), id);
+            Changed = true;
+            return id;
+        }
     }
 
     // The target as a relative reference from the source part's folder (ECMA-376 Part 2 §9.3.4).

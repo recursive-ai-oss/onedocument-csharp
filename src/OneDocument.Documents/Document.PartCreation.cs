@@ -17,6 +17,10 @@ public sealed partial class Document
     /// <summary>The full relationship type for a name in the officeDocument family, in this document's spelling.</summary>
     internal string OfficeRelationship(string name) => (IsStrict ? StrictRelationships : TransitionalRelationships) + name;
 
+    // Set by an operation that holds relationships of the main part it has not written yet; called before a part is related to
+    // the main part here, so that the new relationship takes an id that is free and doesn't replace theirs.
+    internal Action? BeforeMainRelationship { get; set; }
+
     /// <summary>
     /// Adds a part with the given content, related to the main part, and returns its parsed tree. The name is made unique when
     /// the preferred one is taken.
@@ -30,6 +34,7 @@ public sealed partial class Document
         }
 
         Package.AddPart(partName, contentType, Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" + xml));
+        BeforeMainRelationship?.Invoke();
         var rels = new List<Relationship>(Package.GetRelationships(MainPartName));
         int n = 1;
         while (rels.Exists(r => r.Id == "rId" + n.ToString(CultureInfo.InvariantCulture)))

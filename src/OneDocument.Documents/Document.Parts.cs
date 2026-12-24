@@ -105,6 +105,7 @@ public sealed partial class Document
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:" + rootName + " xmlns:w=\"" + ns + "\"/>");
         Package.AddPart(partName, contentType, content);
 
+        BeforeMainRelationship?.Invoke();
         var rels = new List<Relationship>(Package.GetRelationships(MainPartName));
         int n = 1;
         while (rels.Exists(r => r.Id == "rId" + n.ToString(CultureInfo.InvariantCulture)))
