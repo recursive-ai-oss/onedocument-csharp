@@ -4,17 +4,35 @@ namespace RecursiveAI.OneDocument.Documents.Tests;
 
 public class DeepInputTests
 {
-    [Fact]
-    public void A_binary_file_that_claims_a_huge_table_depth_is_refused() => SmallStack.Run(() =>
+    [Theory]
+    [InlineData(257)]
+    [InlineData(100_000)]
+    [InlineData(2_000_000_000)]
+    [InlineData(int.MaxValue)]
+    public void A_binary_file_that_claims_a_huge_table_depth_is_refused(int depth) => SmallStack.Run(() =>
     {
-        var builder = new DocBuilder().Piece("cell\r\u0007after\r");
-        builder.ParaRuns.Add(new DocBuilder.ParaProps(4, 0, DocBuilder.Cat(DocBuilder.Sprm(0x2416, 1), DocBuilder.Sprm(0x6649, BitConverter.GetBytes(100_000)), DocBuilder.Sprm(0x244B, 1))));
-        builder.ParaRuns.Add(new DocBuilder.ParaProps(5, 0, DocBuilder.Cat(DocBuilder.Sprm(0x2416, 1), DocBuilder.Sprm(0x2417, 1))));
-        byte[] file = builder.Build();
+        byte[] file = BinaryWithTableDepth(depth);
 
         var e = Assert.Throws<OfficeLimitException>(() => Document.Open(new MemoryStream(file)).Paragraphs.Count());
         Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
     });
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void A_binary_file_with_a_table_depth_below_zero_is_read(int depth)
+    {
+        using Document d = Document.Open(new MemoryStream(BinaryWithTableDepth(depth)));
+        Assert.Contains(d.Paragraphs, p => p.Text == "cell");
+    }
+
+    private static byte[] BinaryWithTableDepth(int depth)
+    {
+        var builder = new DocBuilder().Piece("cell\r\u0007after\r");
+        builder.ParaRuns.Add(new DocBuilder.ParaProps(4, 0, DocBuilder.Cat(DocBuilder.Sprm(0x2416, 1), DocBuilder.Sprm(0x6649, BitConverter.GetBytes(depth)), DocBuilder.Sprm(0x244B, 1))));
+        builder.ParaRuns.Add(new DocBuilder.ParaProps(5, 0, DocBuilder.Cat(DocBuilder.Sprm(0x2416, 1), DocBuilder.Sprm(0x2417, 1))));
+        return builder.Build();
+    }
 
     [Theory]
     [InlineData(20, false)]

@@ -344,7 +344,12 @@ internal sealed partial class RtfImporter
             case "ls": p.Ls = v; return true;
             case "ilvl": p.Ilvl = v; return true;
             case "intbl": p.InTable = true; if (p.Itap == 0) { p.Itap = 1; } return true;
-            case "itap": p.Itap = v; p.InTable = v > 0; return true;
+            case "itap":
+                // A table is opened for every level up to this number, so one past the limit is refused as soon as it is read.
+                OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), _maxTableDepth, v, DefectLocation.InRecord(Stream, n.Offset));
+                p.Itap = v;
+                p.InTable = v > 0;
+                return true;
             case "cbpat": p.ShadeFill = v; return true;
             case "cfpat": p.ShadeFore = v; return true;
             case "shading": p.ShadePct = v; return true;

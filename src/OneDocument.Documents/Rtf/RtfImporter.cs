@@ -67,11 +67,14 @@ internal sealed partial class RtfImporter
     private Brdr[]? _brdrTarget;
     private CellDef _pendingCell = new();
     private bool _atRootLevel;
+    private readonly int _maxTableDepth;
 
     internal RtfImporter(RtfTree tree, OpenContext context, CancellationToken cancellationToken)
     {
         _tree = tree;
         _ctx = context;
+        // A raised limit stops where it does for groups.
+        _maxTableDepth = Math.Min(context.Limits.MaxRecursionDepth, Document.MaxRtfGroupDepth);
         _ct = cancellationToken;
         _sec = _docSec.Clone();
         _body = new Story { Rels = _bodyRels };

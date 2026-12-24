@@ -17,6 +17,40 @@ public class RtfTests
 
     private static string Text(Document d) => d.ExtractText();
 
+    [Theory]
+    [InlineData("257", 256)]
+    [InlineData("100000", 256)]
+    [InlineData("2000000000", 256)]
+    [InlineData("99999999999999999999", 256)]
+    [InlineData("17", 16)]
+    [InlineData("1001", 5000)]
+    public void A_table_nesting_level_past_the_limit_is_refused_where_it_stands(string level, int limit)
+    {
+        const string head = "{\\rtf1\\ansi\\pard\\intbl";
+        byte[] file = Encoding.ASCII.GetBytes(head + "\\itap" + level + " a\\nestcell\\par}");
+
+        var e = Assert.Throws<OfficeLimitException>(() => Document.Open(new MemoryStream(file), new OpenContext(new OfficeLimits { MaxRecursionDepth = limit })));
+        Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+        Assert.Equal(head.Length, e.Location.Offset);
+    }
+
+    [Theory]
+    [InlineData("2", 256, 2)]
+    [InlineData("256", 256, 256)]
+    [InlineData("1000", 5000, 1000)]
+    [InlineData("-5", 256, 1)]
+    [InlineData("-99999999999999999999", 256, 1)]
+    public void A_table_nesting_level_within_the_limit_or_below_zero_is_read(string level, int limit, int tables)
+    {
+        byte[] file = Encoding.ASCII.GetBytes("{\\rtf1\\ansi\\pard\\intbl\\itap" + level + "\\intbl deep\\par}");
+
+        // Each level of table is three elements deep in the part.
+        using Document d = Document.Open(new MemoryStream(file), new OpenContext(new OfficeLimits { MaxRecursionDepth = limit, MaxXmlDepth = 4000 }));
+        string xml = d.MainMarkup.Root.OuterXml;
+        Assert.Equal(tables, xml.Split("<w:tbl>").Length - 1);
+        Assert.Contains(">deep<", xml, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ParagraphsAndRunsKeepTheirFormatting()
     {
