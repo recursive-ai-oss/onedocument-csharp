@@ -489,29 +489,93 @@ public sealed partial class StyleSheet
             }
         }
 
-        StyleChain chain = ChainOf(style);
-        IReadOnlyList<StyleDefinition> lineage = chain.Styles;
-        PropertySource source = PropertySource.TableStyle;
-        foreach ((StyleDefinition s, MarkupRef set) in paragraphProps ? chain.Paragraph : chain.Run)
-        {
-            MergeContainer(bag, set, source, s.Id, paragraphProps);
-        }
-
         // Which regions the cell is in.
+        StyleChain chain = ChainOf(style);
         TableLook look = ReadLook(tblPr);
         (int rowIndex, int rowCount, int cellIndex, int cellCount) = PositionInTable(table, row, tc);
 
-        long rowBand = BandSize(lineage, tblPr, "tblStyleRowBandSize");
-        long colBand = BandSize(lineage, tblPr, "tblStyleColBandSize");
-        foreach (string region in TableRegionsOf(look, rowIndex, rowCount, cellIndex, cellCount, rowBand, colBand))
+        long rowBand = BandSize(chain.Styles, tblPr, "tblStyleRowBandSize");
+        long colBand = BandSize(chain.Styles, tblPr, "tblStyleColBandSize");
+        List<string> regions = TableRegionsOf(look, rowIndex, rowCount, cellIndex, cellCount, rowBand, colBand);
+        foreach (KeyValuePair<string, ResolvedProperty> p in TableStyleLayer(style, chain, regions, paragraphProps ? TableLayer.Paragraph : TableLayer.Run))
         {
-            foreach (StyleDefinition s in lineage)
+            bag[p.Key] = p.Value;
+        }
+    }
+
+    private enum TableLayer
+    {
+        Paragraph,
+        Run,
+        Cell,
+    }
+
+    // What a table style gives a cell depends only on which of its regions the cell is in. A style may list thousands of entries for a
+    // region, all of which are merged, so the outcome is kept for each set of regions until an edit. The entries returned are shared:
+    // a caller copies what it hands out. What is kept is bounded by the number of properties.
+    private SortedDictionary<string, ResolvedProperty> TableStyleLayer(StyleDefinition style, StyleChain chain, IReadOnlyList<string> regions, TableLayer kind)
+    {
+        int mask = 0;
+        foreach (string region in regions)
+        {
+            mask |= 1 << Array.IndexOf(RegionOrder, region);
+        }
+
+        (MarkupNode, int, TableLayer) key = (style.Markup.Node, mask, kind);
+        if (_tableLayers.TryGetValue(key, out (int EditCount, SortedDictionary<string, ResolvedProperty> Bag) known) && known.EditCount == chain.EditCount)
+        {
+            return known.Bag;
+        }
+
+        var bag = new SortedDictionary<string, ResolvedProperty>(StringComparer.Ordinal);
+        MergeTableStyle(bag, chain, regions, kind);
+        if (Volatile.Read(ref _tableLayerEntries) < MaxRememberedProperties)
+        {
+            Interlocked.Add(ref _tableLayerEntries, bag.Count + 1);
+            _tableLayers[key] = (chain.EditCount, bag);
+        }
+
+        return bag;
+    }
+
+    private static void MergeTableStyle(SortedDictionary<string, ResolvedProperty> bag, StyleChain chain, IReadOnlyList<string> regions, TableLayer kind)
+    {
+        PropertySource source = PropertySource.TableStyle;
+        if (kind == TableLayer.Cell)
+        {
+            foreach (StyleDefinition s in chain.Styles)
+            {
+                MergeCellContainer(bag, s.TablePropertiesElement, source, s.Id);
+                MergeCellContainer(bag, Wml.Child(s.Markup, "tcPr"u8), source, s.Id);
+            }
+        }
+        else
+        {
+            foreach ((StyleDefinition s, MarkupRef set) in kind == TableLayer.Paragraph ? chain.Paragraph : chain.Run)
+            {
+                MergeContainer(bag, set, source, s.Id, kind == TableLayer.Paragraph);
+            }
+        }
+
+        foreach (string region in regions)
+        {
+            foreach (StyleDefinition s in chain.Styles)
             {
                 foreach (TableStyleRegion r in s.TableRegions)
                 {
-                    if (r.Type == region)
+                    if (r.Type != region)
                     {
-                        MergeContainer(bag, paragraphProps ? r.ParagraphProperties : r.RunProperties, source, s.Id, paragraphProps);
+                        continue;
+                    }
+
+                    if (kind == TableLayer.Cell)
+                    {
+                        MergeCellContainer(bag, Wml.Child(r.Markup, "tblPr"u8), source, s.Id);
+                        MergeCellContainer(bag, Wml.Child(r.Markup, "tcPr"u8), source, s.Id);
+                    }
+                    else
+                    {
+                        MergeContainer(bag, kind == TableLayer.Paragraph ? r.ParagraphProperties : r.RunProperties, source, s.Id, kind == TableLayer.Paragraph);
                     }
                 }
             }

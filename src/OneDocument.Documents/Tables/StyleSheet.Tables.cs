@@ -84,26 +84,11 @@ public sealed partial class StyleSheet
     {
         ArgumentNullException.ThrowIfNull(table);
         var bag = new SortedDictionary<string, ResolvedProperty>(StringComparer.Ordinal);
-        StyleDefinition? style = TableStyleOf(table);
-        IReadOnlyList<StyleDefinition> lineage = style?.Lineage ?? [];
-        foreach (StyleDefinition s in lineage)
+        if (TableStyleOf(table) is { } style)
         {
-            MergeCellContainer(bag, s.TablePropertiesElement, PropertySource.TableStyle, s.Id);
-            MergeCellContainer(bag, Wml.Child(s.Markup, "tcPr"u8), PropertySource.TableStyle, s.Id);
-        }
-
-        foreach (string region in GetTableRegions(table, model, cell))
-        {
-            foreach (StyleDefinition s in lineage)
+            foreach (KeyValuePair<string, ResolvedProperty> p in TableStyleLayer(style, ChainOf(style), GetTableRegions(table, model, cell), TableLayer.Cell))
             {
-                foreach (TableStyleRegion r in s.TableRegions)
-                {
-                    if (r.Type == region)
-                    {
-                        MergeCellContainer(bag, Wml.Child(r.Markup, "tblPr"u8), PropertySource.TableStyle, s.Id);
-                        MergeCellContainer(bag, Wml.Child(r.Markup, "tcPr"u8), PropertySource.TableStyle, s.Id);
-                    }
-                }
+                bag[p.Key] = Clone(p.Value);
             }
         }
 

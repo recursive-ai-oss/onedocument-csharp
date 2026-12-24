@@ -201,6 +201,9 @@ public sealed partial class StyleSheet
     private readonly ConcurrentDictionary<MarkupNode, StyleChain> _chains = new();
     private int _chainLinks;
     private const int MaxRememberedLinks = 100_000;
+    private readonly ConcurrentDictionary<(MarkupNode, int, TableLayer), (int EditCount, SortedDictionary<string, ResolvedProperty> Bag)> _tableLayers = new();
+    private int _tableLayerEntries;
+    private const int MaxRememberedProperties = 100_000;
 
     internal StyleSheet(Document owner, MarkupDocument? doc, string? partName)
     {
@@ -229,6 +232,8 @@ public sealed partial class StyleSheet
         _byName = null;
         _chains.Clear();
         _chainLinks = 0;
+        _tableLayers.Clear();
+        _tableLayerEntries = 0;
         lock (_chainEnds)
         {
             _chainEnds.Clear();

@@ -7,32 +7,48 @@ namespace RecursiveAI.OneDocument.Documents.Tests;
 // What the style sheet is asked for every paragraph and run may not be worked out from the start each time.
 public sealed class StyleWorkTests
 {
-    [Fact]
-    public void TheRegionsOfATableStyleAreReadOnce()
+    [Theory]
+    [InlineData("nwCell")] // applies to no cell here
+    [InlineData("wholeTable")]
+    [InlineData("firstCol")]
+    public void TheRegionsOfATableStyleAreReadAndMergedOnce(string region)
     {
-        Resolve(8); // loads what is loaded once
-        long few = Resolve(8);
-        long many = Resolve(4000);
+        Resolve(region, 8); // loads what is loaded once
+        long few = Resolve(region, 8);
+        long many = Resolve(region, 4000);
         Assert.True(many < few * 1.3, $"500 times the regions took {(double)many / few:0.0} times the memory traffic.");
     }
 
-    // The memory traffic of formatting 200 cells of a table whose style has the given number of regions, none of which applies.
-    private static long Resolve(int regions)
+    // The memory traffic of formatting 200 cells of a table whose style has the given number of entries for one region.
+    private static long Resolve(string region, int regions)
     {
         string style = "<w:style w:type=\"table\" w:styleId=\"T\"><w:name w:val=\"T\"/>" +
-            string.Concat(Enumerable.Repeat("<w:tblStylePr w:type=\"nwCell\"><w:rPr><w:b/></w:rPr></w:tblStylePr>", regions)) + "</w:style>";
-        var table = new StringBuilder("<w:tbl><w:tblPr><w:tblStyle w:val=\"T\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid>");
+            string.Concat(Enumerable.Repeat($"<w:tblStylePr w:type=\"{region}\"><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:rPr><w:b/></w:rPr><w:tcPr><w:noWrap/></w:tcPr></w:tblStylePr>", regions)) + "</w:style>";
+        var table = new StringBuilder("<w:tbl><w:tblPr><w:tblStyle w:val=\"T\"/><w:tblLook w:firstColumn=\"1\" w:noHBand=\"1\" w:noVBand=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid>");
         table.Insert(table.Length, "<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc></w:tr>", 200).Append("</w:tbl>");
         using Document doc = TestDocs.Open(table.ToString(), style);
-        List<Run> runs = [.. doc.Body.Blocks().OfType<Table>().Single().Rows().SelectMany(r => r.Cells()).SelectMany(c => c.Paragraphs()).SelectMany(p => p.Runs())];
+        Table built = doc.Body.Blocks().OfType<Table>().Single();
+        LogicalTable model = built.Logical();
+        List<Run> runs = [.. built.Rows().SelectMany(r => r.Cells()).SelectMany(c => c.Paragraphs()).SelectMany(p => p.Runs())];
         Assert.Equal(200, runs.Count);
         Assert.Equal(regions, doc.Styles.Find("T")!.TableRegions.Count);
-        _ = runs[0].ResolvedProperties;
+        Assert.Equal(region != "nwCell", runs[0].ResolvedProperties.Flag("b") == true);
+        foreach (LogicalCell cell in model.Cells.Take(2))
+        {
+            _ = doc.Styles.ResolveTableCell(built, model, cell);
+        }
+
+        _ = built.Rows().First().Cells().First().Paragraphs().First().ResolvedProperties;
 
         long bytes = GC.GetAllocatedBytesForCurrentThread();
         foreach (Run run in runs)
         {
             _ = run.ResolvedProperties;
+        }
+
+        foreach (LogicalCell cell in model.Cells)
+        {
+            _ = doc.Styles.ResolveTableCell(built, model, cell);
         }
 
         return GC.GetAllocatedBytesForCurrentThread() - bytes;
