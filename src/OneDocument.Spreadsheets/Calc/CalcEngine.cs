@@ -536,9 +536,24 @@ internal sealed partial class CalcEngine
         frontier.Sort();
         int fired = 0;
         var next = new List<int>();
+        // Formulas that build references at run time (INDIRECT, OFFSET) have no edges to what they read, so they wait until every
+        // formula that can be calculated without them has been; what they read and is still waiting is calculated as they reach it.
+        var deferred = new List<int>();
         CalcWorker main = new(this);
         while (fired < queue.Count)
         {
+            if (frontier.Exists(n => (g.Flags[n] & CalcGraph.FlagDynamic) == 0))
+            {
+                deferred.AddRange(frontier.FindAll(n => (g.Flags[n] & CalcGraph.FlagDynamic) != 0));
+                frontier.RemoveAll(n => (g.Flags[n] & CalcGraph.FlagDynamic) != 0);
+            }
+            else if (deferred.Count > 0)
+            {
+                frontier.AddRange(deferred);
+                frontier.Sort();
+                deferred.Clear();
+            }
+
             if (frontier.Count == 0)
             {
                 frontier = BreakCycles(queue, main);
@@ -887,7 +902,8 @@ internal sealed partial class CalcEngine
         }
 
         _evaluated++;
-        if (w.Circular.Remove(n))
+        // With iterative calculation on, a circle found here keeps what one round gave instead of being cut to 0.
+        if (w.Circular.Remove(n) && !_iterate)
         {
             v = CalcValue.FromNumber(0);
             ReportCircular(n);

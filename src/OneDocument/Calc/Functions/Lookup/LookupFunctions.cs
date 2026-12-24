@@ -23,8 +23,8 @@ internal static class LookupFunctions
         r.Add(FunctionDefinition.Create("HLOOKUP", 3, 4, [ArgKind.Value, ArgKind.Array, ArgKind.Value, ArgKind.Value], (c, a) => TableLookup(c, a, true)));
         r.Add(FunctionDefinition.Create("CHOOSECOLS", 2, int.MaxValue, A, (c, a) => Choose(c, a, false), repeatLast: true));
         r.Add(FunctionDefinition.Create("CHOOSEROWS", 2, int.MaxValue, A, (c, a) => Choose(c, a, true), repeatLast: true));
-        r.Add(FunctionDefinition.Create("OFFSET", 3, 5, [ArgKind.Any, ArgKind.Value, ArgKind.Value, ArgKind.Value, ArgKind.Value], Offset, FunctionTraits.Volatile));
-        r.Add(FunctionDefinition.Create("INDIRECT", 1, 2, V, Indirect, FunctionTraits.Volatile | FunctionTraits.UsesOrigin));
+        r.Add(FunctionDefinition.Create("OFFSET", 3, 5, [ArgKind.Any, ArgKind.Value, ArgKind.Value, ArgKind.Value, ArgKind.Value], Offset, FunctionTraits.Volatile | FunctionTraits.DynamicReference));
+        r.Add(FunctionDefinition.Create("INDIRECT", 1, 2, V, Indirect, FunctionTraits.Volatile | FunctionTraits.UsesOrigin | FunctionTraits.DynamicReference));
         r.Add(FunctionDefinition.Create("ROW", 0, 1, Any, (c, a) => RowColumn(c, a, true), FunctionTraits.UsesOrigin));
         r.Add(FunctionDefinition.Create("COLUMN", 0, 1, Any, (c, a) => RowColumn(c, a, false), FunctionTraits.UsesOrigin));
         r.Add(FunctionDefinition.Create("AREAS", 1, 1, Any, Areas));
