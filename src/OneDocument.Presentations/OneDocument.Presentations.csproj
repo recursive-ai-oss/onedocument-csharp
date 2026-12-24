@@ -10,6 +10,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Presentations.Tests" />
     <InternalsVisibleTo Include="RecursiveAI.OneDocument.Fuzz" />
+    <InternalsVisibleTo Include="RecursiveAI.OneDocument.Rendering" />
   </ItemGroup>
 
   <ItemGroup>

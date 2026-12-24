@@ -82,7 +82,7 @@ internal sealed partial class RenderSession
         }
 
         Shape? shape = pc.ShapeFor(req.Shape);
-        BodyProperties body = shape is not null ? BodyProperties.Read(shape) : BodyProperties.Read(req.BodyProperties.IsNull ? [] : [req.BodyProperties]);
+        BodyProperties body = shape is not null ? BodyProperties.Read(shape, Placeholders) : BodyProperties.Read(req.BodyProperties.IsNull ? [] : [req.BodyProperties]);
         StyleReader styles = pc.Styles(shape);
         List<SlideTextParagraph> paragraphs = TextBodyReader.Read(txBody, styles, Fields);
         if (!paragraphs.Any(static p => p.Runs.Count > 0))

@@ -16,157 +16,49 @@ public sealed partial class Shape
     /// count as one type); a layout placeholder matches a master placeholder by type, where every content type (<c>obj</c>, <c>tbl</c>,
     /// <c>chart</c>, <c>pic</c>…) and <c>subTitle</c> read as <c>body</c>. A notes placeholder matches the notes master's by type and index.
     /// </remarks>
-    public IReadOnlyList<Shape> InheritanceChain
-    {
-        get
-        {
-            var chain = new List<Shape>();
-            Shape current = this;
-            while (chain.Count < 4 && current.InheritsFrom() is { } next)
-            {
-                chain.Add(next);
-                current = next;
-            }
+    public IReadOnlyList<Shape> InheritanceChain => Chain(null);
 
-            return chain;
+    // With a cache, a layout or master is read once however many shapes inherit from it.
+    internal IReadOnlyList<Shape> Chain(PlaceholderCache? cache)
+    {
+        var chain = new List<Shape>();
+        Shape current = this;
+        while (chain.Count < 4 && current.InheritsFrom(cache) is { } next)
+        {
+            chain.Add(next);
+            current = next;
         }
+
+        return chain;
     }
 
-    private Shape? InheritsFrom()
+    private Shape? InheritsFrom(PlaceholderCache? cache)
     {
         if (Placeholder is not { } ph)
         {
             return null;
         }
 
-        switch (Part)
+        if (cache is not null)
         {
-            case Slide slide when slide.Layout is { } layout:
-                return MatchSlideToLayout(ph, Placeholders(layout));
-            case SlideLayout layout when layout.Master is { } master:
-                return MatchByMasterType(ph, Placeholders(master));
-            case NotesSlide notes when notes.NotesMaster is { } nm:
-                return MatchNotes(ph, Placeholders(nm));
-            default:
-                return null;
-        }
-    }
-
-    private static List<(Shape Shape, PlaceholderInfo Info)> Placeholders(PresentationPart part)
-    {
-        var list = new List<(Shape, PlaceholderInfo)>();
-        foreach (Shape s in part.AllShapes())
-        {
-            if (s.Placeholder is { } info)
-            {
-                list.Add((s, info));
-            }
+            return cache.Parent(this, ph);
         }
 
-        return list;
-    }
-
-    // ECMA-376 Part 1 §19.3.1.36: idx ties a placeholder to the one on the layout; the type decides when there is no index.
-    private static string SameType(string type) => type == "ctrTitle" ? "title" : type;
-
-    private static Shape? MatchSlideToLayout(PlaceholderInfo ph, List<(Shape Shape, PlaceholderInfo Info)> candidates)
-    {
-        string type = SameType(ph.Type);
-        if (ph.Index != 0)
-        {
-            Shape? byIndex = null;
-            foreach ((Shape shape, PlaceholderInfo info) in candidates)
-            {
-                if (info.Index == ph.Index)
-                {
-                    if (SameType(info.Type) == type || !ph.HasType)
-                    {
-                        return shape;
-                    }
-
-                    byIndex ??= shape;
-                }
-            }
-
-            if (byIndex is not null)
-            {
-                return byIndex;
-            }
-        }
-
-        Shape? sameTypeAnyIndex = null;
-        foreach ((Shape shape, PlaceholderInfo info) in candidates)
-        {
-            if (SameType(info.Type) == type)
-            {
-                if (info.Index == ph.Index)
-                {
-                    return shape;
-                }
-
-                sameTypeAnyIndex ??= shape;
-            }
-        }
-
-        return sameTypeAnyIndex;
-    }
-
-    // A master has one placeholder per role: title, body (text and every content type), date, footer, slide number.
-    private static string MasterRole(string type) => type switch
-    {
-        "title" or "ctrTitle" => "title",
-        "dt" => "dt",
-        "ftr" => "ftr",
-        "sldNum" => "sldNum",
-        "hdr" => "hdr",
-        _ => "body",
-    };
-
-    private static Shape? MatchByMasterType(PlaceholderInfo ph, List<(Shape Shape, PlaceholderInfo Info)> candidates)
-    {
-        string role = MasterRole(ph.Type);
-        foreach ((Shape shape, PlaceholderInfo info) in candidates)
-        {
-            if (MasterRole(info.Type) == role)
-            {
-                return shape;
-            }
-        }
-
-        return null;
-    }
-
-    private static Shape? MatchNotes(PlaceholderInfo ph, List<(Shape Shape, PlaceholderInfo Info)> candidates)
-    {
-        foreach ((Shape shape, PlaceholderInfo info) in candidates)
-        {
-            if (info.Type == ph.Type && info.Index == ph.Index)
-            {
-                return shape;
-            }
-        }
-
-        foreach ((Shape shape, PlaceholderInfo info) in candidates)
-        {
-            if (info.Type == ph.Type)
-            {
-                return shape;
-            }
-        }
-
-        return null;
+        return PlaceholderMatcher.ParentOf(Part) is { } parent ? new PlaceholderMatcher(parent).Match(ph) : null;
     }
 
     /// <summary>Gets the shape's position and size: its own, else the nearest one in <see cref="InheritanceChain"/>. Null when nothing in the chain has one.</summary>
     /// <returns>The bounds in EMU.</returns>
-    public ShapeBounds? ResolveBounds()
+    public ShapeBounds? ResolveBounds() => ResolveBounds(null);
+
+    internal ShapeBounds? ResolveBounds(PlaceholderCache? cache)
     {
         if (Bounds is { } own)
         {
             return own;
         }
 
-        foreach (Shape s in InheritanceChain)
+        foreach (Shape s in Chain(cache))
         {
             if (s.Bounds is { } inherited)
             {
@@ -284,7 +176,7 @@ public sealed partial class Shape
                 if (master is not null && ph is { } info)
                 {
                     // Title text takes the title style, the date, footer and slide number the other style, everything else the body style.
-                    MarkupRef style = MasterRole(info.Type) switch
+                    MarkupRef style = PlaceholderMatcher.MasterRole(info.Type) switch
                     {
                         "title" => master.TitleStyle,
                         "dt" or "ftr" or "sldNum" or "hdr" => master.OtherStyle,

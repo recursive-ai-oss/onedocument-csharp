@@ -21,6 +21,8 @@ internal sealed class PartContext
     private readonly Dictionary<MarkupNode, ShapeInheritance?> _inheritance = [];
     private readonly Dictionary<string, byte[]?> _images = new(StringComparer.Ordinal);
     private bool _indexed;
+    private SlideMaster? _master;
+    private bool _masterRead;
 
     public PartContext(RenderSession session, PresentationPart part)
     {
@@ -112,6 +114,21 @@ internal sealed class PartContext
         return null;
     }
 
+    // The master of a slide or layout, found once: finding it walks the part's relationships.
+    private SlideMaster? Master
+    {
+        get
+        {
+            if (!_masterRead)
+            {
+                _masterRead = true;
+                _master = Part switch { Slide s => s.Master, SlideLayout l => l.Master, SlideMaster m => m, _ => null };
+            }
+
+            return _master;
+        }
+    }
+
     private void Index()
     {
         if (_indexed)
@@ -145,15 +162,15 @@ internal sealed class PartContext
         if (ShapeFor(node) is { } shape)
         {
             var parents = new List<MarkupNode>();
-            foreach (Shape p in shape.InheritanceChain)
+            foreach (Shape p in shape.Chain(_session.Placeholders))
             {
                 parents.Add(p.Markup.Node);
             }
 
             long? top = null, height = null;
-            if (shape.Kind == ShapeKind.Shape && shape.TextBody is { } body && shape.ResolveBounds() is { } bounds)
+            if (shape.Kind == ShapeKind.Shape && shape.TextBody is { } body && shape.ResolveBounds(_session.Placeholders) is { } bounds)
             {
-                BodyProperties bp = BodyProperties.Read(shape);
+                BodyProperties bp = BodyProperties.Read(shape, _session.Placeholders);
                 if (bp.Fit == AutofitKind.ResizeShape && _session.MeasureText(this, shape, body, bp, bounds) is { } h)
                 {
                     height = (long)Math.Round(h * 12700.0);
@@ -245,7 +262,7 @@ internal sealed class PartContext
                 list.Add(own.Node);
             }
 
-            foreach (Shape s in shape.InheritanceChain)
+            foreach (Shape s in shape.Chain(_session.Placeholders))
             {
                 if (s.TextBody?.ListStyle is { IsValid: true } inherited)
                 {
@@ -257,7 +274,7 @@ internal sealed class PartContext
             switch (Part)
             {
                 case Slide or SlideLayout or SlideMaster:
-                    SlideMaster? master = Part switch { Slide sl => sl.Master, SlideLayout la => la.Master, SlideMaster m => m, _ => null };
+                    SlideMaster? master = Master;
                     if (master is not null)
                     {
                         MarkupRef style = ph is not { } info
@@ -317,7 +334,7 @@ internal sealed class BodyProperties
     public double? FontScale;
     public double? LineReduction;
 
-    public static BodyProperties Read(Shape shape)
+    public static BodyProperties Read(Shape shape, PlaceholderCache placeholders)
     {
         var sources = new List<MarkupNode>();
         if (shape.TextBody?.BodyProperties is { IsValid: true } own)
@@ -325,7 +342,7 @@ internal sealed class BodyProperties
             sources.Add(own.Node);
         }
 
-        foreach (Shape s in shape.InheritanceChain)
+        foreach (Shape s in shape.Chain(placeholders))
         {
             if (s.TextBody?.BodyProperties is { IsValid: true } inherited)
             {

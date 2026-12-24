@@ -44,6 +44,12 @@ internal sealed partial class RenderSession
 
     public RecursiveAI.OneDocument.Charts.ChartCache Charts { get; set; } // set by tests to try other limits
 
+    // The layouts' and masters' placeholders, read once for this rendering.
+    public PlaceholderCache Placeholders { get; } = new();
+
+    /// <summary>The number of layouts and masters read for their placeholders.</summary>
+    public int PlaceholderPartsRead => Placeholders.PartsRead;
+
     public Presentation Presentation { get; }
 
     public PresentationRenderOptions Options { get; }
@@ -426,7 +432,7 @@ internal sealed partial class RenderSession
         {
             foreach (Shape s in notes.AllShapes())
             {
-                if (s.Placeholder is { Type: "sldImg" } && s.ResolveBounds() is { } b)
+                if (s.Placeholder is { Type: "sldImg" } && s.ResolveBounds(Placeholders) is { } b)
                 {
                     bounds = b;
                     break;
