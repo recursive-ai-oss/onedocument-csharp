@@ -787,6 +787,9 @@ internal sealed partial class OdtImporter
         }
     }
 
+    // What one more copy of a deleted region costs per byte it takes in the file: about what converting it allocates.
+    private const int RepeatedDeletionCost = 128;
+
     // The deleted text is stored in the changed region; it goes back where it was deleted as a w:del of runs with w:delText.
     private void EmitDeletion(Story s, ChangeInfo info, Inl? st)
     {
@@ -794,6 +797,14 @@ internal sealed partial class OdtImporter
         {
             return;
         }
+
+        // A file says once where its deleted text was. Every further mark that names it writes the text again, so it is paid for.
+        if (info.Written)
+        {
+            _expansion.Charge(OdfExpansionBudget.SizeOf(info.Deleted, 64) * RepeatedDeletionCost, info.Deleted);
+        }
+
+        info.Written = true;
 
         ChangeInfo? savedDeletion = _activeDeletion;
         _activeDeletion = info;

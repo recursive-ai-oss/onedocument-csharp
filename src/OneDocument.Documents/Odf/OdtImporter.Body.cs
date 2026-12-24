@@ -18,6 +18,7 @@ internal sealed partial class OdtImporter
         public string? Author;
         public string? Date;
         public MarkupNode Deleted;
+        public bool Written;
     }
 
     private readonly Dictionary<string, ChangeInfo> _changes = new(StringComparer.Ordinal);
