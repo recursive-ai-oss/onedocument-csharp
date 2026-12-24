@@ -496,35 +496,7 @@ public sealed partial class StyleSheet
 
         // Which regions the cell is in.
         TableLook look = ReadLook(tblPr);
-        int rowIndex = 0;
-        int rowCount = 0;
-        foreach (MarkupRef sib in Wml.Elements(table))
-        {
-            if (Wml.Is(sib, "tr"u8))
-            {
-                if (sib == row)
-                {
-                    rowIndex = rowCount;
-                }
-
-                rowCount++;
-            }
-        }
-
-        int cellIndex = 0;
-        int cellCount = 0;
-        foreach (MarkupRef sib in Wml.Elements(row))
-        {
-            if (Wml.Is(sib, "tc"u8))
-            {
-                if (sib == tc)
-                {
-                    cellIndex = cellCount;
-                }
-
-                cellCount++;
-            }
-        }
+        (int rowIndex, int rowCount, int cellIndex, int cellCount) = PositionInTable(table, row, tc);
 
         long rowBand = BandSize(lineage, tblPr, "tblStyleRowBandSize");
         long colBand = BandSize(lineage, tblPr, "tblStyleColBandSize");
@@ -540,6 +512,61 @@ public sealed partial class StyleSheet
                     }
                 }
             }
+        }
+    }
+
+    // Where each row and cell of a table stands. Asked for every paragraph and run in the table, so each table is counted once, and
+    // again only after an edit of the part that holds it.
+    private readonly Dictionary<MarkupNode, TablePositions> _tablePositions = [];
+
+    private sealed class TablePositions
+    {
+        public int EditCount;
+        public int RowCount;
+        public readonly Dictionary<MarkupNode, int> Rows = [];
+        public readonly Dictionary<MarkupNode, (int Index, int Count)> Cells = [];
+    }
+
+    private (int Row, int Rows, int Cell, int Cells) PositionInTable(MarkupRef table, MarkupRef row, MarkupRef cell)
+    {
+        int edits = table.Node.Document!.EditCount;
+        lock (_tablePositions)
+        {
+            if (!_tablePositions.TryGetValue(table.Node, out TablePositions? known) || known.EditCount != edits)
+            {
+                known = new TablePositions { EditCount = edits };
+                foreach (MarkupRef sib in Wml.Elements(table))
+                {
+                    if (Wml.Is(sib, "tr"u8))
+                    {
+                        known.Rows[sib.Node] = known.RowCount++;
+                    }
+                }
+
+                _tablePositions[table.Node] = known;
+            }
+
+            if (!known.Cells.TryGetValue(cell.Node, out (int Index, int Count) at))
+            {
+                // The cells of one row, counted when the first of them is asked for.
+                var cells = new List<MarkupNode>();
+                foreach (MarkupRef sib in Wml.Elements(row))
+                {
+                    if (Wml.Is(sib, "tc"u8))
+                    {
+                        cells.Add(sib.Node);
+                    }
+                }
+
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    known.Cells[cells[i]] = (i, cells.Count);
+                }
+
+                at = known.Cells.GetValueOrDefault(cell.Node);
+            }
+
+            return (known.Rows.GetValueOrDefault(row.Node), known.RowCount, at.Index, at.Count);
         }
     }
 

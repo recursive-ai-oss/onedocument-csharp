@@ -145,12 +145,9 @@ internal static class TableEmitter
         }
 
         var cells = new List<SliceCell>();
-        foreach (FormattedCell fc in ft.Cells)
+        foreach (FormattedCell fc in ft.CellsStartingIn(r0, r1))
         {
-            if (fc.Row >= r0 && fc.Row <= r1)
-            {
-                cells.Add(new SliceCell { Cell = fc, U0 = 0, U1 = fc.Units.Count, FirstRow = fc.Row - r0, LastRow = Math.Min(r1, fc.Row + fc.RowSpan - 1) - r0 });
-            }
+            cells.Add(new SliceCell { Cell = fc, U0 = 0, U1 = fc.Units.Count, FirstRow = fc.Row - r0, LastRow = Math.Min(r1, fc.Row + fc.RowSpan - 1) - r0 });
         }
 
         return Emit(ft, rows, cells, left, top);

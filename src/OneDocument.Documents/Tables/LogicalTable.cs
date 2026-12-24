@@ -19,6 +19,11 @@ public sealed class LogicalCell
     /// <summary>Gets the physical cell that holds the content: the top-left cell of the region.</summary>
     public TableCell Cell { get; }
 
+    // Where the physical cell stands among the cells of its row, and how many the row has.
+    internal int PhysicalIndex { get; set; }
+
+    internal int PhysicalCount { get; set; }
+
     /// <summary>Gets the zero-based row of the top-left grid position.</summary>
     public int Row { get; }
 
@@ -135,8 +140,9 @@ public sealed class LogicalTable
         {
             grid[r] = new LogicalCell?[columns];
             LogicalCell? previous = null;
-            foreach ((TableCell cell, int start, int span, CellMerge v, CellMerge h) in phys[r])
+            for (int at = 0; at < phys[r].Count; at++)
             {
+                (TableCell cell, int start, int span, CellMerge v, CellMerge h) = phys[r][at];
                 if (span > 1)
                 {
                     gridSpans++;
@@ -214,7 +220,7 @@ public sealed class LogicalTable
                     }
                 }
 
-                var logical = new LogicalCell(cell, r, start, span);
+                var logical = new LogicalCell(cell, r, start, span) { PhysicalIndex = at, PhysicalCount = phys[r].Count };
                 cells.Add(logical);
                 for (int c = start; c < start + span && c < columns; c++)
                 {

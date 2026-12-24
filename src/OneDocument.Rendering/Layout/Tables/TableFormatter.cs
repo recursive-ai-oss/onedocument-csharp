@@ -271,6 +271,11 @@ internal static class TableFormatter
         foreach (FormattedCell fc in p.Cells)
         {
             ft.Rows[fc.Row].Starting.Add(fc);
+            for (int r = fc.Row + 1; r < fc.Row + fc.RowSpan && r < ft.Rows.Count; r++)
+            {
+                ft.Rows[r].Covering.Add(fc);
+            }
+
             fc.IsHeader = ft.Rows[fc.Row].IsHeader;
             BuildContent(fc, ctx, depth);
         }
@@ -344,13 +349,14 @@ internal static class TableFormatter
             reach[fc.Row] = Math.Max(reach[fc.Row], Math.Min(rows - 1, fc.Row + fc.RowSpan - 1));
         }
 
+        // From the last row up: a later row's end already takes in every region that starts between it and that end, so it is jumped over.
         var ends = new int[rows];
-        for (int r = 0; r < rows; r++)
+        for (int r = rows - 1; r >= 0; r--)
         {
             int e = reach[r];
-            for (int i = r; i <= e; i++)
+            for (int i = r + 1; i <= e; i = ends[i] + 1)
             {
-                e = Math.Max(e, reach[i]);
+                e = Math.Max(e, ends[i]);
             }
 
             ends[r] = e;

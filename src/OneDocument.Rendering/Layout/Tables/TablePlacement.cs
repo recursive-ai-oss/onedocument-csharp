@@ -11,6 +11,7 @@ public static partial class LayoutEngine
         {
             public readonly List<SliceRow> Rows = [];
             public readonly List<SliceCell> Cells = [];
+            public readonly Dictionary<FormattedCell, SliceCell> Merged = []; // the cells of a broken group already in the part
             public double Height;
             public int BodyRows; // rows that are not repeated headers
 
@@ -21,6 +22,15 @@ public static partial class LayoutEngine
                 if (!row.Repeated)
                 {
                     BodyRows++;
+                }
+            }
+
+            public void Add(SliceCell slice)
+            {
+                Cells.Add(slice);
+                if (slice.Cell.RowSpan > 1)
+                {
+                    Merged.TryAdd(slice.Cell, slice);
                 }
             }
         }
@@ -229,9 +239,9 @@ public static partial class LayoutEngine
 
         private static bool Fresh(FormattedTable ft, int r0, int r1)
         {
-            foreach (FormattedCell c in ft.Cells)
+            foreach (FormattedCell c in ft.CellsStartingIn(r0, r1))
             {
-                if (c.Row >= r0 && c.Row <= r1 && c.Cursor != 0)
+                if (c.Cursor != 0)
                 {
                     return false;
                 }
@@ -259,12 +269,9 @@ public static partial class LayoutEngine
                 part.Add(new SliceRow { Row = i, Height = ft.Rows[i].Height, Repeated = true }, ft.Spacing);
             }
 
-            foreach (FormattedCell c in ft.Cells)
+            foreach (FormattedCell c in ft.CellsStartingIn(0, ft.HeaderCount - 1))
             {
-                if (c.Row < ft.HeaderCount)
-                {
-                    part.Cells.Add(new SliceCell { Cell = c, U0 = 0, U1 = c.Units.Count, FirstRow = c.Row, LastRow = Math.Min(ft.HeaderCount - 1, c.Row + c.RowSpan - 1) });
-                }
+                part.Add(new SliceCell { Cell = c, U0 = 0, U1 = c.Units.Count, FirstRow = c.Row, LastRow = Math.Min(ft.HeaderCount - 1, c.Row + c.RowSpan - 1) });
             }
         }
 
@@ -277,13 +284,8 @@ public static partial class LayoutEngine
                 part.Add(new SliceRow { Row = r, Height = ft.Rows[r].Height }, ft.Spacing);
             }
 
-            foreach (FormattedCell c in ft.Cells)
+            foreach (FormattedCell c in ft.CellsStartingIn(r0, r1))
             {
-                if (c.Row < r0 || c.Row > r1)
-                {
-                    continue;
-                }
-
                 int u1 = c.Units.Count;
                 FormattedRow row = ft.Rows[c.Row];
                 if (row.Rule == "exact" && c.RowSpan == 1 && c.Need > row.Height + 0.01)
@@ -292,7 +294,7 @@ public static partial class LayoutEngine
                 }
 
                 c.Cursor = c.Units.Count;
-                part.Cells.Add(new SliceCell { Cell = c, U0 = 0, U1 = u1, FirstRow = first + (c.Row - r0), LastRow = first + (Math.Min(r1, c.Row + c.RowSpan - 1) - r0) });
+                part.Add(new SliceCell { Cell = c, U0 = 0, U1 = u1, FirstRow = first + (c.Row - r0), LastRow = first + (Math.Min(r1, c.Row + c.RowSpan - 1) - r0) });
             }
         }
 
@@ -301,21 +303,15 @@ public static partial class LayoutEngine
         {
             int index = part.Rows.Count;
             part.Add(new SliceRow { Row = r, Height = ft.Rows[r].Height }, ft.Spacing);
-            foreach (FormattedCell c in ft.Cells)
+            foreach (FormattedCell c in ft.CellsCovering(r))
             {
-                if (c.Row > r || c.Row + c.RowSpan - 1 < r)
-                {
-                    continue;
-                }
-
-                SliceCell? existing = part.Cells.FirstOrDefault(sc => sc.Cell == c);
-                if (existing is not null)
+                if (part.Merged.TryGetValue(c, out SliceCell? existing))
                 {
                     existing.LastRow = index;
                     continue;
                 }
 
-                part.Cells.Add(new SliceCell { Cell = c, U0 = c.Cursor, U1 = -1, FirstRow = index, LastRow = index });
+                part.Add(new SliceCell { Cell = c, U0 = c.Cursor, U1 = -1, FirstRow = index, LastRow = index });
             }
         }
 
@@ -413,7 +409,7 @@ public static partial class LayoutEngine
             for (int i = 0; i < row.Starting.Count; i++)
             {
                 FormattedCell c = row.Starting[i];
-                part.Cells.Add(new SliceCell { Cell = c, U0 = c.Cursor >= c.Units.Count && c.Units.Count > 0 ? c.Units.Count : c.Cursor, U1 = ends[i], FirstRow = index, LastRow = index });
+                part.Add(new SliceCell { Cell = c, U0 = c.Cursor >= c.Units.Count && c.Units.Count > 0 ? c.Units.Count : c.Cursor, U1 = ends[i], FirstRow = index, LastRow = index });
                 c.Cursor = ends[i];
             }
 

@@ -75,6 +75,7 @@ internal sealed class FormattedRow
     public bool CantSplit;
     public string Rule = "auto"; // auto, atLeast or exact
     public List<FormattedCell> Starting = [];
+    public List<FormattedCell> Covering = []; // merged cells of earlier rows that reach into this one, in table order
 }
 
 internal sealed class FormattedTable
@@ -102,4 +103,37 @@ internal sealed class FormattedTable
     public double DistanceRight;
     public double DistanceTop;
     public double DistanceBottom;
+
+    // Cells handed out by the two walks below on this thread: placing a table page by page must look at its own rows only, and
+    // tests count that here.
+    [ThreadStatic]
+    internal static long CellVisits;
+
+    // The cells that start in rows r0 to r1, in table order.
+    public IEnumerable<FormattedCell> CellsStartingIn(int r0, int r1)
+    {
+        for (int r = Math.Max(r0, 0); r <= r1 && r < Rows.Count; r++)
+        {
+            foreach (FormattedCell c in Rows[r].Starting)
+            {
+                CellVisits++;
+                yield return c;
+            }
+        }
+    }
+
+    // The cells that take up row r, in table order: the merged ones reaching down from above, then the row's own.
+    public IEnumerable<FormattedCell> CellsCovering(int r)
+    {
+        foreach (FormattedCell c in Rows[r].Covering)
+        {
+            CellVisits++;
+            yield return c;
+        }
+
+        foreach (FormattedCell c in CellsStartingIn(r, r))
+        {
+            yield return c;
+        }
+    }
 }

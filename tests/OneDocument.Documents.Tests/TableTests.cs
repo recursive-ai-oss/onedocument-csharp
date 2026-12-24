@@ -30,6 +30,33 @@ public class TableTests
         return sb.ToString();
     }
 
+    // Where a cell stands is remembered between paragraphs; an edit of the table has to show at the next read.
+    [Fact]
+    public void TableStyleRegions_FollowAnEditBetweenTwoReads()
+    {
+        const string Styles = "<w:style w:type=\"table\" w:styleId=\"T\"><w:name w:val=\"T\"/><w:tblStylePr w:type=\"lastRow\"><w:rPr><w:b/></w:rPr></w:tblStylePr><w:tblStylePr w:type=\"lastCol\"><w:rPr><w:i/></w:rPr></w:tblStylePr></w:style>";
+        using Document doc = TestDocs.Open("<w:tbl><w:tblPr><w:tblStyle w:val=\"T\"/><w:tblLook w:lastRow=\"1\" w:lastColumn=\"1\"/></w:tblPr>" + Grid(2) +
+            Row(Cell("a"), Cell("b")) + Row(Cell("c"), Cell("d")) + "</w:tbl>", Styles);
+        Table table = Single(doc);
+        (bool Bold, bool Italic) Read(string text)
+        {
+            Run run = table.Rows().SelectMany(r => r.Cells()).Single(c => c.Text == text).Paragraphs().Single().Runs().Single();
+            return (run.ResolvedProperties.Flag("b") == true, run.ResolvedProperties.Flag("i") == true);
+        }
+
+        Assert.Equal((true, true), Read("d"));
+        Assert.Equal((false, false), Read("a"));
+
+        // Another row after the last one, and another cell after the last of the first row.
+        table.Markup.Node.AppendXml(System.Text.Encoding.UTF8.GetBytes("<w:tr><w:tc><w:p><w:r><w:t>e</w:t></w:r></w:p></w:tc></w:tr>"));
+        table.Rows().First().Markup.Node.AppendXml(System.Text.Encoding.UTF8.GetBytes("<w:tc><w:p><w:r><w:t>f</w:t></w:r></w:p></w:tc>"));
+
+        Assert.Equal((false, true), Read("d"));
+        Assert.Equal((false, false), Read("b"));
+        Assert.Equal((false, true), Read("f"));
+        Assert.Equal((true, true), Read("e"));
+    }
+
     [Fact]
     public void Logical_ResolvesGridSpanAndVerticalMerge()
     {

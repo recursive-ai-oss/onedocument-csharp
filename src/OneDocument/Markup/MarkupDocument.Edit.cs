@@ -50,6 +50,7 @@ public sealed partial class MarkupDocument
     private void MarkDirty(int n)
     {
         _modified = true;
+        EditCount++;
         _childLookups = null;
         while (n > 0 && (_nodes[n].Flags & Dirty) == 0)
         {

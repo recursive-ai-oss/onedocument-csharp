@@ -53,6 +53,9 @@ public sealed partial class MarkupDocument
     private int _overlayLength;
     private bool _modified;
 
+    // How many edits the document has had; a cache built from it is stale once this moves.
+    internal int EditCount { get; private set; }
+
     // Answers to "which child of this element has this name" for elements with many children; dropped by every edit.
     private ConcurrentDictionary<(int Parent, int Tag, string Local), int>? _childLookups;
 

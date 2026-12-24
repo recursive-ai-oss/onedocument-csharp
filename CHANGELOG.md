@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Converting a Word document to PDF, images or SVG took time with the square of its number of pages: a file of a few kilobytes with thousands of page breaks or empty sections kept a server busy for minutes or hours. The time now grows in line with the pages. A broken header or footer reference is now listed once per section among the defects, not again for every page.
 - A chart shown by many frames was read again for each of them when converting to PDF, images or SVG, so a presentation of a few kilobytes took over a minute. A chart is now read once. A file whose charts together claim millions of points and are each shown again and again has the frames past a limit left empty, with the note `chart.reread-limit`.
+- A long table, in a file of a few kilobytes, took time with the square of its number of rows to convert to PDF, images, SVG or Markdown. The time now grows in line with the rows.
 
 ## [1.0.4] - 2026-12-24
 

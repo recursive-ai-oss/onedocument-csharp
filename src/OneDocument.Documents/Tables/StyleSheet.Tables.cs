@@ -7,22 +7,6 @@ public sealed partial class StyleSheet
 {
     private static readonly string[] CellSkip = ["tblStyle", "tblLook", "tblStyleRowBandSize", "tblStyleColBandSize", "cnfStyle", "tblPrChange", "tcPrChange", "tblpPr", "tblOverlap"];
 
-    private static (int Index, int Count) PhysicalPosition(LogicalTable model, LogicalCell cell)
-    {
-        int index = -1, count = 0;
-        foreach (TableCell c in model.Table.Rows().ElementAt(cell.Row).Cells())
-        {
-            if (c.Container.Node.Equals(cell.Cell.Container.Node))
-            {
-                index = count;
-            }
-
-            count++;
-        }
-
-        return (index, count);
-    }
-
     /// <summary>
     /// Names the conditional regions of the table's style that apply to a logical cell, in the order they are applied (ECMA-376 Part 1
     /// §17.7.6): <c>wholeTable</c>, the bands, <c>firstCol</c>, <c>lastCol</c>, <c>firstRow</c>, <c>lastRow</c> and the four corners. The
@@ -48,7 +32,7 @@ public sealed partial class StyleSheet
         // Observed in Word 365 (16.0.20527): the first and last column regions follow the row's first and last physical cell, so a row
         // that starts after gridBefore still has its first cell in the first column. Banding by column stays on the grid position
         // (bands are not verified against Word yet).
-        (int physical, int count) = PhysicalPosition(model, cell);
+        (int physical, int count) = (cell.PhysicalIndex, cell.PhysicalCount);
         bool isFirstCol = look.FirstColumn && physical == 0;
         bool isLastCol = look.LastColumn && physical == count - 1;
         long hIndex = cell.Row - (look.FirstRow ? 1 : 0);
