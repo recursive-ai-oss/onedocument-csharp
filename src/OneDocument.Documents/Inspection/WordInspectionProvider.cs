@@ -376,10 +376,11 @@ internal sealed class WordInspectionProvider : IInspectionProvider
         }
 
         var ids = new List<string>();
+        var names = new HashSet<string>(parts.Select(static p => p.Name), StringComparer.OrdinalIgnoreCase);
         foreach (Relationship r in s.Package.GetRelationships(s.MainPartName))
         {
             IPackagePart? target = s.Target(s.MainPartName, r);
-            if (target is not null && parts.Any(p => string.Equals(p.Name, target.Name, StringComparison.OrdinalIgnoreCase)))
+            if (target is not null && names.Contains(target.Name))
             {
                 ids.Add(r.Id);
             }
@@ -396,13 +397,7 @@ internal sealed class WordInspectionProvider : IInspectionProvider
         z!.Unlink(s.MainPartName, ids);
 
         // A header or footer that another content part refers to (rare) is removed everywhere, with its references.
-        foreach (IPackagePart p in parts)
-        {
-            if (s.Package.FindPart(p.Name) is not null)
-            {
-                z.RemoveEverywhere(p.Name);
-            }
-        }
+        z.RemoveAllEverywhere([.. parts.Where(p => s.Package.FindPart(p.Name) is not null).Select(static p => p.Name)]);
     }
 
     private static bool IsActive(MarkupNode e)

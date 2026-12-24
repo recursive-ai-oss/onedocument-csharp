@@ -110,7 +110,9 @@ public sealed class ContentTypes
         string key = OpcNames.Key(partName);
         if (_overrideByName.Remove(key))
         {
-            _overrides.RemoveAll(o => OpcNames.Key(o.PartName) == key);
+            // Names are spelled the same nearly always; working out the key of every override for every part removed is slow with many.
+            int i = _overrides.FindIndex(o => string.Equals(o.PartName, partName, StringComparison.Ordinal));
+            _overrides.RemoveAt(i >= 0 ? i : _overrides.FindIndex(o => OpcNames.Key(o.PartName) == key));
             Dirty = true;
         }
     }

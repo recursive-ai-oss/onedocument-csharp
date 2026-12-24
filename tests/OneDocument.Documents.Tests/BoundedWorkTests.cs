@@ -1,4 +1,5 @@
 using System.Text;
+using RecursiveAI.OneDocument.Inspection;
 using RecursiveAI.OneDocument.Packaging;
 using RecursiveAI.OneDocument.Redaction;
 
@@ -7,6 +8,8 @@ namespace RecursiveAI.OneDocument.Documents.Tests;
 // Inputs that made an operation's work grow with the square of their size or worse.
 public class BoundedWorkTests
 {
+    private const string Header = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
+
     private static string Run(string content) => "<w:r>" + content + "</w:r>";
 
     private static string Mark(string type) => Run("<w:fldChar w:fldCharType=\"" + type + "\"/>");
@@ -94,5 +97,32 @@ public class BoundedWorkTests
         string content = reader.ReadToEnd();
         Assert.Equal(heading, content.Contains("<text:h ", StringComparison.Ordinal));
         Assert.Contains("text", content, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(2000)]
+    public void Sanitising_removes_a_chain_of_header_parts(int length)
+    {
+        const string relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+        InMemoryPackage package = TestDocs.Package(
+            "<w:p><w:r><w:t>body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId9\"/></w:sectPr>");
+        for (int i = 0; i < length; i++)
+        {
+            package.AddPart($"/word/header{i}.xml", Header, Encoding.UTF8.GetBytes($"<w:hdr xmlns:w=\"{TestDocs.WNs}\"><w:p><w:r><w:t>h{i}</w:t></w:r></w:p></w:hdr>"));
+            if (i + 1 < length)
+            {
+                package.SetRelationships($"/word/header{i}.xml", [new Relationship("rId1", relationship, $"header{i + 1}.xml")]);
+            }
+        }
+
+        package.SetRelationships("/word/document.xml", [new Relationship("rId9", relationship, "header0.xml")]);
+        using Document d = Document.FromPackage(package);
+
+        d.Sanitize(SanitizeOptions.Only(InspectionCategory.HeadersFooters));
+
+        Assert.DoesNotContain(d.Package.Parts, p => p.ContentType == Header);
+        Assert.Empty(d.Package.GetRelationships("/word/document.xml"));
+        Assert.DoesNotContain("headerReference", d.MainMarkup.Root.OuterXml, StringComparison.Ordinal);
     }
 }

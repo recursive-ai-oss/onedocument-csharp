@@ -618,6 +618,36 @@ public sealed class SanitizeSession : InspectionSession
         return RemovePart(name);
     }
 
+    // RemoveEverywhere for many parts, looking at each relationship of the package once rather than once for every part removed.
+    internal void RemoveAllEverywhere(IReadOnlyList<string> names)
+    {
+        var targets = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        foreach (string? owner in Package.Parts.Select(static p => (string?)p.Name).Prepend(null).ToList())
+        {
+            // A part that is going needs no edit; removing it queues what it pointed at.
+            if (owner is not null && targets.Contains(owner))
+            {
+                continue;
+            }
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Relationship r in Package.GetRelationships(owner))
+            {
+                if (OpcPackage.TryResolveTarget(owner, r, out PartUri t) && targets.Contains(t.Value))
+                {
+                    ids.Add(r.Id);
+                }
+            }
+
+            Unlink(owner, ids);
+        }
+
+        foreach (string name in names)
+        {
+            RemovePart(name);
+        }
+    }
+
     /// <summary>
     /// Removes an element of a part together with the relationships only it used: the ids found in its subtree that nothing else in the part
     /// uses any more are unlinked.
