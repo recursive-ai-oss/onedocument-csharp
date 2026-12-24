@@ -18,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Styles based on one another in a chain thousands long made converting a small Word document take minutes. A chain is now followed over at most `OfficeLimits.MaxRecursionDepth` (256) styles; the styles further up are left out, and `docx.style-chain-too-long` says so once among the defects.
 - Converting PowerPoint and Excel files to PDF took time or memory out of proportion to the file for many placeholders, many hyperlinks in one shape, a picture shown on many slides or sheets (now stored once in the PDF) and a long text repeated in many cells. Pages of a laid-out workbook can also be painted from several threads.
 - Opening a workbook that states one row in many pieces took time and memory with the square of their number.
+- Opening or converting an `.xls` file of a few hundred kilobytes that lists thousands of sheets took minutes. The sheet list is now built in one step, and appending a sheet to a workbook no longer compares it with every other pair of sheets.
 
 ### Stopping long work
 

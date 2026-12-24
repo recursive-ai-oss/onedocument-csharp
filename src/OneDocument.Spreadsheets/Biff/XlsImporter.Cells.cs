@@ -69,6 +69,15 @@ internal sealed partial class XlsImporter
     private void ImportSheets(List<(int Start, int End)> subs)
     {
         var used = new HashSet<int> { 0 };
+        var byPosition = new Dictionary<long, int>();
+        for (int k = 1; k < subs.Count; k++)
+        {
+            byPosition.TryAdd(_rs.Records[subs[k].Start].Offset, k);
+        }
+
+        // The sheet list is built before any sheet is read: a file may list thousands of them.
+        List<Worksheet> sheets = AddSheets(_boundSheets.Where(b => b.Type != 6).Select(b => b.Name).ToList());
+        int next = 1;
         int hubIndex = 0;
         var states = new List<(Worksheet Sheet, int State)>();
         for (int s = 0; s < _boundSheets.Count; s++)
@@ -81,10 +90,8 @@ internal sealed partial class XlsImporter
                 continue;
             }
 
-            int sub = FindSubstream(subs, bs.Position, s + 1, used);
-            Worksheet ws = hubIndex == 0 ? _wb.Sheets[0] : _wb.Sheets.Add("_tmp" + I(hubIndex));
-            SetSheetName(ws, bs.Name, hubIndex);
-            hubIndex++;
+            int sub = FindSubstream(subs.Count, byPosition, bs.Position, used, ref next);
+            Worksheet ws = sheets[hubIndex++];
             states.Add((ws, bs.State));
             if (bs.Type == 2)
             {
@@ -131,47 +138,66 @@ internal sealed partial class XlsImporter
         }
     }
 
-    private int FindSubstream(List<(int Start, int End)> subs, long position, int ordinal, HashSet<int> used)
+    // The substream at the recorded position, else the next one that no sheet has taken; each is read for one sheet only.
+    private static int FindSubstream(int count, Dictionary<long, int> byPosition, long position, HashSet<int> used, ref int next)
     {
-        IReadOnlyList<BiffRecord> recs = _rs.Records;
-        for (int k = 1; k < subs.Count; k++)
+        if (byPosition.TryGetValue(position, out int at) && !used.Contains(at))
         {
-            if (recs[subs[k].Start].Offset == position && !used.Contains(k))
-            {
-                return k;
-            }
+            return at;
         }
 
-        // The recorded position matches no substream: take the next one that has not been used.
-        for (int k = 1; k < subs.Count; k++)
+        while (next < count && used.Contains(next))
         {
-            if (!used.Contains(k))
-            {
-                return k;
-            }
+            next++;
         }
 
-        return -1;
+        return next < count ? next : -1;
     }
 
-    private void SetSheetName(Worksheet ws, string name, int index)
+    // One worksheet per name, the workbook's own first sheet included.
+    private List<Worksheet> AddSheets(List<string> wanted)
     {
-        string wanted = name.Length == 0 ? "Sheet" + I(index + 1) : name;
-        try
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new List<string>(wanted.Count);
+        for (int i = 0; i < wanted.Count; i++)
         {
-            ws.Rename(wanted);
+            string name = wanted[i].Length == 0 ? "Sheet" + I(i + 1) : wanted[i];
+            if (!Workbook.IsSheetName(name) || taken.Contains(name))
+            {
+                int n = i + 1;
+                string fallback = "Sheet" + I(n);
+                while (taken.Contains(fallback))
+                {
+                    fallback = "Sheet" + I(++n);
+                }
+
+                Defect("biff.sheet-name", DefectSeverity.Repaired, "The sheet name '" + name + "' is not valid or is used twice; the sheet is named '" + fallback + "'.", 0);
+                name = fallback;
+            }
+
+            taken.Add(name);
+            names.Add(name);
         }
-        catch (ArgumentException)
+
+        if (names.Count > 1)
         {
-            string fallback = "Sheet" + I(index + 1);
-            Defect("biff.sheet-name", DefectSeverity.Repaired, "The sheet name '" + name + "' is not valid or is used twice; the sheet is named '" + fallback + "'.", 0);
-            ws.Rename(fallback);
+            _wb.AppendSheets(Enumerable.Range(1, names.Count - 1).Select(i => "_tmp" + I(i)).ToList());
         }
+
+        var sheets = new List<Worksheet>(names.Count);
+        for (int i = 0; i < names.Count; i++)
+        {
+            Worksheet ws = _wb.Sheets[i];
+            Workbook.SetImportedSheetName(ws, names[i]);
+            sheets.Add(ws);
+        }
+
+        return sheets;
     }
 
     private void ImportLegacy(List<(int Start, int End)> subs)
     {
-        int n = 0;
+        var found = new List<(int Start, int End, int Type)>();
         foreach ((int start, int end) in subs)
         {
             _token.ThrowIfCancellationRequested();
@@ -184,14 +210,18 @@ internal sealed partial class XlsImporter
                 continue;
             }
 
-            if (dt is not (0x10 or 0x40 or 0x20))
+            if (dt is 0x10 or 0x40 or 0x20)
             {
-                continue;
+                found.Add((start, end, dt));
             }
+        }
 
-            Worksheet ws = n == 0 ? _wb.Sheets[0] : _wb.Sheets.Add("_tmp" + I(n));
-            string name = n < _boundSheets.Count ? _boundSheets[n].Name : "Sheet" + I(n + 1);
-            SetSheetName(ws, name, n);
+        List<Worksheet> sheets = found.Count == 0 ? [] : AddSheets(found.Select((_, i) => i < _boundSheets.Count ? _boundSheets[i].Name : "Sheet" + I(i + 1)).ToList());
+        int n = 0;
+        foreach ((int start, int end, int dt) in found)
+        {
+            _token.ThrowIfCancellationRequested();
+            Worksheet ws = sheets[n];
             n++;
             if (dt == 0x20)
             {
@@ -204,7 +234,7 @@ internal sealed partial class XlsImporter
                 _lossCounts["loss.macro-sheets"] = _lossCounts.GetValueOrDefault("loss.macro-sheets") + 1;
             }
 
-            _fctx.SheetNames.Add(name);
+            _fctx.SheetNames.Add(n <= _boundSheets.Count ? _boundSheets[n - 1].Name : "Sheet" + I(n));
             ProcessSheet(start, end, ws, n - 1);
         }
 

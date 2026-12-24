@@ -111,10 +111,13 @@ public sealed partial class Workbook
 {
     private static readonly System.Buffers.SearchValues<char> InvalidSheetNameChars = System.Buffers.SearchValues.Create("\\/?*[]:");
 
+    internal static bool IsSheetName(string name) =>
+        name.Length is > 0 and <= 31 && name.AsSpan().IndexOfAny(InvalidSheetNameChars) < 0 && name[0] != '\'' && name[^1] != '\'';
+
     private void CheckSheetName(string name, Worksheet? self)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (name.Length is 0 or > 31 || name.AsSpan().IndexOfAny(InvalidSheetNameChars) >= 0 || name[0] == '\'' || name[^1] == '\'')
+        if (!IsSheetName(name))
         {
             throw new ArgumentException("A sheet name has 1 to 31 characters, none of \\ / ? * [ ] :, and does not start or end with an apostrophe.", nameof(name));
         }
@@ -144,6 +147,21 @@ public sealed partial class Workbook
         }
     }
 
+    // For an importer that has already made the names valid and different from each other: no sheet is compared with all the others.
+    internal static void SetImportedSheetName(Worksheet sheet, string name)
+    {
+        if (sheet.Name == name)
+        {
+            return;
+        }
+
+        sheet.Name = name;
+        if (!sheet.Node.IsNull)
+        {
+            sheet.Node.SetAttribute("name", name);
+        }
+    }
+
     private void CheckOwn(Worksheet sheet)
     {
         ArgumentNullException.ThrowIfNull(sheet);
@@ -167,32 +185,81 @@ public sealed partial class Workbook
         ArgumentOutOfRangeException.ThrowIfGreaterThan(index, _sheets.Count);
         CheckSheetName(name, null);
 
+        var rels = new List<Relationship>(Package.GetRelationships(MainPartName));
+        Worksheet sheet = NewSheet(name, MaxSheetId() + 1, NewRelationshipId(), _sheets.Count + 1, rels, out _);
+        Package.SetRelationships(MainPartName, rels);
+
+        // Appending moves no sheet, so nothing that names a sheet by position changes.
+        List<Worksheet>? before = index < _sheets.Count ? [.. _sheets] : null;
+        _sheets.Insert(index, sheet);
+        RewriteSheetsElement();
+        if (before is not null)
+        {
+            RemapSheetIndexes(before);
+        }
+
+        _structureChanged = true;
+        return sheet;
+    }
+
+    /// <summary>
+    /// Appends many empty worksheets in one step, for an importer: added one at a time, each would rewrite the sheet list and the
+    /// relationships again. The caller gives names that are valid and not yet used.
+    /// </summary>
+    internal void AppendSheets(IReadOnlyList<string> names)
+    {
+        var rels = new List<Relationship>(Package.GetRelationships(MainPartName));
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Relationship r in rels)
+        {
+            used.Add(r.Id);
+        }
+
+        int maxId = MaxSheetId();
+        int part = _sheets.Count + 1;
+        int id = 1;
+        foreach (string name in names)
+        {
+            string rid;
+            while (!used.Add(rid = "rId" + id.ToString(CultureInfo.InvariantCulture)))
+            {
+                id++;
+            }
+
+            _sheets.Add(NewSheet(name, ++maxId, rid, part, rels, out part));
+            part++;
+        }
+
+        Package.SetRelationships(MainPartName, rels);
+        RewriteSheetsElement();
+        _structureChanged = true;
+    }
+
+    private int MaxSheetId()
+    {
         int maxId = 0;
         foreach (Worksheet s in _sheets)
         {
             maxId = Math.Max(maxId, s.SheetId);
         }
 
-        int n = _sheets.Count + 1;
+        return maxId;
+    }
+
+    // Adds the part of an empty sheet under the first free number from n on, and its relationship to rels.
+    private Worksheet NewSheet(string name, int sheetId, string rid, int n, List<Relationship> rels, out int used)
+    {
         string part;
         while (Package.FindPart(part = "/xl/worksheets/sheet" + n.ToString(CultureInfo.InvariantCulture) + ".xml") is not null)
         {
             n++;
         }
 
-        byte[] bytes = EmptySheetBytes();
-        Package.AddPart(part, WorksheetContentType, bytes);
-        string rid = NewRelationshipId();
-        var rels = new List<Relationship>(Package.GetRelationships(MainPartName)) { new Relationship(rid, RelBase + "worksheet", RelativeTo(part)) };
-        Package.SetRelationships(MainPartName, rels);
-
-        var sheet = new Worksheet(this, name, maxId + 1, rid, part, SheetKind.Worksheet, SheetState.Visible, default);
+        used = n;
+        Package.AddPart(part, WorksheetContentType, EmptySheetBytes());
+        rels.Add(new Relationship(rid, RelBase + "worksheet", RelativeTo(part)));
+        var sheet = new Worksheet(this, name, sheetId, rid, part, SheetKind.Worksheet, SheetState.Visible, default);
         sheet.InitialiseEmpty();
-        List<Worksheet> before = [.. _sheets];
-        _sheets.Insert(index, sheet);
-        RewriteSheetsElement();
-        RemapSheetIndexes(before);
-        _structureChanged = true;
         return sheet;
     }
 
