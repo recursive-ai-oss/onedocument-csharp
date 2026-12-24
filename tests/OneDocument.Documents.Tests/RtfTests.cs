@@ -34,6 +34,20 @@ public class RtfTests
         Assert.Equal(head.Length, e.Location.Offset);
     }
 
+    [Fact]
+    public void A_table_nesting_level_is_bounded_by_what_the_xml_depth_can_hold()
+    {
+        static byte[] Rtf(int level) => Encoding.ASCII.GetBytes("{\\rtf1\\ansi" + string.Concat(Enumerable.Repeat("\\pard\\intbl\\itap" + level + " a\\par\\pard b\\par ", 3)) + "}");
+
+        using (Document d = Document.Open(new MemoryStream(Rtf(80))))
+        {
+            Assert.Contains("a", d.ExtractText(), StringComparison.Ordinal);
+        }
+
+        var e = Assert.Throws<OfficeLimitException>(() => Document.Open(new MemoryStream(Rtf(86))));
+        Assert.Equal(nameof(OfficeLimits.MaxXmlDepth), e.LimitName);
+    }
+
     [Theory]
     [InlineData("2", 256, 2)]
     [InlineData("256", 256, 256)]

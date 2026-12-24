@@ -5,6 +5,7 @@ namespace RecursiveAI.OneDocument.Documents.Tests;
 public class DeepInputTests
 {
     [Theory]
+    [InlineData(86)]
     [InlineData(257)]
     [InlineData(100_000)]
     [InlineData(2_000_000_000)]
@@ -14,7 +15,8 @@ public class DeepInputTests
         byte[] file = BinaryWithTableDepth(depth);
 
         var e = Assert.Throws<OfficeLimitException>(() => Document.Open(new MemoryStream(file)).Paragraphs.Count());
-        Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+        // The converter opens one level at a time and stops at the first one the part could not hold.
+        Assert.Equal(nameof(OfficeLimits.MaxXmlDepth), e.LimitName);
     });
 
     [Theory]

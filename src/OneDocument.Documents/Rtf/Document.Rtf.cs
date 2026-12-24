@@ -28,7 +28,7 @@ public sealed partial class Document
         }
     }
 
-    internal const int MaxRtfGroupDepth = 1000;
+    private const int MaxRtfGroupDepth = 1000;
 
     // The reader behind Document.Open for RTF and the registry entry for the format.
     internal static Document OpenRtf(IByteSource source, OpenContext context, string? filePath, CancellationToken cancellationToken)

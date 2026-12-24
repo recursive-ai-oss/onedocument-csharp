@@ -346,7 +346,7 @@ internal sealed partial class RtfImporter
             case "intbl": p.InTable = true; if (p.Itap == 0) { p.Itap = 1; } return true;
             case "itap":
                 // A table is opened for every level up to this number, so one past the limit is refused as soon as it is read.
-                OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecursionDepth), _maxTableDepth, v, DefectLocation.InRecord(Stream, n.Offset));
+                TableDepth.Check(v, _ctx.Limits, DefectLocation.InRecord(Stream, n.Offset));
                 p.Itap = v;
                 p.InTable = v > 0;
                 return true;

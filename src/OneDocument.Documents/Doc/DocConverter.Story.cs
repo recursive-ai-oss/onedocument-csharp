@@ -117,7 +117,8 @@ internal sealed partial class DocConverter
             if (depth > level)
             {
                 // The file gives the table depth as a number; one level of tables is one level of recursion.
-                Nesting.Check(level + 1, _f.Context.Limits);
+                Documents.TableDepth.Check(level + 1, _f.Context.Limits);
+                Nesting.Check(_f.Context.Limits);
                 EmitTable(blocks, ref pos, level + 1, sb);
                 continue;
             }
