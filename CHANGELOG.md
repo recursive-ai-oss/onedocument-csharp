@@ -55,6 +55,11 @@ Time and memory now grow in line with the file, unless a limit is named.
 - Pages of a laid-out workbook can be painted from several threads. Before, that could draw wrong numbers.
 - Appending a document with `StyleConflict.UseSource` left the first paragraph or run using each replaced style without its style.
 
+### Dependencies
+
+- RecursiveAI.OneArchive 1.3.1 (was 1.2.1), which reads zip and compound files. It includes security fixes for damaged archives. A zip-based file whose end record does not match the number of its entries is now refused.
+- RecursiveAI.OneHtml 1.14.1 (was 1.5.1).
+
 ### Files that are now refused
 
 These end in `OfficeLimitException`, which names the limit to raise. We found no ordinary file that comes near them.
