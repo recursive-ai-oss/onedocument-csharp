@@ -101,6 +101,29 @@ public sealed class ChartCacheTests
         }
     }
 
+    // A theme override is parsed again with its chart, so it counts towards what reading that chart again costs.
+    [Fact]
+    public void AThemeOverrideCountsAsPartOfItsChart()
+    {
+        var deck = new TestPptx.Deck();
+        deck.Slides.Add(new TestPptx.SlideSpec
+        {
+            Shapes = string.Concat(Enumerable.Range(0, 6).Select(i => Frame(10 + i, "rId31"))),
+            Relationships = [("rId31", "chart", "../charts/chart1.xml", false)],
+        });
+        deck.Media["ppt/charts/chart1.xml"] = Encoding.UTF8.GetBytes(ChartSamples.All().First(s => s.Name == "line").Xml);
+        deck.Media["ppt/charts/_rels/chart1.xml.rels"] = Encoding.UTF8.GetBytes(
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/themeOverride\" Target=\"../theme/override1.xml\"/></Relationships>");
+        deck.Media["ppt/theme/override1.xml"] = Encoding.UTF8.GetBytes(
+            "<a:themeOverride xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><!--" + new string('x', 400_000) + "--></a:themeOverride>");
+        using Presentation presentation = Presentation.Open(new MemoryStream(TestPptx.Build(deck)));
+
+        // Nothing kept, and 250,000 to spare for reading again: the override alone is 100,000, so two more reads and no third.
+        (int reads, int noted) = Render(presentation, () => new ChartCache(heldLimit: 0, rereadLimit: 250_000));
+        Assert.Equal(3, reads);
+        Assert.True(noted > 0);
+    }
+
     [Fact]
     public void APartIsReadOncePerRendering()
     {

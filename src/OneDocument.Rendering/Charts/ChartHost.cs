@@ -68,7 +68,7 @@ public static class ChartHost
         ChartTheme? theme = null;
         foreach (Relationship r in package.GetRelationships(partName))
         {
-            if (r.Type.EndsWith("/themeOverride", StringComparison.Ordinal) && OpcPackage.TryResolveTarget(partName, r, out PartUri t) && package.FindPart(t.Value) is { } tp)
+            if (ThemeOverrideOf(package, partName, r) is { } tp)
             {
                 theme = ChartTheme.TryParse(tp.GetBytes());
             }
@@ -76,6 +76,10 @@ public static class ChartHost
 
         return new ChartPart(partName, chart, theme);
     }
+
+    // The theme override part a relationship of a chart part names, or null when it names something else.
+    internal static IPackagePart? ThemeOverrideOf(IOpcPackage package, string partName, Relationship r) =>
+        r.Type.EndsWith("/themeOverride", StringComparison.Ordinal) && OpcPackage.TryResolveTarget(partName, r, out PartUri t) ? package.FindPart(t.Value) : null;
 
     /// <summary>Lists the chart parts of a package (classic and chartex), by content type.</summary>
     /// <param name="package">The package.</param>
@@ -286,7 +290,7 @@ internal sealed class ChartCache(long heldLimit = 8_000_000, long rereadLimit = 
         ChartPart? chart = ChartHost.LoadPart(package, name);
         if (!again)
         {
-            cost = 1000 + (chart?.Chart.PointsHeld ?? 0) + ((package.FindPart(name)?.GetBytes().Length ?? 0) / 4);
+            cost = 1000 + (chart?.Chart.PointsHeld ?? 0) + (BytesRead(package, name) / 4);
             if (cost <= heldLimit - _held)
             {
                 _held += cost;
@@ -299,5 +303,20 @@ internal sealed class ChartCache(long heldLimit = 8_000_000, long rereadLimit = 
         }
 
         return chart;
+    }
+
+    // What reading a chart parses: its own part and its theme overrides, which are read again with it.
+    private static long BytesRead(IOpcPackage package, string partName)
+    {
+        long bytes = package.FindPart(partName)?.GetBytes().Length ?? 0;
+        foreach (Relationship r in package.GetRelationships(partName))
+        {
+            if (ChartHost.ThemeOverrideOf(package, partName, r) is { } theme)
+            {
+                bytes += theme.GetBytes().Length;
+            }
+        }
+
+        return bytes;
     }
 }
