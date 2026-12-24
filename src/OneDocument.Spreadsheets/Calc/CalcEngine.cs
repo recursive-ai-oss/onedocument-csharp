@@ -42,6 +42,11 @@ internal sealed partial class CalcEngine
     private int[] _lastRow = [];
     private int[] _lastColumn = [];
     private RecalcResult _result = new();
+
+    // The cells that arrays and spills fill in one recalculation, by formula node: a formula calculated again replaces its own
+    // share, and -1 marks one that was refused.
+    private readonly Dictionary<int, long> _filled = [];
+    private long _filledCells;
     private List<(int, int, int)> _spillChanged = [];
     private int _evaluated;
     private bool _useRunningSums;
@@ -299,6 +304,8 @@ internal sealed partial class CalcEngine
     public RecalcResult Run(RecalcOptions options, CancellationToken ct)
     {
         _result = new RecalcResult();
+        _filled.Clear();
+        _filledCells = 0;
         _evaluated = 0;
         _cancel = ct;
         ReadIterationSettings();
@@ -596,6 +603,22 @@ internal sealed partial class CalcEngine
         }
 
         var results = new CalcValue[plain.Count];
+        var large = new long[plain.Count];
+
+        // The size of a legacy array formula's block is known before it is calculated, so one past the budget is not calculated.
+        var refused = new bool[plain.Count];
+        for (int i = 0; i < plain.Count; i++)
+        {
+            int n = plain[i];
+            if ((g.Flags[n] & CalcGraph.FlagArray) != 0)
+            {
+                CalcGraph.Decode(g.Keys[n], out int s, out int r, out int c);
+                Worksheet ws = Book.Sheets[s];
+                (int r2, int c2) = ArrayBlock(ws, r, c);
+                refused[i] = !Fill(n, ws, r, c, (r2 - r + 1L) * (c2 - c + 1L));
+            }
+        }
+
         RunningSums = _useRunningSums && _overlay is null ? new RunningSums() : null;
         if (plain.Count >= threshold && dop > 1)
         {
@@ -609,7 +632,7 @@ internal sealed partial class CalcEngine
                 {
                     for (int i = range.Item1; i < range.Item2; i++)
                     {
-                        results[i] = EvalNode(worker, plain[i]);
+                        results[i] = refused[i] ? CalcValue.FromError(CalcError.Value) : Held(plain[i], EvalNode(worker, plain[i]), out large[i]);
                     }
                 }
                 finally
@@ -629,7 +652,7 @@ internal sealed partial class CalcEngine
             {
                 for (int i = 0; i < plain.Count; i++)
                 {
-                    results[i] = EvalNode(main, plain[i]);
+                    results[i] = refused[i] ? CalcValue.FromError(CalcError.Value) : Held(plain[i], EvalNode(main, plain[i]), out large[i]);
                 }
             }
             finally
@@ -646,7 +669,11 @@ internal sealed partial class CalcEngine
         for (int i = 0; i < plain.Count; i++)
         {
             int n = plain[i];
-            if (!results[i].IsMissing)
+            if (large[i] > 0)
+            {
+                CommitLarge(main, n, large[i]);
+            }
+            else if (!results[i].IsMissing)
             {
                 Commit(n, results[i]);
             }
@@ -675,6 +702,116 @@ internal sealed partial class CalcEngine
             }
         }
     }
+
+    // A spill past this many cells is not kept until its turn to be written; it is calculated again then, one at a time.
+    private const int LargestHeldSpill = 4096;
+
+    // What is kept of a result until it is written: of an array formula's the part its block shows, of a large spill only its size.
+    private CalcValue Held(int n, CalcValue value, out long large)
+    {
+        large = 0;
+        byte flags = _graph!.Flags[n];
+        if (value.Kind != ValueKind.Array)
+        {
+            return value;
+        }
+
+        CalcArray arr = value.Array!;
+        if ((flags & (CalcGraph.FlagSpilling | CalcGraph.FlagArray)) == 0)
+        {
+            // Only the first value is written; a column of cells holding SEQUENCE(1048576) must not keep them all until then.
+            return arr[0, 0];
+        }
+
+        if ((flags & CalcGraph.FlagArray) != 0)
+        {
+            CalcGraph.Decode(_graph.Keys[n], out int s, out int r, out int c);
+            (int r2, int c2) = ArrayBlock(Book.Sheets[s], r, c);
+            int rows = Math.Min(arr.Rows, r2 - r + 1);
+            int columns = Math.Min(arr.Columns, c2 - c + 1);
+            if (rows == arr.Rows && columns == arr.Columns)
+            {
+                return value;
+            }
+
+            var cells = new CalcValue[rows * columns];
+            for (int i = 0; i < rows; i++)
+            {
+                for (int j = 0; j < columns; j++)
+                {
+                    cells[(i * columns) + j] = arr[i, j];
+                }
+            }
+
+            return CalcValue.FromArray(new CalcArray(rows, columns, cells));
+        }
+
+        if ((long)arr.Rows * arr.Columns > LargestHeldSpill)
+        {
+            large = (long)arr.Rows * arr.Columns;
+            return CalcValue.Missing;
+        }
+
+        return value;
+    }
+
+    private void CommitLarge(CalcWorker main, int n, long cells)
+    {
+        CalcGraph.Decode(_graph!.Keys[n], out int s, out int r, out int c);
+        if (!Fill(n, Book.Sheets[s], r, c, cells))
+        {
+            Commit(n, CalcValue.FromError(CalcError.Value));
+            return;
+        }
+
+        CalcWorker.Current = main;
+        CalcValue value;
+        try
+        {
+            value = EvalNode(main, n);
+        }
+        finally
+        {
+            CalcWorker.Current = null;
+        }
+
+        if (!value.IsMissing)
+        {
+            Commit(n, value);
+        }
+    }
+
+    // Takes a formula's cells from the budget of the recalculation, a filled cell counted as 128 bytes: without a total, many
+    // formulas take any amount of memory. False, with the limit reported, when they do not fit.
+    private bool Fill(int node, Worksheet ws, int row, int column, long cells)
+    {
+        long before = _filled.GetValueOrDefault(node);
+        if (before < 0)
+        {
+            return false;
+        }
+
+        long total = _filledCells - before + (cells > 1 ? cells : 0);
+        if (total <= _wb.Limits.MaxAllocationBytes / 128)
+        {
+            _filledCells = total;
+            _filled[node] = cells > 1 ? cells : 0;
+            return true;
+        }
+
+        _filledCells -= before;
+        _filled[node] = -1;
+        LimitReached(ws, row, column);
+        _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
+            "Array formulas and spills fill more cells than one recalculation may; the cell shows #VALUE!.", DefectLocation.InCell(ws.Name, new CellAddress(row, column).ToString())));
+        return false;
+    }
+
+    // The block a legacy array formula fills: the range it names, when that holds the formula's cell.
+    private static (int Row, int Column) ArrayBlock(Worksheet ws, int row, int column) =>
+        ws.Store.GetFormula(row, column)?.Reference is { } rf && CellRange.TryParse(rf, out CellRange cr) && cr.Contains(new CellAddress(row, column))
+            ? (cr.BottomRight.Row, cr.BottomRight.Column)
+            : (row, column);
 
     private CalcWorker RentWorker() => _workers.TryTake(out CalcWorker? w) ? w : new CalcWorker(this);
 
@@ -1076,7 +1213,7 @@ internal sealed partial class CalcEngine
         CalcArray? arr = value.Kind == ValueKind.Array ? value.Array : CalcArray.OfValue(value.Kind == ValueKind.Lambda ? CalcValue.FromError(CalcError.Calc) : value);
         if ((flags & CalcGraph.FlagArray) != 0)
         {
-            CommitLegacyArray(ws, s, r, c, arr!);
+            CommitLegacyArray(n, ws, s, r, c, arr!);
         }
         else
         {
@@ -1140,19 +1277,11 @@ internal sealed partial class CalcEngine
         }
     }
 
-    private void CommitLegacyArray(Worksheet ws, int sheet, int row, int column, CalcArray arr)
+    private void CommitLegacyArray(int node, Worksheet ws, int sheet, int row, int column, CalcArray arr)
     {
         // A legacy array formula fills the block its range names; a smaller result pads with #N/A (ECMA-376 Part 1 §18.3.1.2).
-        CellFormula? f = ws.Store.GetFormula(row, column);
-        int r2 = row;
-        int c2 = column;
-        if (f?.Reference is { } rf && CellRange.TryParse(rf, out CellRange cr) && cr.Contains(new CellAddress(row, column)))
-        {
-            r2 = cr.BottomRight.Row;
-            c2 = cr.BottomRight.Column;
-        }
-
-        if (!CanFill(ws, row, column, (r2 - row + 1L) * (c2 - column + 1L)))
+        (int r2, int c2) = ArrayBlock(ws, row, column);
+        if (!CanFill(ws, row, column, (r2 - row + 1L) * (c2 - column + 1L)) || !Fill(node, ws, row, column, (r2 - row + 1L) * (c2 - column + 1L)))
         {
             WriteScalar(ws, row, column, CalcValue.FromError(CalcError.Value));
             return;
@@ -1195,6 +1324,11 @@ internal sealed partial class CalcEngine
                 anchor = CalcValue.FromError(CalcError.Spill);
                 _result.SpillErrors++;
                 _blocked.Add(node);
+                Fill(node, ws, row, column, 0);
+            }
+            else if (!Fill(node, ws, row, column, (long)arr.Rows * arr.Columns))
+            {
+                anchor = CalcValue.FromError(CalcError.Value);
             }
             else
             {

@@ -1,4 +1,5 @@
 using RecursiveAI.OneDocument.Diagnostics;
+using RecursiveAI.OneDocument.Spreadsheets.Calc;
 
 namespace RecursiveAI.OneDocument.Spreadsheets.Tests;
 
@@ -17,6 +18,45 @@ public class CalcLimitTests
         using Workbook opened = Workbook.Open(new MemoryStream(made.ToArray()), context ?? new OpenContext(), leaveOpen: false);
         opened.RecalculateAll();
         return opened.Sheets[0]["A1"].Value;
+    }
+
+    // Budget of 10,000 filled cells: MaxAllocationBytes over 128.
+    [Fact]
+    public void A_formula_that_does_not_spill_keeps_one_value_of_its_array()
+    {
+        Assert.Equal(1, Calculate("SEQUENCE(1000000)").Number);
+    }
+
+    [Theory]
+    [InlineData(6000)]
+    [InlineData(3000)]
+    public void Spills_of_one_recalculation_share_one_budget(int rows)
+    {
+        var context = new OpenContext(new OfficeLimits { MaxAllocationBytes = 1_280_000 });
+        using var made = new MemoryStream();
+        using (Workbook wb = Workbook.Create())
+        {
+            for (int column = 1; column <= 4; column++)
+            {
+                wb.Sheets[0][1, column].SetDynamicArrayFormula($"SEQUENCE({rows})");
+            }
+
+            wb.SaveAs(made, OfficeFormat.Xlsx);
+        }
+
+        using Workbook opened = Workbook.Open(new MemoryStream(made.ToArray()), context, leaveOpen: false);
+        RecalcResult result = opened.RecalculateAll();
+        int fit = 10_000 / rows;
+        Assert.Equal(rows, opened.Sheets[0][rows, fit].Number);
+        Assert.Equal(CellError.Value, opened.Sheets[0][1, fit + 1].Value.Error);
+        Assert.False(result.LimitCells.IsEmpty);
+        Assert.Contains((DefectCollection)context.Defects, d => d.Code == "calc.limit-exceeded");
+
+        // A later recalculation starts with the whole budget again.
+        opened.Sheets[0][1, 6].Value = 1;
+        opened.Recalculate();
+        opened.RecalculateAll();
+        Assert.Equal(rows, opened.Sheets[0][rows, fit].Number);
     }
 
     [Theory]
