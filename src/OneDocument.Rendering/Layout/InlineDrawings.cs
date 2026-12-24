@@ -53,9 +53,13 @@ internal sealed class DrawingSources
         return new DrawingSources(doc, relationships, theme, map);
     }
 
-    // The chart a relationship id of the main part names, or null when it is missing or is not a chart.
-    public RecursiveAI.OneDocument.Charts.ChartPart? Chart(string relationshipId) =>
-        RecursiveAI.OneDocument.Charts.ChartHost.Load(_doc.Package, _doc.MainPartName, relationshipId);
+    private RecursiveAI.OneDocument.Charts.ChartCache? _charts;
+
+    public RecursiveAI.OneDocument.Charts.ChartCache Charts => _charts ??= new(_doc.Package);
+
+    // The chart a relationship id of the main part names, or null when it is missing, is not a chart or is past the limit.
+    public RecursiveAI.OneDocument.Charts.ChartPart? Chart(string relationshipId, out bool refused) =>
+        Charts.Load(_doc.MainPartName, relationshipId, out refused);
 
     // The SmartArt painter for frames in the main part.
     public Func<RecursiveAI.OneDocument.Rendering.SmartArt.DiagramPaintRequest, bool> DiagramPainter(RecursiveAI.OneDocument.Rendering.SmartArt.DiagramOptions? options) =>

@@ -1243,8 +1243,13 @@ internal sealed class SheetPainter
             c = new DrawingContext(new ColorResolver(_ctx.DrawingTheme), _ctx.Images, ImageBytes, drawingPart) { Tagged = Tagged, Fonts = _ctx.Fonts };
             c.ChartPainter = (rel, list, x, y, w, h) =>
             {
-                if (RecursiveAI.OneDocument.Charts.ChartHost.Load(package, drawingPart, rel) is not { } chart)
+                if (_ctx.Charts.Load(drawingPart, rel, out bool refused) is not { } chart)
                 {
+                    if (refused)
+                    {
+                        _ctx.Note(RecursiveAI.OneDocument.Charts.ChartCache.RereadLimitNote, RecursiveAI.OneDocument.Charts.ChartCache.RereadLimitMessage, drawingPart);
+                    }
+
                     return false;
                 }
 

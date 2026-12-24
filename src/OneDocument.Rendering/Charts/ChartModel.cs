@@ -699,6 +699,8 @@ public sealed record ChartNote(string Code, string Message);
 /// <summary>A chart part: <c>c:chartSpace</c> or <c>cx:chartSpace</c>.</summary>
 public sealed class ChartSpace
 {
+    internal int PointsHeld { get; set; } // cached points over all series, as read
+
     /// <summary>True when read from a chartex part.</summary>
     public bool IsExtended { get; set; }
 

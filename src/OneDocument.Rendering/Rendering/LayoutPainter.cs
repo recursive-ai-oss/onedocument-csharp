@@ -87,8 +87,13 @@ public static class LayoutPainter
                 c.Fonts = sources.Layout?.Fonts;
                 c.ChartPainter = (rel, list, x, y, w, h) =>
                 {
-                    if (sources.Chart(rel) is not { } chart)
+                    if (sources.Chart(rel, out bool refused) is not { } chart)
                     {
+                        if (refused)
+                        {
+                            captured.Note(RecursiveAI.OneDocument.Charts.ChartCache.RereadLimitNote, RecursiveAI.OneDocument.Charts.ChartCache.RereadLimitMessage);
+                        }
+
                         return false;
                     }
 

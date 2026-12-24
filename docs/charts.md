@@ -43,6 +43,9 @@ only.
   `chart.not-a-chart`; values the reader cannot use raise `chart.malformed`. `TryRead` returns false instead.
 - Notes (`ChartSpace.Notes`, `ChartLayoutInfo.Notes`): `chart.region-map`, `chart.layout-unknown`, `chart.group-skipped`,
   `chart.3d-flattened`, `chart.of-pie`, `chart.data-table`, `chart.surface-flattened`, `chart.font-missing`, `chart.placeholder`.
+- One rendering reads each chart part once, however many frames show it, and keeps up to about 8,000,000 cached points. Charts
+  past that are read again for each frame, up to 64,000,000 points in all; a frame past that is left empty with the note
+  `chart.reread-limit`.
 
 ## Colours
 

@@ -13,9 +13,12 @@ public sealed record SheetRenderNote(string Code, string Message, string? Locati
 /// <summary>Everything the layout of one workbook shares: fonts, text engine, style cache, defaults of the default font.</summary>
 internal sealed class RenderContext
 {
+    public RecursiveAI.OneDocument.Charts.ChartCache Charts { get; }
+
     public RenderContext(Workbook workbook, SheetRenderOptions options, IFontProvider fonts)
     {
         Workbook = workbook;
+        Charts = new RecursiveAI.OneDocument.Charts.ChartCache(workbook.Package);
         Options = options;
         Fonts = fonts;
         Styles = new StyleCache(workbook);

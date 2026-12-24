@@ -26,6 +26,7 @@ public static class ChartReader
         {
             int granted = Math.Min(wanted, _left);
             _left -= granted;
+            space.PointsHeld += granted;
             if (granted < wanted && !_noted)
             {
                 _noted = true;

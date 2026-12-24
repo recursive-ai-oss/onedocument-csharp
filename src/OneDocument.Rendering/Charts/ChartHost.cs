@@ -35,14 +35,18 @@ public static class ChartHost
     public static ChartPart? Load(IOpcPackage package, string sourcePartName, string relationshipId)
     {
         ArgumentNullException.ThrowIfNull(package);
+        return PartNameOf(package, sourcePartName, relationshipId) is { } name ? LoadPart(package, name) : null;
+    }
+
+    // The part a relationship id of the source part names, or null.
+    internal static string? PartNameOf(IOpcPackage package, string sourcePartName, string relationshipId)
+    {
         foreach (Relationship r in package.GetRelationships(sourcePartName))
         {
-            if (r.Id != relationshipId || !OpcPackage.TryResolveTarget(sourcePartName, r, out PartUri target))
+            if (r.Id == relationshipId && OpcPackage.TryResolveTarget(sourcePartName, r, out PartUri target))
             {
-                continue;
+                return target.Value;
             }
-
-            return LoadPart(package, target.Value);
         }
 
         return null;
@@ -232,5 +236,67 @@ public static class ChartHost
             values = list;
             return true;
         }
+    }
+}
+
+// The charts of one rendering. A part is read once however many frames show it. What is kept is bounded, so a file with many large
+// charts does not hold them all at once; reading again a chart that did not fit is bounded too, so such a file cannot take time
+// without end. Sizes are counted in cached points, plus the part's bytes and a floor per chart.
+internal sealed class ChartCache(IOpcPackage package, long heldLimit = 8_000_000, long rereadLimit = 64_000_000)
+{
+    internal const string RereadLimitNote = "chart.reread-limit";
+    internal const string RereadLimitMessage = "The file's charts are too large to keep and are shown too often to read again for each frame; a chart is left out.";
+
+    private readonly Dictionary<string, ChartPart?> _kept = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> _notKept = new(StringComparer.OrdinalIgnoreCase); // what reading each again costs
+    private long _held;
+    private long _reread;
+
+    // How many times a chart part has been read.
+    public int Reads { get; private set; }
+
+    // The chart a relationship id of the source part names; null when there is none to draw. `refused` says the limit is why.
+    public ChartPart? Load(string sourcePartName, string relationshipId, out bool refused)
+    {
+        refused = false;
+        if (ChartHost.PartNameOf(package, sourcePartName, relationshipId) is not { } name)
+        {
+            return null;
+        }
+
+        if (_kept.TryGetValue(name, out ChartPart? kept))
+        {
+            return kept;
+        }
+
+        bool again = _notKept.TryGetValue(name, out long cost);
+        if (again)
+        {
+            if (cost > rereadLimit - _reread)
+            {
+                refused = true;
+                return null;
+            }
+
+            _reread += cost;
+        }
+
+        Reads++;
+        ChartPart? chart = ChartHost.LoadPart(package, name);
+        if (!again)
+        {
+            cost = 1000 + (chart?.Chart.PointsHeld ?? 0) + ((package.FindPart(name)?.GetBytes().Length ?? 0) / 4);
+            if (cost <= heldLimit - _held)
+            {
+                _held += cost;
+                _kept.Add(name, chart);
+            }
+            else
+            {
+                _notKept.Add(name, cost);
+            }
+        }
+
+        return chart;
     }
 }

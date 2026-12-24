@@ -39,7 +39,10 @@ internal sealed partial class RenderSession
         Fields.Clock = options.Clock;
         Fields.Note = AddNote;
         Slides = presentation.Slides;
+        Charts = new RecursiveAI.OneDocument.Charts.ChartCache(presentation.Package);
     }
+
+    public RecursiveAI.OneDocument.Charts.ChartCache Charts { get; set; } // set by tests to try other limits
 
     public Presentation Presentation { get; }
 
