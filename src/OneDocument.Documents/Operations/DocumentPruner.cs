@@ -205,8 +205,10 @@ internal static class DocumentPruner
 
         // Fixpoint: a kept style brings its parent, successor, linked style and list; a kept list brings the styles its levels name.
         bool grew = true;
-        while (grew)
+        // Each pass follows the styles one step further, so this also ends a chain of styles naming each other at the recursion limit.
+        for (int pass = 1; grew; pass++)
         {
+            Nesting.Check(pass, d.Context.Limits);
             grew = false;
             foreach (string id in styles.ToList())
             {

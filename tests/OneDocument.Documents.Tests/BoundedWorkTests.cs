@@ -55,4 +55,44 @@ public class BoundedWorkTests
         d.Replace("secret", "x");
         Assert.Contains("x", d.ExtractText(), StringComparison.Ordinal);
     }
+
+    private static string StyleChain(int length, string root = "") => string.Concat(Enumerable.Range(0, length).Select(i =>
+        $"<w:style w:type=\"paragraph\" w:styleId=\"s{i}\"><w:name w:val=\"s{i}\"/>" + (i + 1 < length ? $"<w:basedOn w:val=\"s{i + 1}\"/>" : root) + "</w:style>"));
+
+    private const string Styled = "<w:p><w:pPr><w:pStyle w:val=\"s0\"/></w:pPr><w:r><w:t>text</w:t></w:r></w:p>";
+
+    [Fact]
+    public void Splitting_keeps_a_chain_of_styles_as_long_as_the_limit()
+    {
+        using Document d = TestDocs.Open(Styled, StyleChain(256));
+        var piece = Assert.Single(d.SplitByHeading(1).Pieces);
+        Assert.Equal(256, piece.Document.Styles.Styles.Count);
+    }
+
+    [Theory]
+    [InlineData(257)]
+    [InlineData(4000)]
+    public void Splitting_refuses_a_longer_chain_of_styles(int length)
+    {
+        using Document d = TestDocs.Open(Styled, StyleChain(length));
+        var e = Assert.Throws<OfficeLimitException>(() => d.SplitByHeading(1));
+        Assert.Equal(nameof(OfficeLimits.MaxRecursionDepth), e.LimitName);
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    [InlineData(4000, false)]
+    public void Opendocument_export_follows_a_chain_of_styles_as_far_as_the_limit(int length, bool heading)
+    {
+        using Document d = TestDocs.Open(Styled, StyleChain(length, "<w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr>"));
+        var file = new MemoryStream();
+        d.SaveAs(file, OfficeFormat.Odt);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(file.ToArray()));
+        using var reader = new StreamReader(zip.GetEntry("content.xml")!.Open(), Encoding.UTF8);
+        string content = reader.ReadToEnd();
+        Assert.Equal(heading, content.Contains("<text:h ", StringComparison.Ordinal));
+        Assert.Contains("text", content, StringComparison.Ordinal);
+    }
 }

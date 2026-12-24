@@ -115,11 +115,13 @@ internal sealed partial class OdtExporter
     private string? OdfStyleName(string? id, string type) =>
         id is not null && _styleDefs.TryGetValue(id, out StyleDef? d) && d.Type == type ? d.OdfName : null;
 
+    private MarkupNode? _docDefaults;
+
     // Looks a property up along w:basedOn: the first style in the chain with the element wins.
     private MarkupNode StyleProp(string? styleId, string group, string element)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (styleId is not null && seen.Add(styleId) && _styleDefs.TryGetValue(styleId, out StyleDef? d))
+        while (styleId is not null && seen.Count < _ctx.Limits.MaxRecursionDepth && seen.Add(styleId) && _styleDefs.TryGetValue(styleId, out StyleDef? d))
         {
             MarkupNode g = Child(d.Node, group);
             MarkupNode e = Child(g, element);
@@ -136,7 +138,8 @@ internal sealed partial class OdtExporter
             return default;
         }
 
-        MarkupNode defaults = Child(_stylesRoot, "docDefaults");
+        // Looked up once: every style asks, and a file without the element would be searched to its end each time.
+        MarkupNode defaults = _docDefaults ??= Child(_stylesRoot, "docDefaults");
         MarkupNode dg = Child(Child(defaults, group == "pPr" ? "pPrDefault" : "rPrDefault"), group);
         return Child(dg, element);
     }
