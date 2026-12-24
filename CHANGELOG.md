@@ -34,6 +34,7 @@ These change what `Recalculate` gives for formulas entered without the array ent
 - Inside those functions, the arguments that Excel still takes one value from are cut as Excel cuts them: what `IF`, `CHOOSE`, `IFERROR` and `SWITCH` choose from when it is computed, the value `VLOOKUP`, `HLOOKUP` and `XLOOKUP` look up, the row and column of `INDEX`, the offsets of `OFFSET` and others.
 - An array constant or a computed array given to a function that takes one value is worked element by element, so `SUM(LEN({"a","bb"}))` is 3.
 - A formula reached by `INDIRECT` or `OFFSET` that had not been calculated yet was read with its old value, or as 0, also by a full recalculation, with no error. It is now calculated first, and a circle that goes through these functions is reported as one.
+- An `.xls` file of a few hundred kilobytes in which thousands of shapes show one picture took gigabytes of memory or minutes to convert or redact. The picture is now stored once in the workbook, however many shapes show it.
 
 ### Stopping long work
 

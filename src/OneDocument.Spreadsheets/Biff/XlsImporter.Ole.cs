@@ -132,10 +132,8 @@ internal sealed partial class XlsImporter
             string? imageRid = null;
             if (o.Preview is { } blip)
             {
-                string media = "/xl/media/image" + I(++_imageCounter) + "." + blip.Extension;
-                _wb.Package.AddPart(media, blip.ContentType, blip.Data);
                 imageRid = "rId" + I(vmlRels.Count + 1);
-                vmlRels.Add(new Relationship(imageRid, RelBase + "image", "../media/image" + I(_imageCounter) + "." + blip.Extension));
+                vmlRels.Add(new Relationship(imageRid, RelBase + "image", "../media/" + MediaFile(blip)));
             }
 
             int shapeId = (1024 * drawingNumber) + 1 + noteCount + written;

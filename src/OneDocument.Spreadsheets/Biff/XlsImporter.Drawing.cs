@@ -23,9 +23,22 @@ internal sealed partial class XlsImporter
     private byte[]? _groupData;
     private List<Blip?>? _blips;
     private int _imageCounter;
+    private readonly Dictionary<Blip, string> _media = new(ReferenceEqualityComparer.Instance);
     private int _drawingCounter;
 
     // [MS-ODRAW] §2.2.20 OfficeArtBStoreContainer: one BSE per picture, each carrying its blip.
+    // The media part of a picture, made once: many shapes may show one entry of the picture store. Returns the part's file name.
+    private string MediaFile(Blip blip)
+    {
+        if (!_media.TryGetValue(blip, out string? file))
+        {
+            _media[blip] = file = "image" + I(++_imageCounter) + "." + blip.Extension;
+            _wb.Package.AddPart("/xl/media/" + file, blip.ContentType, blip.Data);
+        }
+
+        return file;
+    }
+
     private List<Blip?> Blips()
     {
         if (_blips is not null)
@@ -221,10 +234,8 @@ internal sealed partial class XlsImporter
                 return null;
             }
 
-            string mediaName = "/xl/media/image" + I(++_imageCounter) + "." + blip.Extension;
-            _wb.Package.AddPart(mediaName, blip.ContentType, blip.Data);
             string rid = "rId" + I(drawingRels.Count + 1);
-            drawingRels.Add(new Relationship(rid, RelBase + "image", "../media/image" + I(_imageCounter) + "." + blip.Extension));
+            drawingRels.Add(new Relationship(rid, RelBase + "image", "../media/" + MediaFile(blip)));
             return rid;
         }
 

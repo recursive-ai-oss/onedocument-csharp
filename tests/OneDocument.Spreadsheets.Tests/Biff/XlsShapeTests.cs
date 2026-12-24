@@ -263,6 +263,17 @@ public class XlsShapeTests
         return [XlsBuilder.Rec(0x00EB, Escher(0xF, 0, 0xF000, Escher(0xF, 1, 0xF001, Escher(2, 6, 0xF007, [.. new byte[36], .. blip]))))];
     }
 
+    // A part per shape would repeat the picture's bytes once for each of them in every file written from the workbook.
+    [Fact]
+    public void ShapesThatShowOnePictureShareOneMediaPart()
+    {
+        XlsDrawn[] shapes = [.. Enumerable.Range(0, 200).Select(_ => new XlsDrawn(ObjectType: 0x08, ShapeType: 75) { Properties = [(0x4104, 1)] })];
+        byte[] file = XlsBuilder.InCompoundFile(XlsBuilder.Workbook([("S", XlsDrawingBuilder.Records(shapes))], extraGlobals: PictureStore()));
+        using Workbook wb = Open(file, out _);
+        Assert.Single(wb.Package.Parts, p => p.Name.StartsWith("/xl/media/", StringComparison.Ordinal));
+        Assert.Equal(200, XDocument.Parse(Drawing(wb)!).Descendants(Xdr + "pic").Count());
+    }
+
     private static string Transform(XElement element)
     {
         XElement x = element.Elements().First(e => e.Name.LocalName is "spPr" or "grpSpPr").Element(A + "xfrm")!;
