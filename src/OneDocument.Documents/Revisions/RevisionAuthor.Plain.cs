@@ -67,6 +67,11 @@ public sealed partial class RevisionAuthor
             }
         }
 
+        ReplaceAtoms(inRange, text, runPropertiesXml, w);
+    }
+
+    private static void ReplaceAtoms(List<Atom> inRange, string text, string? runPropertiesXml, WmlWriter w)
+    {
         if (inRange.Count == 0)
         {
             return;
@@ -82,7 +87,8 @@ public sealed partial class RevisionAuthor
         var runs = new List<MarkupNode>();
         foreach (Atom a in inRange)
         {
-            if (!runs.Contains(a.Run))
+            // The atoms of a run are together.
+            if (runs.Count == 0 || runs[^1] != a.Run)
             {
                 runs.Add(a.Run);
             }

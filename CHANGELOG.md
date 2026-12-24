@@ -34,6 +34,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A small page whose style sheet is very costly to apply could keep an HTML import, a Markdown import with raw HTML or a template `html` tag busy for minutes after the caller had cancelled. They now stop soon after the token is cancelled.
 - HTML import now uses RecursiveAI.OneHtml 1.14.0 (was 1.5.1). Documents made from HTML change where the old version departed from HTML and CSS: relative font sizes are no longer applied twice to text inside headings and other elements; list items follow the alignment around them; `font` shorthands with a percentage size, media queries with viewport units and legacy `-webkit-` properties are honoured; text with `font-size: 0` is kept at 1 point; a percentage `line-height` becomes a minimum line height instead of a multiple; form control text kept with `HtmlSanitization.KeepInert` gets the font of a browser's controls.
+- Replacing text took time with the square of the number of matches in one paragraph (`.docx` and `.pptx`) or in one rich-text cell (`.xlsx`): 4,000 matches in a file of 3 KB ran for more than 100 seconds. It now grows in line with the matches. The files written are the same as before.
 
 ## [1.0.4] - 2026-12-24
 

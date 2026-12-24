@@ -4,6 +4,7 @@ using RecursiveAI.OneDocument.Documents.Revisions;
 using RecursiveAI.OneDocument.Operations;
 using RecursiveAI.OneDocument.Packaging;
 using RecursiveAI.OneDocument.Protection;
+using RecursiveAI.OneDocument.TestSupport;
 
 namespace RecursiveAI.OneDocument.Documents.Tests;
 
@@ -367,6 +368,37 @@ public class DocumentFindReplaceTests
             new Relationship("rId4", Rel + "comments", "comments.xml"),
         ]);
         return p;
+    }
+
+    [Theory]
+    [InlineData("runs", null)]
+    [InlineData("runs", "Reviewer")]
+    [InlineData("one text", null)]
+    [InlineData("one run", null)]
+    public void ManyMatchesInOneParagraphTakeWorkInProportionToTheirNumber(string shape, string? author) =>
+        Growth.AssertLinear(500, count =>
+        {
+            string body = shape switch
+            {
+                "runs" => string.Concat(Enumerable.Repeat(Run("secret "), count)),
+                "one text" => Run(string.Concat(Enumerable.Repeat("secret ", count))),
+                _ => "<w:r>" + string.Concat(Enumerable.Repeat(T("secret "), count)) + "</w:r>",
+            };
+            return () =>
+            {
+                Document d = TestDocs.Open("<w:p>" + body + "</w:p>");
+                Assert.Equal(count, d.Replace("secret", "x", new DocumentReplaceOptions { TrackedAuthor = author }).Count);
+            };
+        });
+
+    [Fact]
+    public void MatchesThatShareRunsAreEachReplaced()
+    {
+        Document d = TestDocs.Open("<w:p>" + Run("ab-ab-a", "<w:b/>") + Run("b-ab", "<w:i/>") + "</w:p>");
+        Assert.Equal(4, d.Replace("ab", "cd").Count);
+        Assert.Equal("cd-cd-cd-cd", AllText(d));
+        // The third match began in the bold run and takes its formatting.
+        Assert.Contains("<w:b/></w:rPr><w:t xml:space=\"preserve\">cd</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t xml:space=\"preserve\">-</w:t>", Xml(d), StringComparison.Ordinal);
     }
 }
 

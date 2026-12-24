@@ -308,49 +308,7 @@ internal static class RichStringEditor
             }
         }
 
-        for (int k = matches.Count - 1; k >= 0; k--)
-        {
-            int start = matches[k].Index;
-            int end = start + matches[k].Length;
-            string repl = XString.Encode(replacements[k]);
-            int pos = 0;
-            bool placed = false;
-            var emptied = new List<MarkupNode>();
-            foreach (MarkupNode t in atoms)
-            {
-                string s = t.InnerText;
-                int a = pos;
-                int b = pos + s.Length;
-                pos = b;
-                if (b <= start || a >= end)
-                {
-                    continue;
-                }
-
-                int from = Math.Max(start, a) - a;
-                int to = Math.Min(end, b) - a;
-                string pre = s[..from];
-                string post = s[to..];
-                string text = placed ? pre + post : pre + repl + post;
-                placed = true;
-                SetText(t, text);
-                if (text.Length == 0)
-                {
-                    emptied.Add(t);
-                }
-            }
-
-            foreach (MarkupNode t in emptied)
-            {
-                MarkupNode parent = t.Parent;
-                if (parent.LocalNameString == "r")
-                {
-                    parent.Remove();
-                }
-            }
-
-            atoms = Atoms(doc.Root);
-        }
+        ReplaceFromTheEnd(atoms, matches, replacements);
 
         var sb = new System.Text.StringBuilder();
         foreach (MarkupNode t in Atoms(doc.Root))
@@ -363,11 +321,170 @@ internal static class RichStringEditor
         return true;
     }
 
+    // The matches from last to first. The texts are measured once; what several matches change in one text is written together, since
+    // reading and writing it for each would take the square of their number.
+    private static void ReplaceFromTheEnd(List<MarkupNode> atoms, IReadOnlyList<TextMatch> matches, string[] replacements)
+    {
+        var starts = new int[atoms.Count];
+        var lengths = new int[atoms.Count];
+        for (int i = 0, at = 0; i < atoms.Count; i++)
+        {
+            starts[i] = at;
+            lengths[i] = atoms[i].InnerText.Length;
+            at += lengths[i];
+        }
+
+        var pending = new PendingText();
+        for (int k = matches.Count - 1; k >= 0; k--)
+        {
+            int start = matches[k].Index;
+            int end = start + matches[k].Length;
+            int low = 0;
+            int high = atoms.Count;
+            while (low < high)
+            {
+                int middle = (low + high) >>> 1;
+                if (starts[middle] < end)
+                {
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+
+            // The texts that hold part of the match, or, for an empty one, that it falls inside.
+            int first = low;
+            while (first > 0 && starts[first - 1] + lengths[first - 1] > start)
+            {
+                first--;
+            }
+
+            bool placed = false;
+            var emptied = new List<MarkupNode>();
+            for (int i = first; i < low; i++)
+            {
+                if (starts[i] + lengths[i] <= start)
+                {
+                    continue;
+                }
+
+                int from = Math.Max(start, starts[i]) - starts[i];
+                int to = Math.Min(end, starts[i] + lengths[i]) - starts[i];
+                string repl = placed ? string.Empty : XString.Encode(replacements[k]);
+                placed = true;
+                bool alone = i == low - 1 || starts[i + 1] >= end;
+                if (i == first && alone && end > start)
+                {
+                    pending.Add(atoms[i], from, to, repl);
+                    continue;
+                }
+
+                pending.Flush();
+                string s = atoms[i].InnerText;
+                string text = s[..from] + repl + s[to..];
+                SetText(atoms[i], text);
+                lengths[i] = text.Length;
+                if (text.Length == 0)
+                {
+                    emptied.Add(atoms[i]);
+                }
+            }
+
+            foreach (MarkupNode t in emptied)
+            {
+                MarkupNode parent = t.Parent;
+                if (parent.LocalNameString == "r")
+                {
+                    parent.Remove();
+                }
+            }
+        }
+
+        pending.Flush();
+    }
+
+    // Replacements inside one text, added from its end to its start, and written once.
+    private sealed class PendingText
+    {
+        private readonly List<(int From, int To, string Text)> _edits = [];
+        private MarkupNode _node;
+        private string _original = string.Empty;
+
+        // The first and last character of what follows the latest edit, and whether any step left white space at an end of the text,
+        // which is what writing after every edit would have marked with xml:space.
+        private char? _head;
+        private char? _tail;
+        private bool _edge;
+
+        public void Add(MarkupNode node, int from, int to, string replacement)
+        {
+            if (_edits.Count > 0 && _node != node)
+            {
+                Flush();
+            }
+
+            if (_edits.Count == 0)
+            {
+                _node = node;
+                _original = node.InnerText;
+                (_head, _tail, _edge) = (null, null, false);
+            }
+
+            int until = _edits.Count == 0 ? _original.Length : _edits[^1].From;
+            char? kept = to < until ? _original[to] : _head;
+            _head = replacement.Length > 0 ? replacement[0] : kept;
+            _tail ??= to < until ? _original[until - 1] : replacement.Length > 0 ? replacement[^1] : null;
+            _edits.Add((from, to, replacement));
+            char? start = from > 0 ? _original[0] : _head;
+            char? end = _tail ?? (from > 0 ? _original[from - 1] : null);
+            _edge |= (start is { } a && char.IsWhiteSpace(a)) || (end is { } b && char.IsWhiteSpace(b));
+        }
+
+        public void Flush()
+        {
+            if (_edits.Count == 0)
+            {
+                return;
+            }
+
+            var sb = new System.Text.StringBuilder();
+            int at = 0;
+            for (int i = _edits.Count - 1; i >= 0; i--)
+            {
+                sb.Append(_original, at, _edits[i].From - at).Append(_edits[i].Text);
+                at = _edits[i].To;
+            }
+
+            string text = sb.Append(_original, at, _original.Length - at).ToString();
+            _node.SetText(text);
+            if (_edge)
+            {
+                Preserve(_node);
+            }
+
+            if (text.Length == 0 && _node.Parent.LocalNameString == "r")
+            {
+                _node.Parent.Remove();
+            }
+
+            _edits.Clear();
+        }
+    }
+
     private static void SetText(MarkupNode t, string text)
     {
         t.SetText(text);
-        bool edge = text.Length > 0 && (char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]));
-        if (edge && t.GetAttribute("http://www.w3.org/XML/1998/namespace", "space") is null)
+        if (text.Length > 0 && (char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1])))
+        {
+            Preserve(t);
+        }
+    }
+
+    private static void Preserve(MarkupNode t)
+    {
+        if (t.GetAttribute("http://www.w3.org/XML/1998/namespace", "space") is null)
         {
             t.SetAttribute("xml:space", "preserve");
         }

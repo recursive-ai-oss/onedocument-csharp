@@ -179,6 +179,7 @@ public sealed partial class Document
             }
 
             var done = new List<ReplacementItem>();
+            RevisionAuthor.ParagraphMatches? all = Prepare(p, matches, author is not null);
             for (int i = matches.Count - 1; i >= 0; i--)
             {
                 TextMatch m = matches[i];
@@ -187,11 +188,22 @@ public sealed partial class Document
                 {
                     if (author is not null)
                     {
-                        author.ReplaceText(p, m.Index, m.Length, expanded[i]);
+                        if (all is null)
+                        {
+                            author.ReplaceText(p, m.Index, m.Length, expanded[i]);
+                        }
+                        else
+                        {
+                            all.ReplaceTracked(author, m.Index, m.Length, expanded[i]);
+                        }
+                    }
+                    else if (all is null)
+                    {
+                        RevisionAuthor.ReplacePlain(p, m.Index, m.Length, expanded[i], options.RunPropertiesXml);
                     }
                     else
                     {
-                        RevisionAuthor.ReplacePlain(p, m.Index, m.Length, expanded[i], options.RunPropertiesXml);
+                        all.ReplacePlain(m.Index, m.Length, expanded[i], options.RunPropertiesXml);
                     }
 
                     done.Add(new ReplacementItem(loc, m.Value, expanded[i], author is not null));
@@ -246,6 +258,26 @@ public sealed partial class Document
             {
                 report.Add(items[i]);
             }
+        }
+    }
+
+    // The matches of a paragraph together, or null to edit one at a time: an empty match inserts text when tracked, which moves every
+    // position after it, and markup that cannot be split is reported per match.
+    private static RevisionAuthor.ParagraphMatches? Prepare(MarkupNode paragraph, IReadOnlyList<TextMatch> matches, bool tracked)
+    {
+        if (tracked && matches.Any(m => m.Length == 0))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new RevisionAuthor.ParagraphMatches(paragraph, matches.Select(m => (m.Index, m.Length)));
+        }
+        catch (ArgumentException)
+        {
+            // Splitting leaves the text as it was, so the positions of the matches still hold.
+            return null;
         }
     }
 

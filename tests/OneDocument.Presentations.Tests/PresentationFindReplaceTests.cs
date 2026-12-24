@@ -1,5 +1,6 @@
 using RecursiveAI.OneDocument.Operations;
 using RecursiveAI.OneDocument.Protection;
+using RecursiveAI.OneDocument.TestSupport;
 
 namespace RecursiveAI.OneDocument.Presentations.Tests;
 
@@ -139,5 +140,37 @@ public class PresentationFindReplaceTests
         Assert.Contains("spinValue=\"400\"", xml);
         // schema order (ECMA-376 Part 1 CT_Presentation): modifyVerifier follows the slide size and the default text style
         Assert.True(xml.IndexOf("<p:modifyVerifier", StringComparison.Ordinal) > xml.IndexOf("<p:sldMasterIdLst", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ManyMatchesInOneParagraphTakeWorkInProportionToTheirNumber(bool oneRun) =>
+        Growth.AssertLinear(1000, count =>
+        {
+            string runs = oneRun
+                ? "<a:p><a:r><a:t>" + string.Concat(Enumerable.Repeat("secret ", count)) + "</a:t></a:r></a:p>"
+                : "<a:p>" + string.Concat(Enumerable.Repeat("<a:r><a:t>secret </a:t></a:r>", count)) + "</a:p>";
+            return () =>
+            {
+                var (deck, _) = Deck(runs);
+                using (deck)
+                {
+                    Assert.Equal(count, deck.Replace("secret", "x").Count);
+                }
+            };
+        });
+
+    [Fact]
+    public void MatchesInsideOneRunAndAcrossRunsAreEachReplaced()
+    {
+        var (deck, slide) = Deck("<a:p><a:r><a:t>ab-ab-a</a:t></a:r><a:r><a:t>b-ab-ab</a:t></a:r></a:p>");
+        using (deck)
+        {
+            Assert.Equal(5, deck.Replace("ab", "c\nd").Count);
+            Assert.Equal("c\vd-c\vd-c\vd-c\vd-c\vd", slide.Shapes[^1].TextBody!.Text);
+            Assert.Equal(5, deck.Replace("c\vd", "e").Count);
+            Assert.Equal("e-e-e-e-e", slide.Shapes[^1].TextBody!.Text);
+        }
     }
 }

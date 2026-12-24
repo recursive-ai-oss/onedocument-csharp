@@ -117,11 +117,12 @@ public sealed partial class Presentation
                 }
 
                 var done = new List<ReplacementItem>();
+                ParagraphText.Editor? editor = null;
                 for (int k = matches.Count - 1; k >= 0; k--)
                 {
                     var loc = new TextLocation(unit.PartName, unit.Story, i, matches[k].Index);
                     string? why = null;
-                    if (escapes || !ParagraphText.TryReplace(p, matches[k].Index, matches[k].Length, expanded[k], out why))
+                    if (escapes || !(editor ??= new ParagraphText.Editor(p)).TryReplace(matches[k].Index, matches[k].Length, expanded[k], out why))
                     {
                         report.Add(new ReplaceIssue("markup-unsupported", escapes ? "The paragraph's text has _xHHHH_ escapes; it was not changed." : why!, loc));
                         continue;
@@ -130,6 +131,7 @@ public sealed partial class Presentation
                     done.Add(new ReplacementItem(loc, matches[k].Value, expanded[k], false));
                 }
 
+                editor?.Flush();
                 for (int k = done.Count - 1; k >= 0; k--)
                 {
                     report.Add(done[k]);
@@ -338,103 +340,190 @@ internal static class ParagraphText
         t.SetText(text);
     }
 
-    /// <summary>Replaces a stretch of the paragraph's text; false (with the reason) when the markup cannot take it.</summary>
-    internal static bool TryReplace(MarkupNode p, int start, int length, string replacement, out string? why)
+    // The replacements of one paragraph, made from its end to its start. The paragraph is read once, and the changes to one text element
+    // are written together: reading and writing it for every match would take the square of their number.
+    internal sealed class Editor(MarkupNode paragraph)
     {
-        why = null;
-        List<Atom> atoms = Atoms(p);
-        int end = start + length;
-        var hit = new List<Atom>();
-        foreach (Atom a in atoms)
+        // Atoms after the last edit are dropped: an earlier match ends before them.
+        private readonly List<Atom> _atoms = Atoms(paragraph);
+        private readonly List<(int From, int To, string Text)> _pending = [];
+        private MarkupNode _pendingNode;
+
+        /// <summary>Writes the changes still held back.</summary>
+        public void Flush()
         {
-            if (a.Length > 0 && a.Start < end && a.Start + a.Length > start)
+            if (_pending.Count == 0)
             {
-                hit.Add(a);
-            }
-        }
-
-        if (hit.Count == 0)
-        {
-            why = "The match is not in any run.";
-            return false;
-        }
-
-        Atom first = hit[0];
-        bool hasBreak = replacement.Contains('\v', StringComparison.Ordinal);
-        bool firstIsField = first.Run.LocalName.SequenceEqual("fld"u8);
-        if ((hasBreak && firstIsField) || (first.IsBreak && firstIsField))
-        {
-            why = "A line break cannot be put inside a field.";
-            return false;
-        }
-
-        string pre = first.IsBreak ? string.Empty : first.Node.InnerText[..(start - first.Start)];
-        Atom last = hit[^1];
-        string post = last.IsBreak ? string.Empty : last.Node.InnerText[(end - last.Start)..];
-
-        // Later runs first: they only lose text, and the handles of earlier nodes stay valid.
-        for (int i = hit.Count - 1; i >= 1; i--)
-        {
-            Atom a = hit[i];
-            if (a.IsBreak)
-            {
-                a.Run.Remove();
-                continue;
+                return;
             }
 
-            string keep = i == hit.Count - 1 ? post : string.Empty;
-            if (keep.Length == 0)
+            string text = _pendingNode.InnerText;
+            var sb = new StringBuilder();
+            int at = 0;
+            for (int i = _pending.Count - 1; i >= 0; i--)
             {
-                a.Run.Remove();
+                sb.Append(text, at, _pending[i].From - at).Append(_pending[i].Text);
+                at = _pending[i].To;
             }
-            else
-            {
-                SetText(a.Node, keep);
-            }
+
+            SetText(_pendingNode, sb.Append(text, at, text.Length - at).ToString());
+            _pending.Clear();
         }
 
-        string endPart = hit.Count == 1 ? post : string.Empty;
-        if (!first.IsBreak && !hasBreak)
+        /// <summary>Replaces a stretch of the paragraph's text; false (with the reason) when the markup cannot take it.</summary>
+        public bool TryReplace(int start, int length, string replacement, out string? why)
         {
-            SetText(first.Node, pre + replacement + endPart);
+            why = null;
+            int end = start + length;
+            int low = 0;
+            int high = _atoms.Count;
+            while (low < high)
+            {
+                int middle = (low + high) >>> 1;
+                if (_atoms[middle].Start < end)
+                {
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+
+            var hit = new List<Atom>();
+            int firstAt = 0;
+            for (int i = low - 1; i >= 0; i--)
+            {
+                Atom a = _atoms[i];
+                if (a.Start + a.Length > start)
+                {
+                    if (a.Length > 0)
+                    {
+                        hit.Add(a);
+                        firstAt = i;
+                    }
+                }
+                else if (a.Start < start)
+                {
+                    break;
+                }
+            }
+
+            hit.Reverse();
+            if (hit.Count == 0)
+            {
+                why = "The match is not in any run.";
+                return false;
+            }
+
+            Atom first = hit[0];
+            bool hasBreak = replacement.Contains('\v', StringComparison.Ordinal);
+            bool firstIsField = first.Run.LocalName.SequenceEqual("fld"u8);
+            if ((hasBreak && firstIsField) || (first.IsBreak && firstIsField))
+            {
+                why = "A line break cannot be put inside a field.";
+                return false;
+            }
+
+            _atoms.RemoveRange(firstAt + 1, _atoms.Count - firstAt - 1);
+            if (hit.Count == 1 && length > 0 && !hasBreak && !first.IsBreak)
+            {
+                if (_pending.Count > 0 && _pendingNode != first.Node)
+                {
+                    Flush();
+                }
+
+                _pendingNode = first.Node;
+                _pending.Add((start - first.Start, end - first.Start, replacement));
+                return true;
+            }
+
+            Flush();
+            string pre = first.IsBreak ? string.Empty : first.Node.InnerText[..(start - first.Start)];
+            Atom last = hit[^1];
+            string post = last.IsBreak ? string.Empty : last.Node.InnerText[(end - last.Start)..];
+
+            // Later runs first: they only lose text, and the handles of earlier nodes stay valid.
+            for (int i = hit.Count - 1; i >= 1; i--)
+            {
+                Atom a = hit[i];
+                if (a.IsBreak)
+                {
+                    a.Run.Remove();
+                    continue;
+                }
+
+                string keep = i == hit.Count - 1 ? post : string.Empty;
+                if (keep.Length == 0)
+                {
+                    a.Run.Remove();
+                }
+                else
+                {
+                    SetText(a.Node, keep);
+                }
+            }
+
+            string endPart = hit.Count == 1 ? post : string.Empty;
+            if (!first.IsBreak && !hasBreak)
+            {
+                SetText(first.Node, pre + replacement + endPart);
+                _atoms[firstAt] = first with { Length = pre.Length + replacement.Length + endPart.Length };
+                return true;
+            }
+
+            // The replacement carries line breaks, or the match began on one: the run is rebuilt as runs and breaks with its own properties.
+            string props = RunProps(first.IsBreak ? first.Node : first.Run);
+            string runName = Prefixed(first.Run, "r");
+            string tName = Prefixed(first.Run, "t");
+            string brName = Prefixed(first.Run, "br");
+            string[] segments = replacement.Split('\v');
+            segments[0] = pre + segments[0];
+            segments[^1] += endPart;
+            var sb = new StringBuilder();
+            for (int s = 0; s < segments.Length; s++)
+            {
+                if (s > 0)
+                {
+                    sb.Append('<').Append(brName).Append('>').Append(props).Append("</").Append(brName).Append('>');
+                }
+
+                if (segments[s].Length > 0)
+                {
+                    sb.Append('<').Append(runName).Append('>').Append(props).Append('<').Append(tName).Append('>')
+                      .Append(Escape(segments[s])).Append("</").Append(tName).Append("></").Append(runName).Append('>');
+                }
+            }
+
+            MarkupNode previous = first.Run.PreviousSibling;
+            try
+            {
+                first.Run.InsertXmlBefore(Encoding.UTF8.GetBytes(sb.ToString()));
+            }
+            catch (ArgumentException ex)
+            {
+                why = "The markup around the run cannot be rewritten: " + ex.Message;
+                return false;
+            }
+
+            first.Run.Remove();
+            _atoms.RemoveAt(firstAt);
+            if (pre.Length > 0)
+            {
+                // What stayed of the first run is now in the first run written.
+                MarkupNode run = previous.IsNull ? paragraph.FirstChild : previous.NextSibling;
+                foreach (MarkupNode t in run.ChildElements)
+                {
+                    if (t.LocalName.SequenceEqual("t"u8))
+                    {
+                        _atoms.Add(new Atom(run, t, false, first.Start, t.InnerText.Length));
+                        break;
+                    }
+                }
+            }
+
             return true;
         }
-
-        // The replacement carries line breaks, or the match began on one: the run is rebuilt as runs and breaks with its own properties.
-        string props = RunProps(first.IsBreak ? first.Node : first.Run);
-        string runName = Prefixed(first.Run, "r");
-        string tName = Prefixed(first.Run, "t");
-        string brName = Prefixed(first.Run, "br");
-        string[] segments = replacement.Split('\v');
-        segments[0] = pre + segments[0];
-        segments[^1] += endPart;
-        var sb = new StringBuilder();
-        for (int s = 0; s < segments.Length; s++)
-        {
-            if (s > 0)
-            {
-                sb.Append('<').Append(brName).Append('>').Append(props).Append("</").Append(brName).Append('>');
-            }
-
-            if (segments[s].Length > 0)
-            {
-                sb.Append('<').Append(runName).Append('>').Append(props).Append('<').Append(tName).Append('>')
-                  .Append(Escape(segments[s])).Append("</").Append(tName).Append("></").Append(runName).Append('>');
-            }
-        }
-
-        try
-        {
-            first.Run.InsertXmlBefore(Encoding.UTF8.GetBytes(sb.ToString()));
-        }
-        catch (ArgumentException ex)
-        {
-            why = "The markup around the run cannot be rewritten: " + ex.Message;
-            return false;
-        }
-
-        first.Run.Remove();
-        return true;
     }
 
     private static string Escape(string s) => s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);

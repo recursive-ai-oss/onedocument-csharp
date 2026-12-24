@@ -2,6 +2,7 @@ using System.Text;
 using RecursiveAI.OneDocument.Diagnostics;
 using RecursiveAI.OneDocument.Operations;
 using RecursiveAI.OneDocument.Packaging;
+using RecursiveAI.OneDocument.TestSupport;
 
 namespace RecursiveAI.OneDocument.Spreadsheets.Tests;
 
@@ -152,5 +153,30 @@ public sealed class WorkbookFindReplaceTests
         Assert.Equal(before["/xl/worksheets/sheet2.xml"], after["/xl/worksheets/sheet2.xml"]);
         Assert.Equal("aBBc", TestBook.Open(file).Sheets["Data"]["A1"].Text);
         Assert.Contains("<mergeCell ref=\"A9:B9\"/>", Part(file, "/xl/worksheets/sheet1.xml"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ManyMatchesInOneRichTextTakeWorkInProportionToTheirNumber(bool oneRun) =>
+        Growth.AssertLinear(1000, count =>
+        {
+            string item = oneRun
+                ? "<si><r><t>" + string.Concat(Enumerable.Repeat("secret ", count)) + "</t></r></si>"
+                : "<si>" + string.Concat(Enumerable.Repeat("<r><t>secret </t></r>", count)) + "</si>";
+            return () =>
+            {
+                using Workbook wb = Open("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>", item);
+                Assert.Equal(count, wb.Replace("secret", "x").Count);
+            };
+        });
+
+    [Fact]
+    public void SeveralMatchesInOneRunOfRichTextLeaveItsSpacesKept()
+    {
+        using Workbook wb = Open("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>", "<si><r><t>one two one</t></r><r><t>x one</t></r></si>");
+        Assert.Equal(3, wb.Replace("one", "").Count);
+        Assert.Equal(" two x ", wb.Sheets["Data"]["A1"].Text);
+        Assert.Contains("<t xml:space=\"preserve\"> two </t>", Part(TestBook.Save(wb), "/xl/sharedStrings.xml"), StringComparison.Ordinal);
     }
 }

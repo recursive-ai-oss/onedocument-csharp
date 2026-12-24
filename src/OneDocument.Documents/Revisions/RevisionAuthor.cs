@@ -682,31 +682,36 @@ public sealed partial class RevisionAuthor
 
             if (WordXml.Is(c, "r"))
             {
-                foreach (MarkupNode rc in c.ChildElements)
-                {
-                    if (WordXml.Is(rc, "rPr"))
-                    {
-                        continue;
-                    }
-
-                    int len = 0;
-                    if (WordXml.Is(rc, "t"))
-                    {
-                        len = rc.InnerText.Length;
-                    }
-                    else if (WordXml.IsAny(rc, "tab", "br", "cr", "noBreakHyphen", "ptab"))
-                    {
-                        len = 1;
-                    }
-
-                    atoms.Add(new Atom(c, rc, pos, len));
-                    pos += len;
-                }
+                AddRunAtoms(c, atoms, ref pos);
             }
             else if (WordXml.IsAny(c, "ins", "moveTo", "hyperlink", "fldSimple", "smartTag", "customXml", "dir", "bdo", "sdt", "sdtContent"))
             {
                 WalkInline(c, atoms, ref pos, depth + 1);
             }
+        }
+    }
+
+    private static void AddRunAtoms(MarkupNode run, List<Atom> atoms, ref int pos)
+    {
+        foreach (MarkupNode rc in run.ChildElements)
+        {
+            if (WordXml.Is(rc, "rPr"))
+            {
+                continue;
+            }
+
+            int len = 0;
+            if (WordXml.Is(rc, "t"))
+            {
+                len = rc.InnerText.Length;
+            }
+            else if (WordXml.IsAny(rc, "tab", "br", "cr", "noBreakHyphen", "ptab"))
+            {
+                len = 1;
+            }
+
+            atoms.Add(new Atom(run, rc, pos, len));
+            pos += len;
         }
     }
 
@@ -804,7 +809,7 @@ public sealed partial class RevisionAuthor
         return ReplaceRun(run, xml);
     }
 
-    private static void SplitText(Atom a, int within)
+    private static MarkupNode SplitText(Atom a, int within)
     {
         MarkupNode run = a.Run;
         (string tag, string rPr, List<MarkupNode> kids) = RunParts(run);
@@ -812,7 +817,7 @@ public sealed partial class RevisionAuthor
         string text = a.Child.InnerText;
         string left = RunXml(run, tag, rPr, kids.Take(at).Select(k => WordXml.Portable(k)).Append(TextElement(a.Child, text[..within])));
         string right = RunXml(run, tag, rPr, kids.Skip(at + 1).Select(k => WordXml.Portable(k)).Prepend(TextElement(a.Child, text[within..])));
-        ReplaceRun(run, left + right);
+        return ReplaceRun(run, left + right);
     }
 
     /// <summary>Replaces a run by two runs given as XML; returns the second.</summary>
@@ -848,11 +853,11 @@ public sealed partial class RevisionAuthor
             }
         }
 
-        if (run.IsNull)
-        {
-            return string.Empty;
-        }
+        return run.IsNull ? string.Empty : FormattingOf(run);
+    }
 
+    private static string FormattingOf(MarkupNode run)
+    {
         MarkupNode rPr = WordXml.Child(run, "rPr");
         if (rPr.IsNull)
         {
@@ -980,7 +985,12 @@ public sealed partial class RevisionAuthor
         WmlWriter w = WmlWriter.For(paragraph);
         IsolateBoundary(paragraph, end);
         IsolateBoundary(paragraph, start);
-        List<MarkupNode> runs = RunsInRange(paragraph, start, end, includeTrailingZeroWidth);
+        WrapRuns(paragraph, w, RunsInRange(paragraph, start, end, includeTrailingZeroWidth), wrapperName, move, out lastWrapper);
+    }
+
+    private void WrapRuns(MarkupNode paragraph, WmlWriter w, List<MarkupNode> runs, string wrapperName, (int Id, string Name)? move, out MarkupNode lastWrapper)
+    {
+        lastWrapper = default;
         SkipLeadingObjects(runs);
         var rest = new List<MarkupNode>();
         foreach (MarkupNode r in runs)
@@ -1029,6 +1039,8 @@ public sealed partial class RevisionAuthor
             string wrapped = w.Wrap(wrapperName, AttributesWithId(w, id), inner.ToString());
             string xml = move is { } m ? Range(w, wrapperName, m.Id, m.Name, inner.ToString(), -1, wrapped) : wrapped;
             group[0].InsertXmlBefore(WordXml.Bytes(xml));
+            // Without range markers the wrapper is what now stands before the first run; looking it up by id would read the paragraph.
+            MarkupNode inserted = move is null ? WordXml.PreviousElement(group[0]) : default;
             foreach (MarkupNode r in group)
             {
                 r.Remove();
@@ -1036,7 +1048,7 @@ public sealed partial class RevisionAuthor
 
             if (lastWrapper.IsNull)
             {
-                lastWrapper = FindById(paragraph, wrapperName, id);
+                lastWrapper = move is null ? inserted : FindById(paragraph, wrapperName, id);
             }
         }
     }
