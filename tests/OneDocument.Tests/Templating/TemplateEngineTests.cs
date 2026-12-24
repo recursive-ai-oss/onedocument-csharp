@@ -23,6 +23,26 @@ public class TemplateEngineTests
         },
     };
 
+    [Fact]
+    public void The_parts_of_one_rendering_share_a_total_of_loop_passes()
+    {
+        var options = new TemplateOptions { MaxIterations = 600, Usage = new TemplateUsage(1000) };
+        const string loop = "{% for a in SEQUENCE(600) %}x{% endfor %}";
+        Assert.Equal(new string('x', 600), Render(loop, null, options));
+        OfficeLimitException e = Assert.Throws<OfficeLimitException>(() => Render(loop, null, options));
+        Assert.Equal(nameof(TemplateOptions.MaxIterations), e.LimitName);
+        Assert.Equal(1000, e.Limit);
+    }
+
+    [Fact]
+    public void A_long_loop_over_one_text_does_not_copy_it_at_every_pass()
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        string text = Render("{% for a in SEQUENCE(100000) %}x{% endfor %}", null);
+        Assert.Equal(100_000, text.Length);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 2_000_000_000);
+    }
+
     // ---- expressions -------------------------------------------------------------------------------------------------------------
 
     [Fact]

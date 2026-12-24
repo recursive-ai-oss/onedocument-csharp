@@ -57,10 +57,11 @@ internal sealed class DocxTemplateBinder : ITemplateBinder
 
         bool validateOnly = data is null;
         var warnings = new List<Defect>();
+        TemplateOptions rendering = options.ForOneRendering();
         foreach (StoryRef story in order)
         {
             ct.ThrowIfCancellationRequested();
-            RenderStory(ctx, story, data, options, validateOnly, defects, warnings, ct);
+            RenderStory(ctx, story, data, rendering, validateOnly, defects, warnings, ct);
         }
 
         if (validateOnly)
@@ -172,6 +173,7 @@ internal sealed class DocxTemplateBinder : ITemplateBinder
         MaxOutputCharacters = o.MaxOutputCharacters,
         MaxBlockDepth = o.MaxBlockDepth,
         MaxRows = o.MaxRows,
+        Usage = o.Usage,
     };
 
     private static void RenderStory(RenderContext ctx, StoryRef story, ITemplateData? data, TemplateOptions options, bool validateOnly, List<Defect> defects, List<Defect> warnings, CancellationToken ct)

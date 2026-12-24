@@ -30,6 +30,7 @@ This release fixes files that can end your process and sanitising that left cont
 - Recalculating a small workbook with many large spills or array formulas could use up memory. One recalculation now fills at most one array or spill cell per 128 bytes of `OfficeLimits.MaxAllocationBytes` (8,388,608 at the default); a formula past that shows `#VALUE!` with a `calc.limit-exceeded` defect, and redaction does not report `Verified`.
 - A huge start number of an automatic bullet in a presentation (rendering), or of a list level in a document (redaction), made labels of millions of letters. A bullet now starts at 32,767 at most, as the schema allows, and such a label is at most 1,000 letters.
 - A chart whose series claim millions of points each could use up memory when rendered. The series of one chart now share 4,000,000 points; a chart past that is drawn without the rest, with the note `chart.points-cut`.
+- Nested loops over one text in a template ran for minutes. The text is no longer copied at every pass, and the sheets of a workbook or the stories of a document share a total of 4,000,000 passes (or `MaxIterations` where that is higher).
 - RTF: `OfficeLimits.MaxRecursionDepth` now takes effect. A file whose groups nest deeper is refused with `OfficeLimitException` instead of being read in part, a lower limit than 16 counts, and a higher one counts up to 1000. A redaction of a file that holds such RTF is not reported as verified.
 
 ### Sanitising and inspection

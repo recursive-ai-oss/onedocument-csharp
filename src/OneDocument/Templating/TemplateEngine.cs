@@ -479,6 +479,10 @@ internal sealed class Renderer
         }
     }
 
+    // Text is joined to the piece before it only up to this length: a loop over one segment would otherwise copy all it has
+    // written so far at every pass.
+    private const int MergedTextLength = 1024;
+
     private void Add(TemplatePiece piece)
     {
         _s.OutputCharacters += piece.Text.Length;
@@ -488,7 +492,7 @@ internal sealed class Renderer
         }
 
         List<TemplatePiece> pieces = _cur!.Pieces;
-        if (piece.Kind == TemplatePieceKind.Text && pieces.Count > 0 && pieces[^1].Kind == TemplatePieceKind.Text && pieces[^1].Segment == piece.Segment)
+        if (piece.Kind == TemplatePieceKind.Text && pieces.Count > 0 && pieces[^1].Kind == TemplatePieceKind.Text && pieces[^1].Segment == piece.Segment && pieces[^1].Text.Length < MergedTextLength)
         {
             pieces[^1] = pieces[^1] with { Text = pieces[^1].Text + piece.Text, Typed = null };
         }
@@ -798,6 +802,8 @@ internal sealed class Renderer
             {
                 throw new OfficeLimitException(nameof(TemplateOptions.MaxIterations), _s.Options.MaxIterations, _s.Iterations);
             }
+
+            _s.Options.Usage?.Pass(_s.Options.MaxIterations);
 
             var frame = new Dictionary<string, ITemplateData>(StringComparer.OrdinalIgnoreCase)
             {

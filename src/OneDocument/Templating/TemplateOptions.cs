@@ -92,7 +92,11 @@ public sealed class TemplateOptions
     /// <summary>Where <c>{% include %}</c> finds templates. Null denies every include (<c>template.include-denied</c>).</summary>
     public ITemplateIncludes? Includes { get; init; }
 
-    /// <summary>The most loop iterations in one render, all loops together. Default 1,000,000.</summary>
+    /// <summary>
+    /// The most loop iterations in one render, all loops together. Default 1,000,000. Where a document is rendered part by part
+    /// (the stories of a text document, the sheets of a workbook), each part has this many and all parts together have 4,000,000,
+    /// or this number where it is set higher.
+    /// </summary>
     public long MaxIterations { get; init; } = 1_000_000;
 
     /// <summary>The most characters one render may produce (text pieces, summed). Default 64 million.</summary>
@@ -103,6 +107,31 @@ public sealed class TemplateOptions
 
     /// <summary>The most rows read from a data reader or enumerable when data is adapted. Default 1,000,000.</summary>
     public int MaxRows { get; init; } = 1_000_000;
+
+    // Set on the copy a binder makes for one rendering, so that its parts count their loop passes together.
+    internal TemplateUsage? Usage { get; set; }
+
+    internal TemplateOptions ForOneRendering()
+    {
+        var copy = (TemplateOptions)MemberwiseClone();
+        copy.Usage = new TemplateUsage();
+        return copy;
+    }
+}
+
+// The loop passes of one rendering, over all the parts that are rendered one by one.
+internal sealed class TemplateUsage(long limit = 4_000_000)
+{
+    private long _passes;
+
+    public void Pass(long perPart)
+    {
+        long most = Math.Max(limit, perPart);
+        if (++_passes > most)
+        {
+            throw new OfficeLimitException(nameof(TemplateOptions.MaxIterations), most, _passes);
+        }
+    }
 }
 
 /// <summary>A template that cannot be rendered (parse errors), or strict-mode data that is missing. The defect holds the code and location.</summary>

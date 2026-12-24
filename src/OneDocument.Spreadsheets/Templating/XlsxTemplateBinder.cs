@@ -159,7 +159,7 @@ public static class XlsxTemplateBinder
     public static XlsxTemplateResult Render(Workbook workbook, object? data, TemplateOptions? options = null, XlsxTemplateOptions? xlsx = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(workbook);
-        options ??= new TemplateOptions();
+        options = (options ?? new TemplateOptions()).ForOneRendering();
         xlsx ??= new XlsxTemplateOptions();
         ITemplateData root = data as ITemplateData ?? TemplateData.From(data, options.MaxRows);
         var warnings = new List<Defect>();
@@ -458,6 +458,7 @@ public static class XlsxTemplateBinder
         MaxOutputCharacters = o.MaxOutputCharacters,
         MaxBlockDepth = o.MaxBlockDepth,
         MaxRows = o.MaxRows,
+        Usage = o.Usage,
     };
 
     private static void RenderSheet(SheetPlan plan, ITemplateData root, TemplateOptions options, List<Defect> warnings, CancellationToken ct)
