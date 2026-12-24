@@ -238,6 +238,47 @@ public sealed class StyleWorkTests
         Assert.Equal(conflict == StyleConflict.KeepBoth ? 7 : 4, destination.Styles.Styles.Count);
     }
 
+    [Fact]
+    public void TheChainsOfAThousandStylesAreFollowedOnceEach()
+    {
+        FormatEachStyle(300); // loads what is loaded once
+        long few = FormatEachStyle(600);
+        long many = FormatEachStyle(4800);
+        Assert.True(many < few * 1.3, $"Asking again took {(double)many / few:0.0} times the memory traffic with 8 times the styles.");
+    }
+
+    // The memory traffic of formatting, a second time, 200 paragraphs in 200 styles at the far end of a chain.
+    private static long FormatEachStyle(int styles)
+    {
+        using Document doc = TestDocs.Open(
+            string.Concat(Enumerable.Range(styles - 200, 200).Select(i => $"<w:p><w:pPr><w:pStyle w:val=\"s{i}\"/></w:pPr></w:p>")),
+            Chain(styles));
+        List<Paragraph> paragraphs = [.. doc.Body.Blocks().OfType<Paragraph>()];
+        paragraphs.ForEach(p => _ = p.ResolvedProperties);
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        paragraphs.ForEach(p => _ = p.ResolvedProperties);
+        return GC.GetAllocatedBytesForCurrentThread() - bytes;
+    }
+
+    [Fact]
+    public void TheListOfAStyleIsTheNearestOnesInItsChain()
+    {
+        static string Style(string id, string? based, int? list) =>
+            $"<w:style w:type=\"paragraph\" w:styleId=\"{id}\">" + (based is null ? string.Empty : $"<w:basedOn w:val=\"{based}\"/>") +
+            (list is null ? string.Empty : $"<w:pPr><w:numPr><w:numId w:val=\"{list}\"/></w:numPr></w:pPr>") + "</w:style>";
+        using Document doc = TestDocs.Open(
+            "<w:p><w:pPr><w:pStyle w:val=\"c\"/></w:pPr></w:p>",
+            Style("a", null, 1) + Style("b", "a", 2) + Style("c", "b", null),
+            "<w:abstractNum w:abstractNumId=\"0\"/><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num><w:num w:numId=\"2\"><w:abstractNumId w:val=\"0\"/></w:num>");
+        Paragraph paragraph = doc.Body.Blocks().OfType<Paragraph>().Single();
+        Assert.Equal(["a", "b", "c"], doc.Styles.Find("c")!.Lineage.Select(s => s.Id));
+        Assert.Equal(2, paragraph.Numbering?.NumberingId);
+
+        doc.Styles.Find("b")!.Markup.Node.FirstChild.NextSibling.Remove();
+
+        Assert.Equal(1, paragraph.Numbering?.NumberingId);
+    }
+
     // Styles s0, s1, ... each based on the one before; s0 centres.
     private static string Chain(int count) => string.Concat(Enumerable.Range(0, count).Select(i =>
         $"<w:style w:type=\"paragraph\" w:styleId=\"s{i}\"><w:name w:val=\"s{i}\"/>" +

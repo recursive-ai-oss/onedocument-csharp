@@ -494,8 +494,9 @@ public sealed partial class StyleSheet
         TableLook look = ReadLook(tblPr);
         (int rowIndex, int rowCount, int cellIndex, int cellCount) = PositionInTable(table, row, tc);
 
-        long rowBand = BandSize(chain.Styles, tblPr, "tblStyleRowBandSize");
-        long colBand = BandSize(chain.Styles, tblPr, "tblStyleColBandSize");
+        IReadOnlyList<StyleDefinition> lineage = LineageOf(style);
+        long rowBand = BandSize(lineage, tblPr, "tblStyleRowBandSize");
+        long colBand = BandSize(lineage, tblPr, "tblStyleColBandSize");
         List<string> regions = TableRegionsOf(look, rowIndex, rowCount, cellIndex, cellCount, rowBand, colBand);
         foreach (KeyValuePair<string, ResolvedProperty> p in TableStyleLayer(style, chain, regions, paragraphProps ? TableLayer.Paragraph : TableLayer.Run))
         {
@@ -528,7 +529,7 @@ public sealed partial class StyleSheet
         }
 
         var bag = new SortedDictionary<string, ResolvedProperty>(StringComparer.Ordinal);
-        MergeTableStyle(bag, chain, regions, kind);
+        MergeTableStyle(bag, chain, LineageOf(style), regions, kind);
         if (Volatile.Read(ref _tableLayerEntries) < MaxRememberedProperties)
         {
             Interlocked.Add(ref _tableLayerEntries, bag.Count + 1);
@@ -538,12 +539,12 @@ public sealed partial class StyleSheet
         return bag;
     }
 
-    private static void MergeTableStyle(SortedDictionary<string, ResolvedProperty> bag, StyleChain chain, IReadOnlyList<string> regions, TableLayer kind)
+    private static void MergeTableStyle(SortedDictionary<string, ResolvedProperty> bag, StyleChain chain, IReadOnlyList<StyleDefinition> lineage, IReadOnlyList<string> regions, TableLayer kind)
     {
         PropertySource source = PropertySource.TableStyle;
         if (kind == TableLayer.Cell)
         {
-            foreach (StyleDefinition s in chain.Styles)
+            foreach (StyleDefinition s in lineage)
             {
                 MergeCellContainer(bag, s.TablePropertiesElement, source, s.Id);
                 MergeCellContainer(bag, Wml.Child(s.Markup, "tcPr"u8), source, s.Id);
@@ -559,7 +560,7 @@ public sealed partial class StyleSheet
 
         foreach (string region in regions)
         {
-            foreach (StyleDefinition s in chain.Styles)
+            foreach (StyleDefinition s in lineage)
             {
                 foreach (TableStyleRegion r in s.TableRegions)
                 {

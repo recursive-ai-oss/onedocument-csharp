@@ -47,6 +47,7 @@ These change what `Recalculate` gives for formulas entered without the array ent
 - Appending a Word document with thousands of styles, checking its accessibility or converting it to Markdown took time with the square of their number.
 - A `.doc` file under a megabyte could name one long list of paragraph properties from hundreds of thousands of paragraphs, so that opening it or reading its text ran for minutes and out of memory. It now ends in `OfficeLimitException` (`MaxExpansionRatio`).
 - Converting a Word document with thousands of lists to HTML took time with the square of their number.
+- A Word document with thousands of styles in a chain still took long to convert to Markdown or check for accessibility: each chain is now followed once.
 
 ### HTML import
 

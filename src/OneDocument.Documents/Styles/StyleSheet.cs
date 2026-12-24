@@ -151,12 +151,15 @@ public sealed class StyleDefinition : IEquatable<StyleDefinition>
     public override string ToString() => Id;
 }
 
-// A style's chain, base first, and which of its styles set paragraph and run properties.
+// Which of the styles of a chain set paragraph and run properties, base first, and the whole chain once it has been asked for and
+// there is room to keep it.
 internal sealed record StyleChain(
     int EditCount,
-    IReadOnlyList<StyleDefinition> Styles,
     (StyleDefinition Style, MarkupRef Properties)[] Paragraph,
-    (StyleDefinition Style, MarkupRef Properties)[] Run);
+    (StyleDefinition Style, MarkupRef Properties)[] Run)
+{
+    public IReadOnlyList<StyleDefinition>? Styles { get; set; }
+}
 
 /// <summary>The formatting a table style applies to one region of the table (§17.7.6.6, <c>w:tblStylePr</c>).</summary>
 /// <param name="Type">The region: <c>wholeTable</c>, <c>firstRow</c>, <c>lastRow</c>, <c>firstCol</c>, <c>lastCol</c>, <c>band1Vert</c>, <c>band2Vert</c>, <c>band1Horz</c>, <c>band2Horz</c>, <c>neCell</c>, <c>nwCell</c>, <c>seCell</c> or <c>swCell</c>.</param>
@@ -382,11 +385,27 @@ public sealed partial class StyleSheet
     /// <summary>Gets the theme the document's formatting refers to; <see cref="ThemeData.Empty"/> when it has none.</summary>
     public ThemeData Theme => _owner.Theme;
 
-    internal IReadOnlyList<StyleDefinition> LineageOf(StyleDefinition style) => ChainOf(style).Styles;
+    internal IReadOnlyList<StyleDefinition> LineageOf(StyleDefinition style)
+    {
+        StyleChain chain = ChainOf(style);
+        if (chain.Styles is { } known)
+        {
+            return known;
+        }
+
+        var styles = FollowChain(style).AsReadOnly();
+        if (Reserve(styles.Count))
+        {
+            chain.Styles = styles;
+        }
+
+        return styles;
+    }
 
     // Every paragraph and run asks for the chain of its style, so it is followed once, and again after an edit. Only the styles that set
-    // paragraph or run properties are walked when those are resolved: the rest of a long chain then costs nothing. What is remembered
-    // is bounded, because each of thousands of styles can head a chain of hundreds; past the bound a chain is followed again.
+    // paragraph or run properties are walked when those are resolved, and only they are kept: the rest of a long chain then costs
+    // nothing, however many styles head one. What is kept is bounded, because each of thousands of styles can head a chain of
+    // hundreds that all set something; past the bound a chain is followed again.
     internal StyleChain ChainOf(StyleDefinition style)
     {
         int edits = style.Markup.Node.Document!.EditCount;
@@ -395,10 +414,9 @@ public sealed partial class StyleSheet
             return known;
         }
 
-        List<StyleDefinition> styles = FollowChain(style);
         var paragraph = new List<(StyleDefinition, MarkupRef)>();
         var run = new List<(StyleDefinition, MarkupRef)>();
-        foreach (StyleDefinition s in styles)
+        foreach (StyleDefinition s in FollowChain(style))
         {
             if (s.ParagraphPropertiesElement is { } pPr)
             {
@@ -411,14 +429,25 @@ public sealed partial class StyleSheet
             }
         }
 
-        var chain = new StyleChain(edits, styles.AsReadOnly(), paragraph.ToArray(), run.ToArray());
-        if (Volatile.Read(ref _chainLinks) < MaxRememberedLinks)
+        var chain = new StyleChain(edits, paragraph.ToArray(), run.ToArray());
+        if (Reserve(paragraph.Count + run.Count))
         {
-            Interlocked.Add(ref _chainLinks, styles.Count);
             _chains[style.Markup.Node] = chain;
         }
 
         return chain;
+    }
+
+    // Takes room for so many remembered links; false when there is none left. Nothing is always free.
+    private bool Reserve(int links)
+    {
+        if (links > 0 && Volatile.Read(ref _chainLinks) >= MaxRememberedLinks)
+        {
+            return false;
+        }
+
+        Interlocked.Add(ref _chainLinks, links);
+        return true;
     }
 
     private List<StyleDefinition> FollowChain(StyleDefinition style)

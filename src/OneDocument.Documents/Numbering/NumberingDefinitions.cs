@@ -252,9 +252,11 @@ public sealed partial class NumberingDefinitions
 
     private static long? NumberingIdOfStyle(StyleDefinition style)
     {
-        foreach (StyleDefinition s in style.Lineage.Reverse())
+        // Only a style with paragraph properties can name a list; the nearest one wins.
+        (StyleDefinition Style, MarkupRef Properties)[] set = style.Sheet.ChainOf(style).Paragraph;
+        for (int i = set.Length - 1; i >= 0; i--)
         {
-            if (s.ParagraphPropertiesElement is { } pPr && Wml.Child(pPr, "numPr"u8) is { } numPr
+            if (Wml.Child(set[i].Properties, "numPr"u8) is { } numPr
                 && Wml.Long(Wml.Attr(Wml.Child(numPr, "numId"u8) ?? default, "val")) is { } id)
             {
                 return id;
