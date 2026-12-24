@@ -35,6 +35,7 @@ These change what `Recalculate` gives for formulas entered without the array ent
 - An array constant or a computed array given to a function that takes one value is worked element by element, so `SUM(LEN({"a","bb"}))` is 3.
 - A formula reached by `INDIRECT` or `OFFSET` that had not been calculated yet was read with its old value, or as 0, also by a full recalculation, with no error. It is now calculated first, and a circle that goes through these functions is reported as one.
 - An `.xls` file of a few hundred kilobytes in which thousands of shapes show one picture took gigabytes of memory or minutes to convert or redact. The picture is now stored once in the workbook, however many shapes show it.
+- Converting a small spreadsheet whose many cells share one very long text to `.ods`, HTML or Markdown ran out of memory. What these exports write again now counts against `OfficeLimits.MaxAllocationBytes` (1 GiB by default), and past it they end in `OfficeLimitException`. A text of up to 1,000 characters is not counted.
 
 ### Stopping long work
 

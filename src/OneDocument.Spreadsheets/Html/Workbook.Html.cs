@@ -53,6 +53,7 @@ public sealed partial class Workbook
         long styled = 0;
         long cells = 0;
         long fillers = 0;
+        var repeats = new RepeatBudget(Limits);
         foreach (Worksheet sheet in Sheets)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -69,7 +70,7 @@ public sealed partial class Workbook
             }
 
             sb.Append("<section class=\"sheet\">\n<h2>").Append(HtmlOut.Text(sheet.Name)).Append("</h2>\n");
-            WriteSheet(sheet, sb, formats, formatOptions, ref formulas, ref styled, ref cells, ref fillers, cancellationToken);
+            WriteSheet(sheet, sb, formats, formatOptions, ref formulas, ref styled, ref cells, ref fillers, repeats, cancellationToken);
             sb.Append("</section>\n");
         }
 
@@ -112,7 +113,7 @@ public sealed partial class Workbook
         ExportLoss = WithPasswordLoss(loss);
     }
 
-    private void WriteSheet(Worksheet sheet, StringBuilder sb, Csv.StyleFormats formats, FormatOptions formatOptions, ref long formulas, ref long styled, ref long cellCount, ref long fillers, CancellationToken ct)
+    private void WriteSheet(Worksheet sheet, StringBuilder sb, Csv.StyleFormats formats, FormatOptions formatOptions, ref long formulas, ref long styled, ref long cellCount, ref long fillers, RepeatBudget repeats, CancellationToken ct)
     {
         CellStore store = sheet.Store;
         if (store.CellCount == 0)
@@ -194,6 +195,11 @@ public sealed partial class Workbook
                     }
 
                     string text = DisplayText(sheet, v, style, formats, formatOptions, out bool numeric);
+                    if (v.Kind == CellValueKind.Text)
+                    {
+                        repeats.Text(v.StringRef, text);
+                    }
+
                     sb.Append(numeric ? " class=\"n\">" : ">").Append(HtmlOut.Text(text)).Append("</td>");
                 }
 

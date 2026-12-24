@@ -32,6 +32,7 @@ internal sealed partial class OdsExporter
     private readonly CancellationToken _ct;
     private readonly List<Worksheet> _sheets = [];
     private OdfPackage _out = null!;
+    private readonly RepeatBudget _repeats;
 
     private OdsExporter(Workbook wb, LossReport loss, CancellationToken ct)
     {
@@ -39,6 +40,7 @@ internal sealed partial class OdsExporter
         _loss = loss;
         _ctx = wb.OpenContext;
         _ct = ct;
+        _repeats = new RepeatBudget(wb.Limits);
         foreach (Worksheet ws in wb.Sheets)
         {
             if (ws.Kind == SheetKind.Worksheet)

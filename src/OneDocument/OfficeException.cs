@@ -76,6 +76,16 @@ public sealed class OfficeLimitException : OfficeException
         Actual = actual;
     }
 
+    // For a limit reached by what a few stored things expand to: the message says what was repeated and how to allow it.
+    internal OfficeLimitException(string limitName, long limit, long actual, string what)
+        : base(new Defect(DefectKind.Limit, "limit." + ToCode(limitName), DefectSeverity.Fatal,
+            $"{limitName} is {limit}; {what} needs {actual}. Open the file with an OpenContext whose OfficeLimits.{limitName} is higher to allow it.", default))
+    {
+        LimitName = limitName;
+        Limit = limit;
+        Actual = actual;
+    }
+
     /// <summary>Gets the name of the <see cref="OfficeLimits"/> property that was exceeded, such as <c>MaxXmlDepth</c>.</summary>
     public string LimitName { get; }
 

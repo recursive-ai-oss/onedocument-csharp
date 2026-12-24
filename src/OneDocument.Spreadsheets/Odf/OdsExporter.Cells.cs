@@ -636,6 +636,7 @@ internal sealed partial class OdsExporter
                 break;
             case CellValueKind.Text:
                 display = ws.GetText(value);
+                _repeats.Text(value.StringRef, display);
                 if (value.StringRef >= 0 && value.StringRef < _wb.SharedStrings.Count && _wb.SharedStrings.IsRich(value.StringRef))
                 {
                     Lost("loss.rich-text", "rich text in cells", "Formatting of parts of a cell's text is not written.");
