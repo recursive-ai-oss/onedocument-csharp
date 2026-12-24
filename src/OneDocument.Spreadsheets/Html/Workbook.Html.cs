@@ -145,6 +145,7 @@ public sealed partial class Workbook
         {
             ct.ThrowIfCancellationRequested();
             OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordCount), Limits.MaxRecordCount, cellCount += row.Count, Diagnostics.DefectLocation.None);
+            FillerCells.Add(ref fillers, row.Row - nextRow, Limits, sheet, row.Row);
             for (; nextRow < row.Row; nextRow++)
             {
                 sb.Append("<tr></tr>\n");

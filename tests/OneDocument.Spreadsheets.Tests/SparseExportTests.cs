@@ -65,6 +65,34 @@ public class SparseExportTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, true)]
+    public void Html_counts_the_empty_rows_of_every_sheet_against_the_budget(int sheets, bool refused)
+    {
+        using Workbook wb = Workbook.Create();
+        wb.Sheets[0]["A400"].SetNumber(1);
+        for (int i = 1; i < sheets; i++)
+        {
+            wb.Sheets.Add("S" + i)["A400"].SetNumber(1);
+        }
+
+        var saved = new MemoryStream();
+        wb.SaveAs(saved, OfficeFormat.Xlsx);
+        // A budget of 1,000; each sheet has 399 empty rows.
+        using Workbook small = Workbook.Open(new MemoryStream(saved.ToArray()), new OpenContext(new OfficeLimits { MaxAllocationBytes = 64_000 }));
+
+        if (refused)
+        {
+            var e = Assert.Throws<OfficeLimitException>(() => small.ToHtml());
+            Assert.Equal("S2", e.Location.Container);
+        }
+        else
+        {
+            Assert.Contains("<tr></tr>", small.ToHtml(), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Cells_with_content_do_not_count_against_the_budget(bool markdown)
