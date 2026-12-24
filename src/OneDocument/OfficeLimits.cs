@@ -93,7 +93,8 @@ public sealed class OfficeLimits
 
     /// <summary>
     /// Gets the most bytes a reader may produce per byte of compressed input (zip-bomb guard). Checked only after
-    /// <see cref="ExpansionRatioGraceBytes"/> bytes were produced. Default 200.
+    /// <see cref="ExpansionRatioGraceBytes"/> bytes were produced. Default 200. It also bounds the property modifiers the paragraphs of a
+    /// <c>.doc</c> file take from its Data stream: this many times 20,000, plus one for each byte of the stream.
     /// </summary>
     public long MaxExpansionRatio { get; init; } = DefaultMaxExpansionRatio;
 

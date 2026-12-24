@@ -22,7 +22,7 @@ One immutable object, passed down through every layer inside `OpenContext`. All 
 | Property | Default | Why |
 |---|---|---|
 | `MaxTotalUncompressedSize` | 2 GiB | all parts together; `Large` raises it to 256 GiB |
-| `MaxExpansionRatio` | 200 : 1 | zip-bomb guard, checked after 32 MiB are produced; Office's own XML compresses 10-30 : 1 |
+| `MaxExpansionRatio` | 200 : 1 | zip-bomb guard, checked after 32 MiB are produced; Office's own XML compresses 10-30 : 1. In `.doc` files it also caps the paragraph modifiers taken from the Data stream (20,000 × the ratio, plus the stream's length)  |
 | `MaxPartCount` | 50,000 | zip entries or compound-file streams |
 | `MaxPartSize` | 1 GiB | one part read whole into memory; streaming cursors are not bound by it |
 | `MaxXmlDepth` | 256 | open elements |

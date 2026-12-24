@@ -194,36 +194,50 @@ internal sealed class DocBuilder
 
         if (ParaRuns.Count > 0)
         {
-            Align();
-            long page = word.Position;
-            var fkp = new byte[512];
             var runs = ParaRuns.OrderBy(r => r.MarkCp).ToList();
-            fkp[511] = (byte)runs.Count;
-            int top = 511;
+            var starts = new List<long> { Fc(0) };
+            var numbers = new List<long>();
             long prev = 0;
-            for (int i = 0; i < runs.Count; i++)
+            foreach (ParaProps[] onPage in runs.Chunk(16))
             {
-                // A paragraph's properties cover its characters up to and including the mark.
-                long start = i == 0 ? Fc(0) : prev;
-                U32(fkp, i * 4, start);
-                prev = Fc(runs[i].MarkCp) + Width(runs[i].MarkCp);
-                int content = 2 + runs[i].Grpprl.Length;
-                int cb = (content + 2) / 2;
-                int total = 1 + (cb * 2) - 1;
-                top = (top - total) & ~1;
-                fkp[top] = (byte)cb;
-                U16(fkp, top + 1, runs[i].Istd);
-                runs[i].Grpprl.CopyTo(fkp, top + 3);
-                fkp[((runs.Count + 1) * 4) + (i * 13)] = (byte)(top / 2);
+                Align();
+                numbers.Add(word.Position / 512);
+                var fkp = new byte[512];
+                fkp[511] = (byte)onPage.Length;
+                int top = 511;
+                for (int i = 0; i < onPage.Length; i++)
+                {
+                    // A paragraph's properties cover its characters up to and including the mark.
+                    long start = numbers.Count == 1 && i == 0 ? Fc(0) : prev;
+                    U32(fkp, i * 4, start);
+                    prev = Fc(onPage[i].MarkCp) + Width(onPage[i].MarkCp);
+                    int content = 2 + onPage[i].Grpprl.Length;
+                    int cb = (content + 2) / 2;
+                    int total = 1 + (cb * 2) - 1;
+                    top = (top - total) & ~1;
+                    fkp[top] = (byte)cb;
+                    U16(fkp, top + 1, onPage[i].Istd);
+                    onPage[i].Grpprl.CopyTo(fkp, top + 3);
+                    fkp[((onPage.Length + 1) * 4) + (i * 13)] = (byte)(top / 2);
+                }
+
+                U32(fkp, onPage.Length * 4, prev);
+                starts.Add(prev);
+                word.Write(fkp);
             }
 
-            U32(fkp, runs.Count * 4, prev);
-            word.Write(fkp);
             int at = (int)table.Position;
-            var bte = new byte[12];
-            U32(bte, 0, Fc(0));
-            U32(bte, 4, prev);
-            U32(bte, 8, page / 512);
+            var bte = new byte[(starts.Count * 4) + (numbers.Count * 4)];
+            for (int i = 0; i < starts.Count; i++)
+            {
+                U32(bte, i * 4, starts[i]);
+            }
+
+            for (int i = 0; i < numbers.Count; i++)
+            {
+                U32(bte, (starts.Count * 4) + (i * 4), numbers[i]);
+            }
+
             table.Write(bte);
             pairs[13] = (at, bte.Length);
         }

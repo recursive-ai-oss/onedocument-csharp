@@ -288,6 +288,7 @@ public sealed class DocReader
         int end = Math.Min(text.Length, start + length);
         int ps = start;
         HashSet<int>? sec = sectionEnds is { Count: > 0 } ? [.. sectionEnds] : null;
+        long huge = 0; // modifiers these paragraphs have taken from the Data stream
         for (int cp = start; cp < end; cp++)
         {
             char c = text[cp];
@@ -297,7 +298,7 @@ public sealed class DocReader
                 continue;
             }
 
-            result.Add(Describe(ps, cp, c == '\f'));
+            result.Add(Describe(ps, cp, c == '\f', ref huge));
             ps = cp + 1;
         }
 
@@ -324,7 +325,7 @@ public sealed class DocReader
         return result;
     }
 
-    private DocParagraph Describe(int start, int mark, bool sectionEnd)
+    private DocParagraph Describe(int start, int mark, bool sectionEnd, ref long huge)
     {
         var p = new DocParagraph { Start = start, Mark = mark, EndsSection = sectionEnd };
         int pi = _file.Pieces.Find(mark);
@@ -335,7 +336,7 @@ public sealed class DocReader
             if (ParagraphRuns.Find(piece.OffsetOf(mark), out _, out ReadOnlyMemory<byte> grpprl, out int istd))
             {
                 p.Istd = istd;
-                props.AddRange(ExpandHuge(SprmReader.Read(grpprl, out _)));
+                props.AddRange(ExpandHuge(SprmReader.Read(grpprl, out _), ref huge));
             }
 
             AppendPrm(props, piece, 1);
@@ -397,7 +398,7 @@ public sealed class DocReader
     }
 
     // [MS-DOC] sprmPHugePapx: the real modifier list is in the Data stream at the 4-byte offset in the operand.
-    private List<Prl> ExpandHuge(List<Prl> props)
+    private List<Prl> ExpandHuge(List<Prl> props, ref long taken)
     {
         for (int i = 0; i < props.Count; i++)
         {
@@ -414,7 +415,9 @@ public sealed class DocReader
                 if (off + 2 + cb <= data.Length)
                 {
                     props.RemoveAt(i);
-                    props.InsertRange(i, SprmReader.Read(data.AsMemory(off + 2, cb), out _));
+                    List<Prl> stored = SprmReader.Read(data.AsMemory(off + 2, cb), out _);
+                    ChargeHuge(stored.Count, ref taken);
+                    props.InsertRange(i, stored);
                     continue;
                 }
             }
@@ -423,5 +426,17 @@ public sealed class DocReader
         }
 
         return props;
+    }
+
+    // Any number of paragraphs can name the same list in the Data stream, and a list can name itself, so a small file could ask for
+    // billions of modifiers. Lists that are each used once cannot hold more than the stream has bytes; MaxExpansionRatio times
+    // 20,000 (four million by default) is allowed on top for lists that paragraphs share.
+    private void ChargeHuge(int count, ref long taken)
+    {
+        taken += count;
+        OfficeLimits limits = _file.Context.Limits;
+        long ratio = Math.Min(limits.MaxExpansionRatio, int.MaxValue);
+        long unit = 20_000 + (_file.Data.Length / Math.Max(ratio, 1));
+        OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxExpansionRatio), ratio, taken / unit, DefectLocation.InRecord("/Data", 0));
     }
 }

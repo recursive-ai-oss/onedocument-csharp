@@ -43,6 +43,53 @@ public sealed class DocReaderTests
         return Assert.ThrowsAny<OfficeException>(() => DocFile.Open(src, ctx));
     }
 
+    // A document of the given number of paragraphs, each taking its properties from the same list in the Data stream.
+    private static byte[] SharedHugeProperties(int paragraphs, byte[] modifiers)
+    {
+        var b = new DocBuilder { Data = new byte[2 + modifiers.Length] };
+        BinaryPrimitives.WriteUInt16LittleEndian(b.Data, (ushort)modifiers.Length);
+        modifiers.CopyTo(b.Data, 2);
+        b.Piece(new string('\r', paragraphs));
+        byte[] huge = [0x46, 0x66, 0, 0, 0, 0]; // sprmPHugePapx, offset 0
+        for (int cp = 0; cp < paragraphs; cp++)
+        {
+            b.ParaRuns.Add(new DocBuilder.ParaProps(cp, 0, huge));
+        }
+
+        return b.Build();
+    }
+
+    // sprmPJc80 (centred), over and over.
+    private static byte[] Centring(int count) => [.. Enumerable.Range(0, count).SelectMany(_ => new byte[] { 0x03, 0x24, 1 })];
+
+    [Fact]
+    public void Paragraphs_that_share_a_stored_property_list_are_read()
+    {
+        using Document d = Open(SharedHugeProperties(20, Centring(100)));
+        Assert.Equal(20, d.Body.Paragraphs().Count());
+        Assert.All(d.Body.Paragraphs(), p => Assert.Equal("center", p.ResolvedProperties.Value("jc")));
+    }
+
+    [Fact]
+    public void A_stored_property_list_taken_millions_of_times_is_a_limit()
+    {
+        byte[] doc = SharedHugeProperties(2_000, Centring(20_000));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        OfficeLimitException e = Assert.Throws<OfficeLimitException>(() => Text(doc));
+        Assert.Equal(nameof(OfficeLimits.MaxExpansionRatio), e.LimitName);
+
+        // 40 million modifiers, several gigabytes, without the limit; it stops at about 4 million.
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1_500_000_000);
+    }
+
+    [Fact]
+    public void A_stored_property_list_that_names_itself_is_a_limit()
+    {
+        byte[] self = [0x46, 0x66, 0, 0, 0, 0];
+        byte[] doc = SharedHugeProperties(1, [.. self, .. self]);
+        Assert.Throws<OfficeLimitException>(() => Text(doc));
+    }
+
     [Fact]
     public void Text_of_one_eight_bit_piece()
     {

@@ -27,6 +27,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Opening, extracting the text of or converting an OpenDocument file (`.odt`, `.ods`, `.odp` and their flat forms) with a long chain of parent styles took time and memory with the square of its length: a file of 68 KB took 41 seconds and 10 GB. Both now grow in line with the file.
 - Appending a document with `StyleConflict.UseSource` left the first paragraph or run using each replaced style without its style.
 - Appending a Word document with thousands of styles, checking its accessibility or converting it to Markdown took time with the square of their number.
+- A `.doc` file under a megabyte could name one long list of paragraph properties from hundreds of thousands of paragraphs, so that opening it or reading its text ran for minutes and out of memory. It now ends in `OfficeLimitException` (`MaxExpansionRatio`).
 
 ### HTML import
 
