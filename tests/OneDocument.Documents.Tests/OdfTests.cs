@@ -395,6 +395,46 @@ public class OdfTests
         Assert.Throws<OfficeLimitException>(() => OpenFlat(Body(nested)));
     }
 
+    [Theory]
+    [InlineData("<table:table><table:table-row><table:table-cell table:number-columns-spanned=\"2000000000\"/></table:table-row></table:table>")]
+    [InlineData("<table:table><table:table-row><table:table-cell table:number-columns-spanned=\"100000\" table:number-columns-repeated=\"100000\"/></table:table-row></table:table>")]
+    public void AColumnCountOneAttributeClaimsIsRefused(string table)
+    {
+        OfficeLimitException e = Assert.Throws<OfficeLimitException>(() => OpenFlat(Body(table)));
+        Assert.Equal(nameof(OfficeLimits.MaxRecordCount), e.LimitName);
+    }
+
+    [Fact]
+    public void ColumnElementsAddUpToTheSameColumnLimit()
+    {
+        string columns = string.Concat(Enumerable.Repeat("<table:table-column table:number-columns-repeated=\"1024\"/>", 17));
+        Assert.Throws<OfficeLimitException>(() => OpenFlat(Body("<table:table>" + columns + "<table:table-row><table:table-cell/></table:table-row></table:table>")));
+    }
+
+    [Fact]
+    public void RunsOfSpacesAreLimitedInTotal()
+    {
+        const string run = "<text:s text:c=\"10000\"/>";
+        using (Document d = OpenFlat(Body("<text:p>a" + string.Concat(Enumerable.Repeat(run, 100)) + "b</text:p>")))
+        {
+            Assert.Contains("a" + new string(' ', 1_000_000) + "b", d.ExtractText(), StringComparison.Ordinal);
+        }
+
+        OfficeLimitException e = Assert.Throws<OfficeLimitException>(() => OpenFlat(Body("<text:p>" + string.Concat(Enumerable.Repeat(run, 2000)) + "</text:p>")));
+        Assert.Equal(nameof(OfficeLimits.MaxAllocationBytes), e.LimitName);
+    }
+
+    [Fact]
+    public void RepeatedRowsOfManyTablesShareOneBudget()
+    {
+        const string table = "<table:table><table:table-column/><table:table-row table:number-rows-repeated=\"10000\"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table>";
+        using (OpenFlat(Body(table)))
+        {
+        }
+
+        Assert.Throws<OfficeLimitException>(() => OpenFlat(Body(string.Concat(Enumerable.Repeat(table, 40)))));
+    }
+
     [Fact]
     public void EncryptedPackageIsRefusedByTheDocument()
     {

@@ -504,13 +504,14 @@ internal sealed partial class OdsImporter
     }
 
     private int _columnCursor;
+    private long _arraySearches;
 
     private void AddColumn(MarkupNode c, SheetState state)
     {
         int repeat = Repeat(c, "number-columns-repeated");
         int min = _columnCursor + 1;
         int max = Math.Min(CellArea.MaxColumn, _columnCursor + repeat);
-        _columnCursor += repeat;
+        _columnCursor = (int)Math.Min((long)_columnCursor + repeat, CellArea.MaxColumn + 1);
         if (min > CellArea.MaxColumn)
         {
             return;
@@ -666,6 +667,7 @@ internal sealed partial class OdsImporter
 
         long cellsBefore = _cells;
         long bytesBefore = state.Data?.WrittenCount ?? 0;
+        long copyCost = 0;
         for (int k = 0; k < emit; k++)
         {
             if (k == 1)
@@ -676,6 +678,8 @@ internal sealed partial class OdsImporter
                 {
                     OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxPartSize), _ctx.Limits.MaxPartSize, first.WrittenCount + ((emit - 1L) * (first.WrittenCount - bytesBefore)), At(rowNode));
                 }
+
+                _expansion.Charge((emit - 1L) * Math.Max(RowCopyCost, copyCost), rowNode);
             }
 
             int r = row + k;
@@ -704,7 +708,11 @@ internal sealed partial class OdsImporter
 
             if (hasContent)
             {
-                WriteCells(w, rowNode, r, rowDefault, state);
+                long cost = WriteCells(w, rowNode, r, rowDefault, state, firstRow: k == 0);
+                if (k == 0)
+                {
+                    copyCost += cost;
+                }
             }
 
             w.WriteEndElement();
@@ -720,7 +728,7 @@ internal sealed partial class OdsImporter
             Defect("ods.row-limit", DefectKind.Limit, DefectSeverity.Dropped, "Rows past the last row of a sheet were dropped.", At(rowNode));
         }
 
-        row += repeat;
+        row = (int)Math.Min((long)row + repeat, CellArea.MaxRow + 1);
     }
 
     // A row has content when a cell carries a value, a formula, a note, a validation or a non-default style that is not just a filler.
@@ -767,8 +775,16 @@ internal sealed partial class OdsImporter
         return false;
     }
 
-    private void WriteCells(XmlWriter w, MarkupNode rowNode, int row, string? rowDefault, SheetState state)
+    // What one more copy of a row costs by itself, and of a cell (more where the cell takes more than a plain value in the file).
+    private const int RowCopyCost = 16;
+
+    private static long CellCopyCost(MarkupNode cell) => 128 + (4 * Math.Max(0, OdfExpansionBudget.SizeOf(cell, 0) - 192));
+
+    // Returns what a copy of the row's cells costs. The copies a repeated cell makes are charged in the first row written; the
+    // caller charges for the further rows before they are written.
+    private long WriteCells(XmlWriter w, MarkupNode rowNode, int row, string? rowDefault, SheetState state, bool firstRow)
     {
+        long cost = 0;
         int col = 1;
         foreach (MarkupNode cell in rowNode.ChildElements)
         {
@@ -803,7 +819,7 @@ internal sealed partial class OdsImporter
             bool inArray = covered && InArray(state, row, col);
             if (covered && !inArray)
             {
-                col += repeat;
+                col = Advance(col, repeat);
                 continue;
             }
 
@@ -811,6 +827,7 @@ internal sealed partial class OdsImporter
             {
                 if (xf != 0 && repeat < 256)
                 {
+                    cost += Copies(cell, run, firstRow);
                     for (int i = 0; i < run; i++)
                     {
                         CountCell(cell);
@@ -823,7 +840,7 @@ internal sealed partial class OdsImporter
                     }
                 }
 
-                col += repeat;
+                col = Advance(col, repeat);
                 continue;
             }
 
@@ -837,6 +854,7 @@ internal sealed partial class OdsImporter
                 spanR = Math.Max(1, spanR);
             }
 
+            cost += Copies(cell, run, firstRow);
             for (int i = 0; i < run; i++)
             {
                 CountCell(cell);
@@ -853,8 +871,24 @@ internal sealed partial class OdsImporter
                 }
             }
 
-            col += repeat;
+            col = Advance(col, repeat);
         }
+
+        return cost;
+    }
+
+    // One past the last column stands for any column past it, so huge repeat counts cannot wrap around.
+    private static int Advance(int col, int repeat) => (int)Math.Min((long)col + repeat, CellArea.MaxColumn + 1);
+
+    private long Copies(MarkupNode cell, int run, bool charge)
+    {
+        long each = CellCopyCost(cell);
+        if (charge && run > 1)
+        {
+            _expansion.Charge((run - 1L) * each, cell);
+        }
+
+        return run * each;
     }
 
     private void CountCell(MarkupNode at)
@@ -889,10 +923,14 @@ internal sealed partial class OdsImporter
         return null;
     }
 
-    private static bool InArray(SheetState state, int row, int col)
+    private bool InArray(SheetState state, int row, int col)
     {
-        foreach ((int r1, int c1, int r2, int c2) in state.Arrays)
+        // The latest array formulas first: a covered cell usually belongs to one of them. The work is bounded, because a repeated
+        // row can add an array formula and a covered cell a million times over.
+        for (int i = state.Arrays.Count - 1; i >= 0; i--)
         {
+            OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordCount), _ctx.Limits.MaxRecordCount, ++_arraySearches, DefectLocation.InCell(state.SheetName, Col(col) + I(row)));
+            (int r1, int c1, int r2, int c2) = state.Arrays[i];
             if (row >= r1 && row <= r2 && col >= c1 && col <= c2)
             {
                 return true;
@@ -1105,7 +1143,7 @@ internal sealed partial class OdsImporter
     }
 
     // OpenDocument 1.3 Part 1 §6.1.? text:p: spaces beyond the first are text:s, tabs and line breaks are elements.
-    private static void ReadCellText(MarkupNode cell, out string text, out string? href, out bool rich, out MarkupNode annotation)
+    private void ReadCellText(MarkupNode cell, out string text, out string? href, out bool rich, out MarkupNode annotation)
     {
         var sb = new StringBuilder();
         string? link = null;
@@ -1135,14 +1173,14 @@ internal sealed partial class OdsImporter
         rich = hasRich;
     }
 
-    private static void AppendParagraph(MarkupNode p, StringBuilder sb, out string? href, out bool rich)
+    private void AppendParagraph(MarkupNode p, StringBuilder sb, out string? href, out bool rich)
     {
         href = null;
         rich = false;
         AppendInline(p, sb, ref href, ref rich, 0);
     }
 
-    private static void AppendInline(MarkupNode parent, StringBuilder sb, ref string? href, ref bool rich, int depth)
+    private void AppendInline(MarkupNode parent, StringBuilder sb, ref string? href, ref bool rich, int depth)
     {
         Nesting.Check();
         if (depth > 16)
@@ -1161,8 +1199,7 @@ internal sealed partial class OdsImporter
                 switch (n.LocalNameString)
                 {
                     case "s":
-                        int.TryParse(A(n, Text, "c"), NumberStyles.None, CultureInfo.InvariantCulture, out int count);
-                        sb.Append(' ', Math.Clamp(count == 0 ? 1 : count, 1, 4096));
+                        sb.Append(' ', _expansion.Spaces(n, A(n, Text, "c"), 4096));
                         break;
                     case "tab":
                         sb.Append('\t');

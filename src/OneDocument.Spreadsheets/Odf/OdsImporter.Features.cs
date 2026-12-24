@@ -506,7 +506,7 @@ internal sealed partial class OdsImporter
         }
     }
 
-    private static string ParagraphsOf(MarkupNode n)
+    private string ParagraphsOf(MarkupNode n)
     {
         if (n.IsNull)
         {

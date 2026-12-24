@@ -41,10 +41,13 @@ internal sealed partial class OdpImporter
     private OpcPackage _out = null!;
     private int _depth;
 
+    private readonly OdfExpansionBudget _expansion;
+
     public OdpImporter(OdfPackage package, OpenContext context, ILossSink loss, bool template, CancellationToken cancellationToken)
     {
         _pkg = package;
         _ctx = context;
+        _expansion = new OdfExpansionBudget(context.Limits);
         _loss = loss;
         _template = template;
         _ct = cancellationToken;

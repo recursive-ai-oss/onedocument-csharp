@@ -267,8 +267,7 @@ internal sealed partial class OdtImporter
                     return;
                 case "s":
                 {
-                    int count = int.TryParse(A(n, OdfNamespaces.Text, "c"), NumberStyles.None, CultureInfo.InvariantCulture, out int c) ? Math.Clamp(c, 1, 10000) : 1;
-                    st.AddText(new string(' ', count));
+                    st.AddText(new string(' ', _expansion.Spaces(n, A(n, OdfNamespaces.Text, "c"), 10_000)));
                     st.LastSpace = false;
                     return;
                 }

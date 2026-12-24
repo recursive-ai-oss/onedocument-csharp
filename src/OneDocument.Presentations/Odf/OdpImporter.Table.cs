@@ -16,6 +16,14 @@ internal sealed partial class OdpImporter
     // Repeat counts are attacker-controlled; a table is read up to this many cells (a table on a slide is read in a slide part, so the budget is smaller than for text tables).
     private const int MaxTableCells = 50_000;
 
+    // What one more copy of a column, row or cell costs per byte it takes in the file; what an empty cell that completes a row
+    // costs; and what each grid slot under a merged cell costs.
+    private const int CopyCost = 32;
+    private const int FillerCost = 256;
+    private const int MergedSlotCost = 256;
+
+    private void ChargeCopy(MarkupNode element) => _expansion.Charge(OdfExpansionBudget.SizeOf(element, 64) * CopyCost, element);
+
     private static IEnumerable<MarkupNode> TableElements(MarkupNode table, string local, string group1, string group2)
     {
         foreach (MarkupNode c in table.ChildElements)
@@ -54,6 +62,11 @@ internal sealed partial class OdpImporter
             long width = cs is null ? 0 : OdpUnits.Emu(OdfMarkup.Attribute(cs.Properties("table-column-properties"), OdfNamespaces.Style, "column-width"));
             for (int i = 0; i < repeat && columns.Count < MaxTableColumns; i++)
             {
+                if (i > 0)
+                {
+                    ChargeCopy(col);
+                }
+
                 columns.Add((width, dflt));
             }
         }
@@ -105,6 +118,11 @@ internal sealed partial class OdpImporter
                     break;
                 }
 
+                if (rr > 0)
+                {
+                    ChargeCopy(row);
+                }
+
                 OdfStyle? rs = A(row, OdfNamespaces.Table, "style-name") is { } rn ? _styles.Find("table-row", rn) : null;
                 MarkupNode rp = rs?.Properties("table-row-properties") ?? default;
                 long height = OdpUnits.Emu(A(rp, OdfNamespaces.Style, "row-height") ?? A(rp, OdfNamespaces.Style, "min-row-height"), 370840);
@@ -134,11 +152,17 @@ internal sealed partial class OdpImporter
                             break;
                         }
 
+                        if (k > 0)
+                        {
+                            ChargeCopy(cell);
+                        }
+
                         int colSpan = covered ? 1 : Repeat(cell, "number-columns-spanned", MaxTableColumns);
                         int rowSpan = covered ? 1 : Repeat(cell, "number-rows-spanned", MaxTableRows);
                         colSpan = Math.Min(colSpan, columns.Count - col);
                         if (!covered && (colSpan > 1 || rowSpan > 1))
                         {
+                            _expansion.Charge((long)Math.Min(rowSpan, 1000) * colSpan * MergedSlotCost, cell);
                             for (int dr = 0; dr < rowSpan && dr < 1000; dr++)
                             {
                                 for (int dc = 0; dc < colSpan; dc++)
@@ -155,6 +179,7 @@ internal sealed partial class OdpImporter
                     }
                 }
 
+                _expansion.Charge(Math.Max(0, columns.Count - col) * (long)FillerCost, row);
                 while (col < columns.Count)
                 {
                     // A short row is completed with empty cells; PresentationML needs a cell for every grid column.

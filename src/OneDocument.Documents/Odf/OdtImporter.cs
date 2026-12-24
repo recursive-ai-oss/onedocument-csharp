@@ -42,10 +42,13 @@ internal sealed partial class OdtImporter
     private int _mediaCount;
     private int _depth;
 
+    private readonly OdfExpansionBudget _expansion;
+
     public OdtImporter(OdfPackage package, OpenContext context, ILossSink loss, bool template, CancellationToken cancellationToken)
     {
         _pkg = package;
         _ctx = context;
+        _expansion = new OdfExpansionBudget(context.Limits);
         _loss = loss;
         _template = template;
         _ct = cancellationToken;

@@ -35,6 +35,7 @@ internal sealed partial class OdsImporter
     private readonly OdfStyleSet _styles;
     private DateSystem _dateSystem = DateSystem.Date1900;
     private long _budget;
+    private readonly OdfExpansionBudget _expansion;
 
     public OdsImporter(OdfPackage pkg, OpenContext ctx, ILossSink loss, CancellationToken ct)
     {
@@ -44,6 +45,7 @@ internal sealed partial class OdsImporter
         _ct = ct;
         _styles = pkg.Styles;
         _budget = ctx.Limits.MaxRecordCount;
+        _expansion = new OdfExpansionBudget(ctx.Limits);
     }
 
     private void Defect(string code, DefectKind kind, DefectSeverity severity, string message, DefectLocation location) =>

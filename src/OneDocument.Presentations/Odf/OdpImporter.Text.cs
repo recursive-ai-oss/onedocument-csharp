@@ -23,7 +23,17 @@ internal sealed partial class OdpImporter
     private sealed class Segment
     {
         public SegmentKind Kind;
-        public string Text = "";
+        // Text grows piece by piece (every word of a paragraph is one), so it is not rebuilt for each piece.
+        private string _first = "";
+        private StringBuilder? _rest;
+
+        public string Text
+        {
+            get => _rest?.ToString() ?? _first;
+            set => (_first, _rest) = (value, null);
+        }
+
+        public void Append(string text) => (_rest ??= new StringBuilder(_first)).Append(text);
         public StyleCascade Cascade = null!;
         public string? Link;
     }
@@ -251,7 +261,7 @@ internal sealed partial class OdpImporter
         st.AtStart = false;
         if (st.Segments.Count > 0 && st.Segments[^1] is { Kind: SegmentKind.Text } last && ReferenceEquals(last.Cascade, c) && last.Link == link)
         {
-            last.Text += text;
+            last.Append(text);
             return;
         }
 
@@ -268,7 +278,7 @@ internal sealed partial class OdpImporter
         st.PendingSpace = false;
         if (st.Segments.Count > 0 && st.Segments[^1] is { Kind: SegmentKind.Text } last && ReferenceEquals(last.Cascade, c) && last.Link == link)
         {
-            last.Text += " ";
+            last.Append(" ");
         }
         else
         {
@@ -372,8 +382,7 @@ internal sealed partial class OdpImporter
 
                 case "s":
                     {
-                        int count = int.TryParse(A(n, OdfNamespaces.Text, "c"), NumberStyles.None, CultureInfo.InvariantCulture, out int k) ? Math.Clamp(k, 1, 10000) : 1;
-                        AddText(st, new string(' ', count), c, link);
+                        AddText(st, new string(' ', _expansion.Spaces(n, A(n, OdfNamespaces.Text, "c"), 10_000)), c, link);
                         break;
                     }
 

@@ -97,6 +97,29 @@ public class OdpDefectTests
     }
 
     [Fact]
+    public void Runs_of_spaces_are_limited_in_total()
+    {
+        static byte[] Deck(int runs) => Odp(Page("<draw:frame svg:x=\"1cm\" svg:y=\"1cm\" svg:width=\"5cm\" svg:height=\"2cm\"><draw:text-box><text:p>a" +
+            string.Concat(Enumerable.Repeat("<text:s text:c=\"10000\"/>", runs)) + "b</text:p></draw:text-box></draw:frame>"));
+        using (Presentation p = Open(Deck(100)))
+        {
+            Assert.Equal("a" + new string(' ', 1_000_000) + "b", p.Slides[0].Text.Trim());
+        }
+
+        Assert.Throws<OfficeLimitException>(() => Open(Deck(3000)));
+    }
+
+    [Fact]
+    public void Empty_rows_and_merged_areas_of_many_tables_share_one_budget()
+    {
+        static string Frame(string table) => "<draw:frame svg:x=\"1cm\" svg:y=\"1cm\" svg:width=\"5cm\" svg:height=\"2cm\"><table:table>" + table + "</table:table></draw:frame>";
+        string rows = Frame("<table:table-column table:number-columns-repeated=\"16384\"/><table:table-row table:number-rows-repeated=\"1000\"/>");
+        Assert.Throws<OfficeLimitException>(() => Open(Odp(Page(rows))));
+        string merged = Frame("<table:table-column table:number-columns-repeated=\"16384\"/><table:table-row><table:table-cell table:number-columns-spanned=\"16384\" table:number-rows-spanned=\"1000\"/></table:table-row>");
+        Assert.Throws<OfficeLimitException>(() => Open(Odp(Page(merged))));
+    }
+
+    [Fact]
     public void A_bitmap_fill_naming_a_missing_image_is_dropped()
     {
         string auto = "<style:style style:name=\"gr1\" style:family=\"graphic\"><style:graphic-properties draw:fill=\"bitmap\" draw:fill-image-name=\"Nope\"/></style:style>";

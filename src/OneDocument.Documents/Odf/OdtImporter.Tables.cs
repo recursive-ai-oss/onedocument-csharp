@@ -19,6 +19,18 @@ internal sealed partial class OdtImporter
     private const int MaxCellsPerTable = 200_000;
     private int _cellBudget;
 
+    // Far beyond what Word holds (63 columns); a grid is a count one attribute can claim.
+    private const int MaxTableColumns = 16_384;
+
+    // What one more copy of a row or cell costs per byte it takes in the file, and what a column beyond Word's own costs.
+    private const int CopyCost = 32;
+    private const int ColumnCost = 1024;
+
+    private void CheckColumns(long columns, MarkupNode table) =>
+        OfficeLimitException.ThrowIfExceeded(nameof(OfficeLimits.MaxRecordCount), Math.Min(_ctx.Limits.MaxRecordCount, MaxTableColumns), columns, DefectLocation.InPart("content.xml", Math.Max(0, table.SourceStart)));
+
+    private void ChargeCopy(MarkupNode element) => _expansion.Charge(OdfExpansionBudget.SizeOf(element, 64) * CopyCost, element);
+
     private sealed class TableColumn
     {
         public int Width;
@@ -43,13 +55,14 @@ internal sealed partial class OdtImporter
             {
                 foreach ((MarkupNode row, bool _) in rows)
                 {
-                    int n = 0;
+                    long n = 0;
                     foreach (MarkupNode c in row.ChildElements)
                     {
-                        n += Math.Max(1, ParseInt(A(c, OdfNamespaces.Table, "number-columns-repeated"), 1) * ParseInt(A(c, OdfNamespaces.Table, "number-columns-spanned"), 1));
+                        n += Math.Max(1, (long)ParseInt(A(c, OdfNamespaces.Table, "number-columns-repeated"), 1) * ParseInt(A(c, OdfNamespaces.Table, "number-columns-spanned"), 1));
+                        CheckColumns(n, table);
                     }
 
-                    gridCount = Math.Max(gridCount, n);
+                    gridCount = Math.Max(gridCount, (int)n);
                 }
 
                 for (int i = 0; i < gridCount; i++)
@@ -58,6 +71,7 @@ internal sealed partial class OdtImporter
                 }
             }
 
+            _expansion.Charge(Math.Max(0, columns.Count - 64) * (long)ColumnCost, table);
             int available = PageContentWidth(_currentMaster);
             int tableWidth = OdfUnits.TryTwips(OdfMarkup.Attribute(tp, OdfNamespaces.Style, "width"), out int tw) && tw > 0 ? tw : 0;
             double relSum = 0;
@@ -143,6 +157,11 @@ internal sealed partial class OdtImporter
 
                 for (int r = 0; r < repeat && _cellBudget > 0; r++)
                 {
+                    if (r > 0)
+                    {
+                        ChargeCopy(row);
+                    }
+
                     EmitRow(s, row, header, columns, gridCount, rowSpanLeft, colSpanAt);
                     emitted++;
                 }
@@ -198,6 +217,7 @@ internal sealed partial class OdtImporter
                         rel = rv;
                     }
 
+                    CheckColumns((long)columns.Count + repeat, c);
                     for (int i = 0; i < repeat; i++)
                     {
                         columns.Add(new TableColumn { Width = width, Relative = rel });
@@ -271,6 +291,11 @@ internal sealed partial class OdtImporter
             int rowSpan = Math.Max(1, ParseInt(A(c, OdfNamespaces.Table, "number-rows-spanned"), 1));
             for (int r = 0; r < repeat && col <= gridCount + 8 && cells < MaxRepeat && _cellBudget > 0; r++)
             {
+                if (r > 0)
+                {
+                    ChargeCopy(c);
+                }
+
                 if (skip > 0)
                 {
                     skip--;

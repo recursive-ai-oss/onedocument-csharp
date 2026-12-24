@@ -124,13 +124,18 @@ public sealed class OfficeLimits
     /// <summary>Gets the deepest recursion any other tree walk, group tree or evaluator may reach. Default 256.</summary>
     public int MaxRecursionDepth { get; init; } = DefaultMaxRecursionDepth;
 
-    /// <summary>Gets the most records one binary stream (BIFF, XLSB, DOC, PPT, RTF groups) may hold. Default 100 million.</summary>
+    /// <summary>Gets the most records one binary stream (BIFF, XLSB, DOC, PPT, RTF groups) may hold, and the most cells read from an OpenDocument spreadsheet. A text table in OpenDocument may have at most this many columns, or 16,384 where this is set higher. Default 100 million.</summary>
     public long MaxRecordCount { get; init; } = DefaultMaxRecordCount;
 
     /// <summary>Gets the most bytes one binary record may declare. Default 256 MiB.</summary>
     public int MaxRecordSize { get; init; } = DefaultMaxRecordSize;
 
-    /// <summary>Gets the most bytes any single allocation driven by input may request (a table, a string, a buffer). Default 1 GiB.</summary>
+    /// <summary>
+    /// Gets the most bytes any single allocation driven by input may request (a table, a string, a buffer). It also bounds what one
+    /// OpenDocument file may make out of little input through repeat counts, merged spans and <c>text:s</c> runs of spaces, all
+    /// added up: 64 per space, at least 128 per further copy of a spreadsheet cell and 32 per byte of a repeated part of a table in
+    /// a text document or presentation. Default 1 GiB.
+    /// </summary>
     public long MaxAllocationBytes { get; init; } = DefaultMaxAllocationBytes;
 
     /// <summary>Gets the longest time in milliseconds one <c>REGEXTEST</c>, <c>REGEXEXTRACT</c> or <c>REGEXREPLACE</c> match may run before the function gives <c>#VALUE!</c>. Default 2,000.</summary>

@@ -67,6 +67,43 @@ public class OdsTests
         Assert.Equal("A1:XFD20000", Assert.Single(wb.Sheets["S"].Validations).Ranges.Single().ToString());
     }
 
+    [Fact]
+    public void Rows_times_columns_of_values_are_refused_before_they_are_expanded()
+    {
+        const string body = "<table:table table:name=\"S\"><table:table-row table:number-rows-repeated=\"30000\">" +
+            "<table:table-cell table:number-columns-repeated=\"1000\" office:value-type=\"float\" office:value=\"1\"/></table:table-row></table:table>";
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        OfficeLimitException e = Assert.Throws<OfficeLimitException>(() => Fods(body));
+        Assert.Equal(nameof(OfficeLimits.MaxAllocationBytes), e.LimitName);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 100_000_000);
+    }
+
+    [Fact]
+    public void Copies_of_a_long_comment_count_by_their_size()
+    {
+        string body = "<table:table table:name=\"S\"><table:table-row><table:table-cell table:number-columns-repeated=\"1000\"><office:annotation><text:p>" +
+            new string('x', 10_000) + "</text:p></office:annotation></table:table-cell></table:table-row></table:table>";
+        Assert.Throws<OfficeLimitException>(() => Fods(body, context: new OpenContext(new OfficeLimits { MaxAllocationBytes = 10_000_000 })));
+    }
+
+    [Fact]
+    public void A_filled_range_of_repeated_cells_opens()
+    {
+        using Workbook wb = Fods("<table:table table:name=\"S\"><table:table-row table:number-rows-repeated=\"2000\">" +
+            "<table:table-cell table:number-columns-repeated=\"100\" office:value-type=\"float\" office:value=\"7\"/></table:table-row></table:table>");
+        Assert.Equal(7, wb.Sheets["S"]["CV2000"].Number);
+    }
+
+    [Theory]
+    [InlineData(4096, 5000, 1)]
+    [InlineData(100, 1000, 200)]
+    public void Runs_of_spaces_are_limited_in_total(int run, int runs, int copies)
+    {
+        string body = "<table:table table:name=\"S\"><table:table-row><table:table-cell table:number-columns-repeated=\"" + copies + "\" office:value-type=\"string\"><text:p>" +
+            string.Concat(Enumerable.Repeat("<text:s text:c=\"" + run + "\"/>", runs)) + "</text:p></table:table-cell></table:table-row></table:table>";
+        Assert.Throws<OfficeLimitException>(() => Fods(body));
+    }
+
     // ---- a file written by a spreadsheet application ----------------------------------------------------------------------------------------------
 
     [Fact]
