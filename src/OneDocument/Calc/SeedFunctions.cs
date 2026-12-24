@@ -465,16 +465,7 @@ internal static class SeedFunctions
 
     // ---- lazy ---------------------------------------------------------------------------------------------------------------
 
-    private static CalcValue Cond(Evaluator ev, FormulaNode n)
-    {
-        CalcValue v = ev.Evaluate(n);
-        if (v.Kind == ValueKind.Reference && ev.Options.LegacyImplicitIntersection)
-        {
-            return ev.ImplicitIntersect(v);
-        }
-
-        return ev.Dereference(v);
-    }
+    private static CalcValue Cond(Evaluator ev, FormulaNode n) => ev.EvaluateCondition(n);
 
     private static CalcValue If(Evaluator ev, ReadOnlySpan<FormulaNode> args)
     {
@@ -675,7 +666,7 @@ internal static class SeedFunctions
 
     private static CalcValue IfError(Evaluator ev, ReadOnlySpan<FormulaNode> args, bool naOnly)
     {
-        CalcValue v = ev.Dereference(ev.Evaluate(args[0]));
+        CalcValue v = Cond(ev, args[0]);
         if (v.Kind == ValueKind.Array)
         {
             CalcArray a = v.Array!;

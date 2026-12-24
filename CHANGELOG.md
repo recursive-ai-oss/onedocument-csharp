@@ -24,6 +24,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A document with thousands of comments, such as overlapping ones, took time with the square of their number to convert to ODT or RTF, or to append: a file of 172 KB took over 100 seconds. It now grows in line with the comments.
 - Appending a document with thousands of sections that have headers or footers took time and memory far beyond their number: an RTF file of 112 KB took over 100 seconds. Both now grow in line with the file.
 
+### Formulas that give other results
+
+These change what `Recalculate` gives for formulas entered without the array entry: those set through `Cell.Formula`, and those of a file that are not array formulas. Values stored in a file stay as they are until you recalculate.
+
+- `SUMPRODUCT`, `MMULT`, `LOOKUP`, `INDEX`, `AGGREGATE` and other functions that work on whole arrays now keep the ranges below them whole, as Excel does. Before, `SUMPRODUCT((A1:A10="x")*B1:B10)` or `SUMPRODUCT(1/COUNTIF(A1:A10,A1:A10))` gave `#VALUE!`, or a wrong number with no error when the formula stood in a row the range covers.
+- A range given to a function that takes one value, such as `LEN(C2:C4)`, took the wrong cell when the range did not start in row 1 or column A.
+- `IFERROR`, `IFNA` and `SWITCH` now take the cell of the formula's own row or column from a range, as `IF` does.
+
 ### Stopping long work
 
 - Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula, and while a `LAMBDA`, a long array or `MMULT` runs.

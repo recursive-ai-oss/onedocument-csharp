@@ -69,7 +69,7 @@ internal static class LogicalFunctions
     // an array expression is switched element by element; no match and no default is #N/A.
     private static CalcValue Switch(Evaluator ev, ReadOnlySpan<FormulaNode> args)
     {
-        CalcValue ex = ev.Dereference(ev.Evaluate(args[0]));
+        CalcValue ex = ev.EvaluateCondition(args[0]);
         if (ex.Kind != ValueKind.Array)
         {
             return Pick(ev, args, ex);

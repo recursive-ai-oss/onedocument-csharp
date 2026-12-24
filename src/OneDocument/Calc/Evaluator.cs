@@ -59,6 +59,8 @@ public sealed class Evaluator
     private CalcCell _origin;
     private Scope? _scope;
     private int _lambdaDepth;
+    // True inside an argument that works on whole arrays, where a formula with implicit intersection keeps its ranges whole.
+    private bool _inArray;
     private long _steps;
     private long _textBytes;
     private ulong _randomState;
@@ -121,6 +123,7 @@ public sealed class Evaluator
         _scope = null;
         _sp = 0;
         _lambdaDepth = 0;
+        _inArray = false;
         _steps = 0;
         _textBytes = 0;
         UsedVolatile = false;
@@ -609,8 +612,19 @@ public sealed class Evaluator
         bool lift = false;
         CalcValue? firstError = null;
         bool handles = (def.Flags & FunctionTraits.HandlesErrors) != 0;
+        bool outerArray = _inArray;
         for (int i = 0; i < args.Count; i++)
         {
+            if (_options.LegacyImplicitIntersection)
+            {
+                _inArray = ParameterClasses.Of(def.Name, i, args.Count) switch
+                {
+                    'a' or 'e' => true,
+                    'n' or 'w' => false,
+                    _ => outerArray,
+                };
+            }
+
             CalcValue v = Eval(args[i]);
             ArgKind kind = def.KindOf(i);
             switch (kind)
@@ -636,6 +650,8 @@ public sealed class Evaluator
 
             _stack[baseSp + i] = v;
         }
+
+        _inArray = outerArray;
 
         try
         {
@@ -729,10 +745,30 @@ public sealed class Evaluator
         return b.Rows == 1 && b.Columns == 1 && !r.IsSpill ? b[0, 0] : CalcValue.FromArray(b);
     }
 
+    // True where a range that stands for one value is cut to the formula's row or column.
+    private bool Intersects => _options.LegacyImplicitIntersection && !_inArray;
+
+    // A condition, such as that of IF, is one value wherever the function stands: Excel wants the array entry for it even inside SUMPRODUCT.
+    internal CalcValue EvaluateCondition(FormulaNode node)
+    {
+        bool outerArray = _inArray;
+        _inArray = false;
+        CalcValue v = Eval(node);
+        v = v.Kind == ValueKind.Reference && Intersects ? ImplicitIntersect(v) : Dereference(v);
+        _inArray = outerArray;
+        return v;
+    }
+
     private CalcValue DerefForValue(CalcValue v)
     {
+        // A block is cut where it stands on the sheet, which its values alone do not say.
+        if (v.Kind == ValueKind.Reference && Intersects && v.Reference! is { AreaCount: 1, IsSpill: false } r && r.First.LastSheet is null)
+        {
+            return ImplicitIntersect(v);
+        }
+
         v = Dereference(v);
-        if (v.Kind == ValueKind.Array && _options.LegacyImplicitIntersection)
+        if (v.Kind == ValueKind.Array && Intersects)
         {
             return ImplicitIntersection(v.Array!, null);
         }
@@ -932,7 +968,7 @@ public sealed class Evaluator
         CalcValue v = Eval(n);
         if (v.Kind == ValueKind.Reference)
         {
-            if (_options.LegacyImplicitIntersection)
+            if (Intersects)
             {
                 return ImplicitIntersect(v);
             }
