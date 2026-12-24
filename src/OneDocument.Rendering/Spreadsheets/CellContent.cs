@@ -35,7 +35,7 @@ internal static class CellContents
                         return null;
                     }
 
-                    if (ws.TryGetSharedStringIndex(value, out int index) && ws.Workbook.SharedStrings.IsRich(index) && RichRuns(ctx, ws.Workbook.SharedStrings.GetItemXml(index), baseStyle) is { Count: > 0 } runs)
+                    if (ws.TryGetSharedStringIndex(value, out int index) && ws.Workbook.SharedStrings.IsRich(index) && ctx.RichRuns(index, baseStyle) is { Count: > 0 } runs)
                     {
                         foreach ((string t, TextStyle s) in runs)
                         {
@@ -184,7 +184,7 @@ internal static class CellContents
     }
 
     // ECMA-376 Part 1 §18.4: an si holds either one t or runs r, each with optional rPr (character properties) and a t. Phonetic runs (rPh) are not shown.
-    private static List<(string, TextStyle)> RichRuns(RenderContext ctx, ReadOnlyMemory<byte> xml, TextStyle baseStyle)
+    internal static List<(string, TextStyle)> RichRuns(RenderContext ctx, ReadOnlyMemory<byte> xml, TextStyle baseStyle)
     {
         var list = new List<(string, TextStyle)>();
         if (xml.IsEmpty || !MarkupDocument.TryParse(xml, out MarkupDocument? doc, null, null) || doc is null)

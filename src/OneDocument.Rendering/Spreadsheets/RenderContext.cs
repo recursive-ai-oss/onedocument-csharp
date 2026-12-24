@@ -94,6 +94,37 @@ internal sealed class RenderContext
         }
     }
 
+    // The runs of rich shared strings, read from their XML once each while they stay among the recently used.
+    private readonly RecentlyUsed<(ReadOnlyMemory<byte> Xml, TextStyle Style), List<(string, TextStyle)>> _richRuns = new(2_000_000);
+
+    /// <summary>The number of times a rich shared string's XML was read.</summary>
+    public int RichStringsRead { get; private set; }
+
+    // The list is shared by every cell that asks, so it must not be changed.
+    public List<(string, TextStyle)> RichRuns(int index, TextStyle baseStyle)
+    {
+        // The XML is part of the key, so a table that was rewritten between two outputs is read again.
+        ReadOnlyMemory<byte> xml = Workbook.SharedStrings.GetItemXml(index);
+        lock (_richRuns)
+        {
+            if (_richRuns.TryGet((xml, baseStyle), out List<(string, TextStyle)> runs))
+            {
+                return runs;
+            }
+
+            RichStringsRead++;
+            runs = CellContents.RichRuns(this, xml, baseStyle);
+            long weight = 16;
+            foreach ((string text, TextStyle _) in runs)
+            {
+                weight += 16 + text.Length;
+            }
+
+            _richRuns.Add((xml, baseStyle), runs, weight);
+            return runs;
+        }
+    }
+
     public TextStyle DefaultStyle { get; }
 
     public double MaxDigitWidth { get; }
@@ -108,9 +139,12 @@ internal sealed class RenderContext
 
     public void Note(string code, string message, string? location = null)
     {
-        if (Notes.Count < 1000)
+        lock (Notes)
         {
-            Notes.Add(new SheetRenderNote(code, message, location));
+            if (Notes.Count < 1000)
+            {
+                Notes.Add(new SheetRenderNote(code, message, location));
+            }
         }
     }
 

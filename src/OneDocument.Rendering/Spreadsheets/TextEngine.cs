@@ -22,6 +22,14 @@ internal sealed class GlyphChunk
     public double Start;   // x of the chunk's origin from the line's left edge
     public double Width;
     public double BaselineShift; // positive raises the text (superscript)
+
+    // A copy whose positions can be moved without moving this chunk's.
+    public GlyphChunk Copy()
+    {
+        var copy = (GlyphChunk)MemberwiseClone();
+        copy.X = [.. X];
+        return copy;
+    }
 }
 
 internal sealed class TextLine
@@ -33,6 +41,17 @@ internal sealed class TextLine
     public int Spaces;
     public bool IsLast;
     public double Height => Ascent + Descent;
+
+    public TextLine Copy()
+    {
+        var copy = new TextLine { Width = Width, Ascent = Ascent, Descent = Descent, Spaces = Spaces, IsLast = IsLast };
+        foreach (GlyphChunk chunk in Chunks)
+        {
+            copy.Chunks.Add(chunk.Copy());
+        }
+
+        return copy;
+    }
 }
 
 internal sealed class TextBlock
@@ -53,11 +72,31 @@ internal sealed class TextEngine(IFontProvider fonts)
     private readonly HashSet<(string, string)> _noted = [];
     private readonly ShapedRun _scratch = new();
 
+    // Many cells can show one long string, and shaping it for each would cost the number of cells times its length. Long texts that
+    // were laid out are kept for the rendering; short ones cost little to do again. The weight counts characters, lines and chunks.
+    private const int KeptFrom = 64;
+    private const long KeptWeight = 2_000_000;
+    private readonly RecentlyUsed<BlockKey, TextBlock> _blocks = new(KeptWeight);
+
+    // Pages of one layout may be painted from several threads; the matches, the shaping buffer and the kept blocks are shared.
+    private readonly Lock _gate = new();
+
+    /// <summary>The number of texts shaped and broken into lines, not counting those found already done.</summary>
+    public int LaidOut { get; private set; }
+
     public List<FontSubstitutionNote> Notes { get; } = [];
 
     public List<string> Missing { get; } = [];
 
     public FontMatch? Resolve(string family, bool bold, bool italic)
+    {
+        lock (_gate)
+        {
+            return Match(family, bold, italic);
+        }
+    }
+
+    private FontMatch? Match(string family, bool bold, bool italic)
     {
         if (_matches.TryGetValue((family, bold, italic), out FontMatch? m))
         {
@@ -144,8 +183,67 @@ internal sealed class TextEngine(IFontProvider fonts)
     /// <param name="maxWidth">The line width in points; infinity for one line per paragraph.</param>
     /// <param name="forceRightToLeft">True to make the base direction right to left; false lets the first strong character decide.</param>
     /// <param name="language">The language tag for shaping, or null.</param>
+    /// <returns>The lines. A block may be returned again for the same request, so it must not be changed.</returns>
     public TextBlock Layout(IReadOnlyList<(string Text, TextStyle Style)> spans, double maxWidth, bool forceRightToLeft, string? language)
     {
+        lock (_gate)
+        {
+            return Kept(spans, maxWidth, forceRightToLeft, language);
+        }
+    }
+
+    private TextBlock Kept(IReadOnlyList<(string Text, TextStyle Style)> spans, double maxWidth, bool forceRightToLeft, string? language)
+    {
+        long length = 0;
+        for (int i = 0; i < spans.Count; i++)
+        {
+            length += spans[i].Text.Length;
+        }
+
+        if (length < KeptFrom)
+        {
+            return LayOut(spans, maxWidth, forceRightToLeft, language);
+        }
+
+        var key = new BlockKey([.. spans], maxWidth, forceRightToLeft, language);
+        if (_blocks.TryGet(key, out TextBlock? block))
+        {
+            return block;
+        }
+
+        block = LayOut(spans, maxWidth, forceRightToLeft, language);
+        long weight = length + (16L * (spans.Count + block.Lines.Count));
+        foreach (TextLine line in block.Lines)
+        {
+            weight += 16L * line.Chunks.Count;
+        }
+
+        _blocks.Add(key, block, weight);
+        return block;
+    }
+
+    private readonly record struct BlockKey((string Text, TextStyle Style)[] Spans, double MaxWidth, bool RightToLeft, string? Language)
+    {
+        public bool Equals(BlockKey other) =>
+            MaxWidth.Equals(other.MaxWidth) && RightToLeft == other.RightToLeft && Language == other.Language && Spans.AsSpan().SequenceEqual(other.Spans);
+
+        public override int GetHashCode()
+        {
+            var hash = default(HashCode);
+            hash.Add(MaxWidth);
+            hash.Add(RightToLeft);
+            foreach ((string Text, TextStyle Style) span in Spans)
+            {
+                hash.Add(span);
+            }
+
+            return hash.ToHashCode();
+        }
+    }
+
+    private TextBlock LayOut(IReadOnlyList<(string Text, TextStyle Style)> spans, double maxWidth, bool forceRightToLeft, string? language)
+    {
+        LaidOut++;
         var block = new TextBlock();
         var sb = new System.Text.StringBuilder();
         var spanStart = new int[spans.Count + 1];

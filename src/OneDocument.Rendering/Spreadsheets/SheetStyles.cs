@@ -29,7 +29,16 @@ internal sealed class StyleCache(Workbook workbook)
 
     public Workbook Workbook => workbook;
 
+    // Pages of one layout may be painted from several threads.
     public StyleInfo Get(int index)
+    {
+        lock (_cache)
+        {
+            return Read(index);
+        }
+    }
+
+    private StyleInfo Read(int index)
     {
         if (_cache.TryGetValue(index, out StyleInfo? s))
         {

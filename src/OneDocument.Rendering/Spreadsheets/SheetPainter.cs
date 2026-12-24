@@ -1043,7 +1043,7 @@ internal sealed class SheetPainter
 
             if (extra > 0)
             {
-                Justify(line, extra);
+                line = Justified(line, extra);
             }
 
             DrawLine(line, lineX, top + line.Ascent);
@@ -1068,13 +1068,15 @@ internal sealed class SheetPainter
         _ => y + h - VPad - boxH,
     };
 
-    // Spreads the extra width over the spaces of a line.
-    private static void Justify(TextLine line, double extra)
+    // Spreads the extra width over the spaces of a line. The line is copied, because other cells may be drawing the same block.
+    private static TextLine Justified(TextLine source, double extra)
     {
-        if (line.Spaces <= 0)
+        if (source.Spaces <= 0)
         {
-            return;
+            return source;
         }
+
+        TextLine line = source.Copy();
 
         double per = extra / line.Spaces;
         double shift = 0;
@@ -1099,6 +1101,7 @@ internal sealed class SheetPainter
         }
 
         line.Width += extra;
+        return line;
     }
 
     // Centre across selection: the cell and the empty cells to its right that also have that alignment.

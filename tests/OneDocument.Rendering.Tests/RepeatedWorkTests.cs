@@ -3,6 +3,8 @@ using RecursiveAI.OneDocument.Markup;
 using RecursiveAI.OneDocument.Presentations;
 using RecursiveAI.OneDocument.Rendering.Drawing;
 using RecursiveAI.OneDocument.Rendering.Presentations;
+using RecursiveAI.OneDocument.Rendering.Spreadsheets;
+using RecursiveAI.OneDocument.Spreadsheets;
 
 namespace RecursiveAI.OneDocument.Rendering.Tests;
 
@@ -89,5 +91,34 @@ public sealed class RepeatedWorkTests
         List<MarkupNode> effects = [Root($"<a:duotone xmlns:a=\"{A}\"><a:schemeClr val=\"tx1\"/><a:schemeClr val=\"bg1\"/></a:duotone>")];
         Drawing.ColorMap swapped = Drawing.ColorMap.Read(Root("<m tx1=\"lt1\" bg1=\"dk1\"/>"));
         Assert.NotEqual(ImageEffects.Colors(effects, new ColorResolver()), ImageEffects.Colors(effects, new ColorResolver(map: swapped)));
+    }
+
+    private static (int LaidOut, int RichRead) Sheet(int cells, string value)
+    {
+        var sheet = new TestXlsx.Sheet("S").Fill(cells, 1, (_, _) => value);
+        using Workbook workbook = Workbook.Open(new MemoryStream(TestXlsx.Build([sheet])));
+        SheetLayoutDocument layout = WorkbookRenderer.Layout(workbook, new SheetRenderOptions { Fonts = TestFonts.Library });
+        foreach (SheetPage page in layout.Pages)
+        {
+            WorkbookRenderer.Paint(layout, page);
+        }
+
+        return (layout.Context.Text.LaidOut, layout.Context.RichStringsRead);
+    }
+
+    [Fact]
+    public void ALongStringInManyCellsIsLaidOutOnce()
+    {
+        string text = string.Concat(Enumerable.Repeat("a long shared text ", 20));
+        Assert.Equal(Sheet(2, text), Sheet(60, text));
+    }
+
+    [Fact]
+    public void ARichStringInManyCellsIsReadAndLaidOutOnce()
+    {
+        string text = "<si><r><rPr><b/></rPr><t>" + new string('b', 100) + "</t></r><r><t>plain</t></r></si>";
+        (int laidOut, int read) = Sheet(2, text);
+        Assert.Equal((laidOut, 1), Sheet(60, text));
+        Assert.Equal(1, read);
     }
 }
