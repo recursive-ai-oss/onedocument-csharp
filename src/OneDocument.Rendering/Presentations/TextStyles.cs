@@ -211,7 +211,8 @@ internal sealed class StyleReader(IReadOnlyList<MarkupNode> containers, ColorRes
                     case "buAutoNum":
                         s.Bullet = BulletKind.AutoNumber;
                         s.BulletType = c.GetAttribute("type");
-                        s.BulletStart = (int)(Number(c.GetAttribute("startAt")) ?? 1);
+                        // ECMA-376 Part 1 §20.1.10.77 (ST_TextBulletStartAtNum): 1 to 32767. A letter is repeated once per 26.
+                        s.BulletStart = (int)Math.Clamp(Number(c.GetAttribute("startAt")) ?? 1, 1, 32767);
                         found = true;
                         break;
                     case "buBlip":

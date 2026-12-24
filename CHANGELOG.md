@@ -27,6 +27,7 @@ This release fixes files that can end your process and sanitising that left cont
 - Appending, splitting, inserting and duplicating now follow at most `OfficeLimits.MaxRecursionDepth` (256) styles based on or naming each other, or parts below one another, and `.doc` tables and chart categories nest at most that deep.
 - Recalculating on a thread with little stack can give a formula of thousands of operators `#VALUE!` or keep its stored value, with a defect; redaction then does not report `Verified`.
 - Small OpenDocument files (`.odt`, `.ods`, `.odp`) could use up memory or run for minutes through repeat counts, merged spans and `text:s` runs of spaces. All three are now bounded by `OfficeLimits.MaxAllocationBytes` (at the default, about 8 million copies of a repeated spreadsheet cell and 16 million spaces per file) and a text table by 16,384 columns; a file past that ends in `OfficeLimitException` with its place.
+- A huge start number of an automatic bullet in a presentation (rendering), or of a list level in a document (redaction), made labels of millions of letters. A bullet now starts at 32,767 at most, as the schema allows, and such a label is at most 1,000 letters.
 - RTF: `OfficeLimits.MaxRecursionDepth` now takes effect. A file whose groups nest deeper is refused with `OfficeLimitException` instead of being read in part, a lower limit than 16 counts, and a higher one counts up to 1000. A redaction of a file that holds such RTF is not reported as verified.
 
 ### Sanitising and inspection

@@ -523,6 +523,16 @@ public sealed class PresentationRenderTests
     }
 
     [Fact]
+    public void ABulletNumberStartsNoHigherThanTheSchemaAllows()
+    {
+        string shapes = Box(2, 10, 10, 600, 400,
+            PP(string.Empty, "<a:buAutoNum type=\"arabicPeriod\" startAt=\"10000000\"/>", R("item")) +
+            PP(" lvl=\"1\"", "<a:buAutoNum type=\"alphaLcPeriod\" startAt=\"99999999999\"/>", R("letters")));
+        (_, byte[] pdf) = Pdf(TestPptx.Build(new Deck { Slides = [new SlideSpec { Shapes = shapes }] }));
+        Assert.Contains("32767.", Squash(Lines(pdf, 0)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnEnormousTextBodyIsCutOffWithANote()
     {
         string text = new('x', 150_000);

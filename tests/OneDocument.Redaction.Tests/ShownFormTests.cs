@@ -220,6 +220,16 @@ public class ShownFormTests
         Assert.Contains(report.Gaps, static g => g.Location.Contains("inner.odt", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("lowerLetter")]
+    [InlineData("upperRoman")]
+    public void AHugeListStartMakesNoHugeLabel(string format)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Redact(Numbered("%1", format, 2_000_000_000, "tab", "secret"));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 100_000_000);
+    }
+
     private static byte[] Picture(string content, bool wrapped = true) => Attacks.Docx(P(R("x")), b => b
         .Add("/word/media/image1.svg", "image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\">" + (wrapped ? "<text>" + content + "</text>" : content) + "</svg>")
         .Rel("/word/document.xml", "rId2", "image", "media/image1.svg"));

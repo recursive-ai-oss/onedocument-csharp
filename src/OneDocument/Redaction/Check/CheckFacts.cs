@@ -462,11 +462,17 @@ internal sealed class CheckPackageFacts
                     return string.Empty;
                 }
 
-                string letters = new((char)((format == "upperLetter" ? 'A' : 'a') + ((value - 1) % 26)), ((value - 1) / 26) + 1);
+                // A start value in the file can be anything; a label is bounded as the labels the documents print are.
+                string letters = new((char)((format == "upperLetter" ? 'A' : 'a') + ((value - 1) % 26)), Math.Min(((value - 1) / 26) + 1, 1000));
                 return letters;
             case "upperRoman" or "lowerRoman":
                 var sb = new StringBuilder();
                 int rest = value;
+                if (rest > 32767)
+                {
+                    return value.ToString(CultureInfo.InvariantCulture);
+                }
+
                 foreach ((int n, string roman) in (ReadOnlySpan<(int, string)>)[(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")])
                 {
                     while (rest >= n)
