@@ -104,18 +104,30 @@ public sealed class StyleDefinition : IEquatable<StyleDefinition>
     {
         get
         {
-            var list = new List<TableStyleRegion>();
-            foreach (MarkupRef e in Wml.Elements(Markup))
+            // Asked for every paragraph and run of a table that uses the style, so the list is read once, and again after an edit.
+            int edits = Markup.Node.Document!.EditCount;
+            RegionList? known = _regions;
+            if (known is null || known.EditCount != edits)
             {
-                if (Wml.Is(e, "tblStylePr"u8))
+                var list = new List<TableStyleRegion>();
+                foreach (MarkupRef e in Wml.Elements(Markup))
                 {
-                    list.Add(new TableStyleRegion(Wml.Attr(e, "type") ?? string.Empty, e));
+                    if (Wml.Is(e, "tblStylePr"u8))
+                    {
+                        list.Add(new TableStyleRegion(Wml.Attr(e, "type") ?? string.Empty, e));
+                    }
                 }
+
+                _regions = known = new RegionList(edits, list.AsReadOnly());
             }
 
-            return list;
+            return known.Regions;
         }
     }
+
+    private sealed record RegionList(int EditCount, IReadOnlyList<TableStyleRegion> Regions);
+
+    private RegionList? _regions;
 
     /// <summary>
     /// Gets the chain of styles this one inherits from through <c>w:basedOn</c>, base first and this style last. A reference to a
