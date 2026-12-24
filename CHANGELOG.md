@@ -8,7 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 This release fixes files that can end your process and sanitising that left content behind. If you open files from others, update.
 
-**Check workbooks you sanitised with 1.0.0 to 1.0.3.** If a sheet had hidden rows or columns in a table or PivotTable, they were shown with their contents and reported as removed. This version leaves them hidden and lists them as kept: delete their contents in a spreadsheet program, then sanitise the original again. Visible form controls (buttons, check boxes, lists) were deleted: sanitise again from the original.
+**Check workbooks you sanitised with 1.0.0 to 1.0.3.** If a sheet had hidden rows or columns in a table or PivotTable, they were shown with their contents and reported as removed. This version leaves them hidden and lists them as kept: in the original, delete their contents with a spreadsheet program, then sanitise it again. Visible form controls (buttons, check boxes, lists) were deleted: sanitise again from the original.
 
 ### Files that end the process
 
@@ -34,7 +34,7 @@ All of these are in 1.0.0 to 1.0.3.
 
 ### Redaction
 
-- **In 1.0.0 to 1.0.3 a workbook could be reported `Verified` although a formula in it could rebuild the removed text,** because the calculation or reading of that formula was cut short by a limit, such as a deep `LAMBDA` recursion, a very large intermediate array or deeply nested parentheses. Such a formula is now reported as unchecked, with its place, and the file is not `Verified`.
+- **In 1.0.0 to 1.0.3 a workbook could be reported `Verified` although a formula in it could rebuild the removed text,** because the calculation or reading of that formula was cut short by a limit, such as a deep `LAMBDA` recursion, a very large intermediate array or deeply nested parentheses. Such a formula is now reported as unchecked, with its place, and the file is not `Verified`. If you relied on `Verified` for a workbook that may hold such formulas, redact the original again.
 - The report now says `redaction.region-short-values` whenever a region removed a value of one or two characters, also when the same characters stand inside a longer text.
 - With regions only, each picture, sound and video is listed as `redaction.not-read` with its place, as with matches.
 - Text in the extra fields of a zip entry is removed. Only the zip64 sizes are kept.
@@ -49,6 +49,7 @@ All of these are in 1.0.0 to 1.0.3.
 - In `.xls` workbooks saved by Excel with many drawn objects, the objects after the first few were lost without an entry, and pictures could be lost when the picture store was large. A drawing that holds fewer shapes than it counts is now reported as `biff.drawing-shapes-missing` and in the loss list.
 - Drawn objects of an `.xls` workbook that are not carried (shapes without text, lines, groups that hold nothing else, WordArt, form controls) are all named in the loss list with their sheet and anchor cell, including on sheets that also hold pictures.
 - Saving a workbook with text boxes as `.xls` keeps them, and saving as `.xls` or `.ods` names every other drawn shape with its sheet and anchor cell.
+
 ## [1.0.3] - 2026-12-23
 
 **Redact again from the original any file you redacted with 1.0.0, 1.0.1 or 1.0.2.** In those versions the text could stay in the file, even when the report said `Verified`.
