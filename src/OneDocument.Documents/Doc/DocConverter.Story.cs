@@ -55,7 +55,7 @@ internal sealed partial class DocConverter
     // Renders [start, start+length) of a story to block-level XML.
     private string WriteStory(int start, int length, StoryKind kind, Part part, IReadOnlyCollection<int>? sectionEnds, Func<int, string>? sectionXml)
     {
-        List<DocParagraph> paras = _r.Paragraphs(start, length, sectionEnds);
+        List<DocParagraph> paras = _r.StoryParagraphs(start, length, sectionEnds);
         var st = new StoryState(part, kind);
         var blocks = new List<Block>(paras.Count);
         foreach (DocParagraph p in paras)

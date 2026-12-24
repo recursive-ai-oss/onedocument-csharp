@@ -82,6 +82,28 @@ public sealed class DocReaderTests
         Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1_500_000_000);
     }
 
+    // Every footnote is read on its own; the lists they take are counted together.
+    [Fact]
+    public void A_stored_property_list_taken_by_hundreds_of_footnotes_is_a_limit()
+    {
+        const int Notes = 400;
+        byte[] modifiers = Centring(20_000);
+        var b = new DocBuilder { Data = new byte[2 + modifiers.Length] };
+        BinaryPrimitives.WriteUInt16LittleEndian(b.Data, (ushort)modifiers.Length);
+        modifiers.CopyTo(b.Data, 2);
+        string main = new string('\u0002', Notes) + "\r";
+        b.Piece(main);
+        b.Footnotes = string.Join('\u0001', Enumerable.Repeat("\r", Notes)) + "\u0001";
+        for (int i = 0; i < Notes; i++)
+        {
+            b.FootnoteRefs.Add((i, i));
+            b.ParaRuns.Add(new DocBuilder.ParaProps(main.Length + (2 * i), 0, [0x46, 0x66, 0, 0, 0, 0]));
+        }
+
+        byte[] doc = b.Build();
+        Assert.Throws<OfficeLimitException>(() => Open(doc));
+    }
+
     // Each name but the first of a list is expanded in front of the ones after it, which pile up: moving them each time would
     // take hours to reach the limit.
     [Fact(Timeout = 60_000)]

@@ -112,7 +112,7 @@ public static class DocTextExtractor
 
         public void Write(int start, int length, IReadOnlyCollection<int>? sectionEnds)
         {
-            List<DocParagraph> paragraphs = reader.Paragraphs(start, length, sectionEnds);
+            List<DocParagraph> paragraphs = reader.StoryParagraphs(start, length, sectionEnds);
             string text = file.Text;
             foreach (DocParagraph p in paragraphs)
             {

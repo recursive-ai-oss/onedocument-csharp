@@ -58,6 +58,7 @@ public sealed class DocReader
     private readonly DocFile _file;
     private PropertyRuns? _chpx;
     private PropertyRuns? _papx;
+    private long _huge; // modifiers the stories read so far have taken from the Data stream
     private int[]? _sectionEnds;
 
     /// <summary>Creates a reader.</summary>
@@ -283,12 +284,22 @@ public sealed class DocReader
     /// <returns>The paragraphs in order.</returns>
     public List<DocParagraph> Paragraphs(int start, int length, IReadOnlyCollection<int>? sectionEnds = null)
     {
+        long huge = 0;
+        return Paragraphs(start, length, sectionEnds, ref huge);
+    }
+
+    // The same, for a caller that reads a whole document story by story (there can be thousands: every footnote and comment is one):
+    // the limit on shared property lists is then one for all of its calls.
+    internal List<DocParagraph> StoryParagraphs(int start, int length, IReadOnlyCollection<int>? sectionEnds = null) =>
+        Paragraphs(start, length, sectionEnds, ref _huge);
+
+    private List<DocParagraph> Paragraphs(int start, int length, IReadOnlyCollection<int>? sectionEnds, ref long huge)
+    {
         var result = new List<DocParagraph>();
         string text = _file.Text;
         int end = Math.Min(text.Length, start + length);
         int ps = start;
         HashSet<int>? sec = sectionEnds is { Count: > 0 } ? [.. sectionEnds] : null;
-        long huge = 0; // modifiers these paragraphs have taken from the Data stream
         for (int cp = start; cp < end; cp++)
         {
             char c = text[cp];
