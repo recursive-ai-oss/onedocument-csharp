@@ -303,6 +303,31 @@ internal sealed partial class CalcEngine
 
     public RecalcResult Run(RecalcOptions options, CancellationToken ct)
     {
+        try
+        {
+            return Calculate(options, ct);
+        }
+        catch
+        {
+            // A calculation that stops part way has used up the list of edits and left formulas uncalculated: without this the
+            // next call would find nothing to do and leave their old values.
+            lock (_logGate)
+            {
+                _forceFull = true;
+                _structural = true;
+            }
+
+            throw;
+        }
+        finally
+        {
+            _cancel = default;
+            RunningSums = null;
+        }
+    }
+
+    private RecalcResult Calculate(RecalcOptions options, CancellationToken ct)
+    {
         _result = new RecalcResult();
         _filled.Clear();
         _filledCells = 0;
@@ -879,6 +904,8 @@ internal sealed partial class CalcEngine
 
     private CalcValue EvalNode(CalcWorker w, int n)
     {
+        // Before every formula, whichever way it was reached: one level can hold all the formulas of a workbook.
+        _cancel.ThrowIfCancellationRequested();
         CalcGraph g = _graph!;
         CalcGraph.Decode(g.Keys[n], out int s, out int r, out int c);
         Worksheet ws = Book.Sheets[s];

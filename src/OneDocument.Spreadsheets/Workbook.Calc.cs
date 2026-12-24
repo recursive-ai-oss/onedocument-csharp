@@ -18,10 +18,14 @@ public sealed partial class Workbook
     /// <para>Edits are noticed when they go through <see cref="Cell"/> (values, formulas, clearing). A formula edit rebuilds the dependency
     /// graph on the next call (a pass over the formulas, no evaluation); a value edit costs only its dependents. A circular reference
     /// reads as 0 and is reported to the open context's defects as <c>calc.circular-reference</c>. A dynamic-array formula that cannot spill
-    /// shows <c>#SPILL!</c>. If the call is cancelled, some cells hold new values and some old ones; call it again to finish.</para>
+    /// shows <c>#SPILL!</c>.</para>
+    /// <para>Cancelling is noticed before every formula. A formula
+    /// that has started runs to its end first. No limit on time applies, so a caller
+    /// that needs one cancels the token after it. A cancelled call leaves some cells with new values and some with old ones; the next call
+    /// calculates every formula again.</para>
     /// </remarks>
     /// <param name="options">Threads, functions and the full-recalculation switch; null for the defaults.</param>
-    /// <param name="cancellationToken">Cancels between levels of formulas.</param>
+    /// <param name="cancellationToken">Stops the calculation; see the remarks for how soon.</param>
     /// <returns>What was done.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public RecalcResult Recalculate(RecalcOptions? options = null, CancellationToken cancellationToken = default)
@@ -59,7 +63,7 @@ public sealed partial class Workbook
 
     /// <summary>Calculates every formula, whether or not anything it reads changed. Same as <see cref="Recalculate"/> with <see cref="RecalcOptions.Full"/>.</summary>
     /// <param name="options">Threads and functions; null for the defaults.</param>
-    /// <param name="cancellationToken">Cancels between levels of formulas.</param>
+    /// <param name="cancellationToken">Stops the calculation, as in <see cref="Recalculate"/>.</param>
     /// <returns>What was done.</returns>
     public RecalcResult RecalculateAll(RecalcOptions? options = null, CancellationToken cancellationToken = default) =>
         Recalculate(new RecalcOptions

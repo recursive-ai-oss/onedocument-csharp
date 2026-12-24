@@ -72,6 +72,19 @@ internal sealed partial class CalcEngine
     // Excel documents the search only through its two limits (maximum iterations and maximum change), which this follows.
     public GoalSeekResult GoalSeek(Cell setCell, double target, Cell changingCell, int maxIterations, double maxChange, bool apply, CancellationToken ct)
     {
+        _cancel = ct;
+        try
+        {
+            return Seek(setCell, target, changingCell, maxIterations, maxChange, apply, ct);
+        }
+        finally
+        {
+            _cancel = default;
+        }
+    }
+
+    private GoalSeekResult Seek(Cell setCell, double target, Cell changingCell, int maxIterations, double maxChange, bool apply, CancellationToken ct)
+    {
         int setSheet = IndexOf(setCell.Sheet);
         int changeSheet = IndexOf(changingCell.Sheet);
         (int, int, int) set = (setSheet, setCell.Row, setCell.Column);

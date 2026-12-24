@@ -17,6 +17,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Styles based on one another in a chain thousands long made converting a small Word document take minutes. A chain is now followed over at most `OfficeLimits.MaxRecursionDepth` (256) styles; the styles further up are left out, and `docx.style-chain-too-long` says so once among the defects.
 - Converting PowerPoint and Excel files to PDF took time or memory out of proportion to the file for many placeholders, many hyperlinks in one shape, a picture shown on many slides or sheets (now stored once in the PDF) and a long text repeated in many cells. Pages of a laid-out workbook can also be painted from several threads.
 
+### Stopping long work
+
+- Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula.
+- A recalculation that was cancelled left the formulas it had not reached with their old values for good: the next `Recalculate` found nothing to do. The next call now calculates every formula again.
+
 ## [1.0.4] - 2026-12-24
 
 This release fixes files that can end your process and sanitising that left content behind. If you open files from others, update.
