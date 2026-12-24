@@ -397,32 +397,59 @@ public sealed class DocReader
         return p;
     }
 
-    // [MS-DOC] sprmPHugePapx: the real modifier list is in the Data stream at the 4-byte offset in the operand.
+    // [MS-DOC] sprmPHugePapx: the real modifier list is in the Data stream at the 4-byte offset in the operand. A stored list may
+    // name lists again; its first modifier, or for an empty one the modifier that follows, is taken as it stands.
     private List<Prl> ExpandHuge(List<Prl> props, ref long taken)
     {
-        for (int i = 0; i < props.Count; i++)
+        int first = 0;
+        while (first < props.Count && props[first].Sprm != 0x6646)
         {
-            if (props[i].Sprm != 0x6646)
-            {
-                continue;
-            }
+            first++;
+        }
 
-            int off = props[i].OperandI32;
-            byte[] data = _file.Data;
-            if (off >= 0 && off + 2 <= data.Length)
+        if (first == props.Count)
+        {
+            return props;
+        }
+
+        // The modifiers still to look at, the next one on top: putting a list in place of its name must not move what follows,
+        // or a list that names itself many times takes the square of its length.
+        var rest = new Stack<Prl>();
+        for (int i = props.Count - 1; i >= first; i--)
+        {
+            rest.Push(props[i]);
+        }
+
+        props.RemoveRange(first, props.Count - first);
+        byte[] data = _file.Data;
+        bool asItIs = false;
+        while (rest.TryPop(out Prl prl))
+        {
+            if (!asItIs && prl.Sprm == 0x6646)
             {
-                int cb = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(off));
-                if (off + 2 + cb <= data.Length)
+                int off = prl.OperandI32;
+                if (off >= 0 && off + 2 <= data.Length)
                 {
-                    props.RemoveAt(i);
-                    List<Prl> stored = SprmReader.Read(data.AsMemory(off + 2, cb), out _);
-                    ChargeHuge(stored.Count, ref taken);
-                    props.InsertRange(i, stored);
-                    continue;
+                    int cb = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(off));
+                    if (off + 2 + cb <= data.Length)
+                    {
+                        List<Prl> stored = SprmReader.Read(data.AsMemory(off + 2, cb), out _);
+                        ChargeHuge(stored.Count, ref taken);
+                        for (int i = stored.Count - 1; i >= 0; i--)
+                        {
+                            rest.Push(stored[i]);
+                        }
+
+                        asItIs = true;
+                        continue;
+                    }
                 }
+
+                _file.Context.Defects.Report(new Defect(DefectKind.Record, "doc.huge-papx-bad", DefectSeverity.Dropped, "sprmPHugePapx points outside the Data stream.", DefectLocation.InRecord("/Data", off)));
             }
 
-            _file.Context.Defects.Report(new Defect(DefectKind.Record, "doc.huge-papx-bad", DefectSeverity.Dropped, "sprmPHugePapx points outside the Data stream.", DefectLocation.InRecord("/Data", off)));
+            asItIs = false;
+            props.Add(prl);
         }
 
         return props;

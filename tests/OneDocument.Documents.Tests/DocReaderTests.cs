@@ -82,6 +82,16 @@ public sealed class DocReaderTests
         Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1_500_000_000);
     }
 
+    // Each name but the first of a list is expanded in front of the ones after it, which pile up: moving them each time would
+    // take hours to reach the limit.
+    [Fact(Timeout = 60_000)]
+    public async Task A_stored_property_list_that_names_itself_several_times_reaches_the_limit_soon()
+    {
+        byte[] self = [0x46, 0x66, 0, 0, 0, 0];
+        byte[] doc = SharedHugeProperties(1, [.. self, .. self, .. self]);
+        await Task.Run(() => Assert.Throws<OfficeLimitException>(() => Text(doc)), TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public void A_stored_property_list_that_names_itself_is_a_limit()
     {
