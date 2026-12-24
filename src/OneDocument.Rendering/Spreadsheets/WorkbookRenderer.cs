@@ -41,7 +41,7 @@ public static class WorkbookRenderer
     /// <param name="destination">The stream to write to; it is left open.</param>
     /// <param name="pdf">Tagging, profile, title and (through <see cref="PdfRenderOptions.Layout"/>) fonts; null for the defaults.</param>
     /// <param name="sheets">Sheet options; null for the defaults. Its fonts and tagging win over <paramref name="pdf"/>'s when set.</param>
-    /// <param name="cancellationToken">Cancels between pages.</param>
+    /// <param name="cancellationToken">Cancels between sheets and pages, and while conditional formats are worked out.</param>
     /// <returns>The layout the PDF was made from.</returns>
     /// <exception cref="OfficeFormatException">The writer could not express the workbook (code <c>render.failed</c>).</exception>
     public static SheetLayoutDocument WritePdf(Workbook workbook, Stream destination, PdfRenderOptions? pdf = null, SheetRenderOptions? sheets = null, CancellationToken cancellationToken = default)
@@ -94,7 +94,7 @@ public static class WorkbookRenderer
             foreach (SheetPage page in layout.Pages)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                DisplayList list = SheetPainter.Paint(layout, page, charts);
+                DisplayList list = SheetPainter.Paint(layout, page, charts, cancellationToken);
                 writer.AddPage(list, new PdfPageSetup(page.Width * LayoutPainter.PixelsPerPoint, page.Height * LayoutPainter.PixelsPerPoint), cancellationToken);
             }
 

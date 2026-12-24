@@ -56,10 +56,10 @@ internal sealed class SheetPainter
         _owner = (uint)(page.Index % 4000) << 20;
     }
 
-    public static DisplayList Paint(SheetLayoutDocument doc, SheetPage page, RecursiveAI.OneDocument.Charts.ChartCache charts)
+    public static DisplayList Paint(SheetLayoutDocument doc, SheetPage page, RecursiveAI.OneDocument.Charts.ChartCache charts, CancellationToken cancellationToken = default)
     {
         var painter = new SheetPainter(doc, page, charts);
-        painter.Run();
+        painter.Run(cancellationToken);
         return painter._list;
     }
 
@@ -71,9 +71,9 @@ internal sealed class SheetPainter
 
     private bool Tagged => _ctx.Options.Tagged;
 
-    private void Run()
+    private void Run(CancellationToken cancellationToken)
     {
-        _plan.Conditional ??= ConditionalResults.Compute(_ctx, _plan);
+        _plan.Conditional ??= ConditionalResults.Compute(_ctx, _plan, cancellationToken);
         _cf = _plan.Conditional;
         SheetPage p = _page;
         (int tr1, int tr2) = p.TitleRows;

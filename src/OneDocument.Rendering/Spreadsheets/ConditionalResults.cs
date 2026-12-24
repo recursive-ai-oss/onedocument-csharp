@@ -72,7 +72,7 @@ internal sealed class ConditionalResults
         public List<CellRange> Ranges = [];
     }
 
-    public static ConditionalResults Compute(RenderContext ctx, SheetPlan plan)
+    public static ConditionalResults Compute(RenderContext ctx, SheetPlan plan, CancellationToken cancellationToken)
     {
         var result = new ConditionalResults();
         Worksheet ws = plan.Sheet;
@@ -124,6 +124,8 @@ internal sealed class ConditionalResults
                 {
                     for (int c = c1; c <= c2; c++)
                     {
+                        // One rule over a whole column can take seconds for a sheet, so look before every cell.
+                        cancellationToken.ThrowIfCancellationRequested();
                         if (++evaluations > MaxEvaluations)
                         {
                             ctx.Note("sheet-layout.conditional-limit", "Conditional formats past " + MaxEvaluations.ToString(CultureInfo.InvariantCulture) + " cells are not evaluated.", ws.Name);
