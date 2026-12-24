@@ -872,13 +872,11 @@ internal sealed partial class CalcEngine
             return EvalInline(w, n);
         }
 
-        if (_state[n] == Running)
+        // A circle: every formula from that one up to the reader is in it. Only the reader notes how far down it goes, and each
+        // formula passes that on as it leaves the list, so the cost does not grow with the circle's length.
+        if (_state[n] == Running && w.Stack.Count > 0)
         {
-            int at = w.Stack.IndexOf(n);
-            for (int k = Math.Max(at, 0); k < w.Stack.Count; k++)
-            {
-                w.Circular.Add(w.Stack[k]);
-            }
+            w.Lows[^1] = Math.Min(w.Lows[^1], w.Positions.GetValueOrDefault(n));
         }
 
         return false;
@@ -898,7 +896,11 @@ internal sealed partial class CalcEngine
             if (next < 0)
             {
                 next = w.Stack[^1];
-                w.Stack.RemoveAt(w.Stack.Count - 1);
+                if (w.Pop())
+                {
+                    w.Circular.Add(next); // found while it waited: evaluating it again may not come across it
+                }
+
                 _state[next] = Dirty;
             }
 
@@ -923,17 +925,17 @@ internal sealed partial class CalcEngine
         }
 
         _state[n] = Running;
-        w.Stack.Add(n);
+        w.Push(n);
         CalcValue v = EvalNode(w, n);
         if (w.CutOff >= 0)
         {
             return false; // It stays running on the list: reached again from further down, it is a circle.
         }
 
-        w.Stack.RemoveAt(w.Stack.Count - 1);
+        bool circle = w.Pop();
         _evaluated++;
         // With iterative calculation on, a circle found here keeps what one round gave instead of being cut to 0.
-        if (w.Circular.Remove(n) && !_iterate)
+        if ((w.Circular.Remove(n) || circle) && !_iterate)
         {
             v = CalcValue.FromNumber(0);
             ReportCircular(n);

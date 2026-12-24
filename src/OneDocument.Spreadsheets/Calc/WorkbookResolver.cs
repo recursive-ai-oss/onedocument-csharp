@@ -42,6 +42,35 @@ internal sealed class CalcWorker
     /// <summary>The formulas being evaluated inline or waiting to be evaluated again, outermost first.</summary>
     public List<int> Stack { get; } = [];
 
+    /// <summary>Where each formula of <see cref="Stack"/> is in it.</summary>
+    public Dictionary<int, int> Positions { get; } = [];
+
+    /// <summary>For each of <see cref="Stack"/>, the lowest position that a circle found at it or above it goes back to.</summary>
+    public List<int> Lows { get; } = [];
+
+    public void Push(int formula)
+    {
+        Positions[formula] = Stack.Count;
+        Stack.Add(formula);
+        Lows.Add(int.MaxValue);
+    }
+
+    /// <summary>Takes the last formula off. True when it is part of a circle, which the one below then learns of.</summary>
+    public bool Pop()
+    {
+        int at = Stack.Count - 1;
+        int low = Lows[at];
+        Positions.Remove(Stack[at]);
+        Stack.RemoveAt(at);
+        Lows.RemoveAt(at);
+        if (low < at)
+        {
+            Lows[at - 1] = Math.Min(Lows[at - 1], low);
+        }
+
+        return low <= at;
+    }
+
     /// <summary>How many of <see cref="Stack"/> are waiting: those from here on are on the thread's stack now.</summary>
     public int Base { get; set; }
 

@@ -195,4 +195,28 @@ public sealed class CalcRunTimeReferenceTests
         Assert.All(Enumerable.Range(1, rows), i => Assert.Equal(0, sheet["A" + i].Value.Number));
         Assert.Equal(7, sheet["B1"].Value.Number);
     }
+
+    // Every formula of a long chain closes a circle of its own back to the first. Marking each circle formula by formula took
+    // minutes for 100,000.
+    [Fact(Timeout = 60_000)]
+    public async Task ManyCirclesBackToOneFormulaTakeNoLongerThanTheirNumber()
+    {
+        const int Rows = 100_000;
+        using Workbook workbook = Workbook.Create();
+        Worksheet sheet = workbook.Sheets[0];
+        sheet["B1"].Formula = "OFFSET(B1,1,0)+1";
+        for (int i = 2; i < Rows; i++)
+        {
+            sheet["B" + i].Formula = "$B$1*0+OFFSET(B" + i + ",1,0)+1";
+        }
+
+        sheet["B" + Rows].Value = 1;
+
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        Calc.RecalcResult result = await Task.Run(() => workbook.Recalculate(new Calc.RecalcOptions { MaxDegreeOfParallelism = 1 }, stop), stop);
+
+        Assert.Equal(Rows - 1, result.CircularCells);
+        Assert.Equal(0, sheet["B1"].Value.Number);
+        Assert.Equal(0, sheet["B" + (Rows - 1)].Value.Number);
+    }
 }
