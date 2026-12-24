@@ -42,6 +42,8 @@ internal sealed class SectionGeometry
     public PageBorders? Borders;
     public double GridPitch; // points; 0 when the section has no line grid
     public int Index;
+    public PageNumbering PageNumbering; // read once here: every page asks for it
+    public LineNumbering? LineNumbering;
 
     // Letter size with one-inch margins, for a document with no section properties at all.
     public static SectionGeometry Default() => new()
@@ -69,6 +71,8 @@ internal sealed class SectionGeometry
         {
             Source = s,
             Index = s.Index,
+            PageNumbering = s.PageNumbering,
+            LineNumbering = s.LineNumbering,
             Width = Twips(size.Width),
             Height = Twips(size.Height),
             Top = Twips(m.Top),

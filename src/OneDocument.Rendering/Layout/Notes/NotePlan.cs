@@ -37,7 +37,7 @@ internal sealed class NotePlan
 
     public bool TryGet(NoteKind kind, long id, out NoteMark mark) => _marks.TryGetValue(new NoteKey(kind, id), out mark!);
 
-    public static NotePlan Build(Document doc, IReadOnlyList<Section> sections, IReadOnlyDictionary<NoteKey, int>? pages)
+    public static NotePlan Build(Document doc, IReadOnlyList<Section> sections, IReadOnlyList<BlockElement> body, IReadOnlyDictionary<NoteKey, int>? pages)
     {
         bool footnotes = doc.Footnotes.Normal().Count > 0;
         bool endnotes = doc.Endnotes.Normal().Count > 0;
@@ -61,7 +61,7 @@ internal sealed class NotePlan
             plan.UsesPageRestart |= plan.Footnote[s].Restart == NoteRestart.EachPage;
             refs[s] = [];
             plan.EndnotesBySection[s] = [];
-            foreach (BlockElement b in section.Blocks())
+            foreach (BlockElement b in section.Blocks(body))
             {
                 Scan(b.Markup.Node, refs[s], 0);
             }
@@ -71,9 +71,10 @@ internal sealed class NotePlan
         plan.Number(doc, refs, NoteKind.Endnote, plan.Endnote, pages);
         for (int s = 0; s < sections.Count; s++)
         {
+            var listed = new HashSet<long>();
             foreach ((NoteKey key, _) in refs[s])
             {
-                if (key.Kind == NoteKind.Endnote && plan._marks.ContainsKey(key) && !plan.EndnotesBySection[s].Contains(key.Id))
+                if (key.Kind == NoteKind.Endnote && plan._marks.ContainsKey(key) && listed.Add(key.Id))
                 {
                     plan.EndnotesBySection[s].Add(key.Id);
                 }

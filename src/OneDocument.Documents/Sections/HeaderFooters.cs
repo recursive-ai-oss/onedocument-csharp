@@ -351,9 +351,9 @@ public sealed partial class Document
         }
     }
 
-    internal HeaderFooter? LoadHeaderFooter(string relationshipId, HeaderFooterKind kind, MarkupRef at)
+    internal HeaderFooter? LoadHeaderFooter(string relationshipId, HeaderFooterKind kind, MarkupRef at, IEnumerable<Relationship>? candidates = null)
     {
-        foreach (Relationship r in Package.GetRelationships(MainPartName))
+        foreach (Relationship r in candidates ?? Package.GetRelationships(MainPartName))
         {
             if (r.Id == relationshipId && r.TargetMode == RelationshipTargetMode.Internal
                 && PartUri.TryResolve(new PartUri(MainPartName), r.Target, out PartUri uri) && Package.FindPart(uri.Value) is { } part)
@@ -370,6 +370,62 @@ public sealed partial class Document
 
         ReportDefect("docx.header-missing", DefectKind.Reference, DefectSeverity.Repaired,
             "A header or footer reference (" + relationshipId + ") does not lead to a readable part; it is ignored.", at);
+        return null;
+    }
+}
+
+// Section.ForPage for a reader that asks page after page and does not change the document meanwhile: the settings, each section's
+// references and each inherited story are read once, not again for every page.
+internal sealed class HeaderFooterStories(Document owner, IReadOnlyList<Section> sections)
+{
+    private const int Slots = 6; // two kinds by three types
+
+    private readonly IReadOnlyList<HeaderFooterReferenceInfo>?[] _references = new IReadOnlyList<HeaderFooterReferenceInfo>?[sections.Count];
+    private readonly (bool Known, HeaderFooter? Story)[] _stories = new (bool, HeaderFooter?)[sections.Count * Slots];
+    private ILookup<string, Relationship>? _relationships;
+
+    public bool EvenAndOddHeaders { get; } = owner.EvenAndOddHeaders;
+
+    public HeaderFooter? ForPage(Section section, HeaderFooterKind kind, bool isFirstPageOfSection, long pageNumber)
+    {
+        HeaderFooterType type = isFirstPageOfSection && section.TitlePage ? HeaderFooterType.First
+            : EvenAndOddHeaders && pageNumber % 2 == 0 ? HeaderFooterType.Even
+            : HeaderFooterType.Default;
+        int slot = ((int)kind * 3) + (int)type;
+
+        // Back to the nearest section that is already known or has a story of its own, then hand that down.
+        HeaderFooter? story = null;
+        int i = section.Index;
+        for (; i >= 0; i--)
+        {
+            (bool known, HeaderFooter? found) = _stories[(i * Slots) + slot];
+            story = known ? found : Own(i, kind, type);
+            if (known || story is not null)
+            {
+                break;
+            }
+        }
+
+        for (int j = Math.Max(i, 0); j <= section.Index; j++)
+        {
+            _stories[(j * Slots) + slot] = (true, story);
+        }
+
+        return story;
+    }
+
+    private HeaderFooter? Own(int index, HeaderFooterKind kind, HeaderFooterType type)
+    {
+        Section section = sections[index];
+        foreach (HeaderFooterReferenceInfo r in _references[index] ??= section.HeaderFooterReferences())
+        {
+            if (r.Kind == kind && r.Type == type)
+            {
+                _relationships ??= owner.Package.GetRelationships(owner.MainPartName).ToLookup(x => x.Id, StringComparer.Ordinal);
+                return owner.LoadHeaderFooter(r.RelationshipId, kind, section.PropertiesElement, _relationships[r.RelationshipId]);
+            }
+        }
+
         return null;
     }
 }

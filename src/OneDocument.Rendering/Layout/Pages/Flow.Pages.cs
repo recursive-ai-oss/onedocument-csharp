@@ -101,7 +101,8 @@ public static partial class LayoutEngine
                     bool blank = (type == SectionBreakType.OddPage && (next & 1) == 0) || (type == SectionBreakType.EvenPage && (next & 1) == 1);
                     if (!blank && type is SectionBreakType.NextPage or SectionBreakType.NextColumn && ctx.Compat.EvenAndOddHeaders)
                     {
-                        blank = section.RequiresBlankPageBefore(_pages.Count + 1, next);
+                        // Section.RequiresBlankPageBefore without reading the settings again for every section.
+                        blank = ctx.HeaderFooters.EvenAndOddHeaders && (((_pages.Count + 1) ^ next) & 1) != 0;
                     }
 
                     if (blank)
@@ -148,7 +149,7 @@ public static partial class LayoutEngine
             }
 
             var blocks = new List<FormattedParagraph>();
-            Collect(section.Blocks(), blocks, ct);
+            Collect(section.Blocks(ctx.Body), blocks, ct);
             AppendEndnotes(section, blocks);
             if (balance && !probe && _cols.Length > 1 && blocks.Count > 0)
             {
@@ -192,7 +193,7 @@ public static partial class LayoutEngine
             SectionGeometry geo = _geo ?? SectionGeometry.Default();
             bool first = _sectionStartPending && !blank;
             long printed = _printedLast + 1;
-            if (first && geo.Source?.PageNumbering.Start is { } start)
+            if (first && geo.PageNumbering.Start is { } start)
             {
                 // ECMA-376 Part 1 §17.6.12 (pgNumType start): the section's first page prints this number.
                 printed = start;
@@ -208,7 +209,7 @@ public static partial class LayoutEngine
             var page = new LayoutPage(_pages.Count + 1, _sectionIndex, geo.Width, geo.Height, area)
             {
                 PrintedNumber = printed,
-                PrintedNumberText = NumberFormatter.Format(geo.Source?.PageNumbering.Format, printed).Text,
+                PrintedNumberText = NumberFormatter.Format(geo.PageNumbering.Format, printed).Text,
                 IsBlank = blank,
                 IsFirstPageOfSection = first,
             };
@@ -234,7 +235,7 @@ public static partial class LayoutEngine
             EnterColumn();
             _honourSpaceBefore = _pages.Count == 1;
             AddBorders(page, geo, area, first);
-            if (geo.Source?.LineNumbering is { Restart: "newPage" } ln)
+            if (geo.LineNumbering is { Restart: "newPage" } ln)
             {
                 _lineCounter = ln.Start - 1;
             }
@@ -404,7 +405,7 @@ public static partial class LayoutEngine
             var state = new PageFieldState
             {
                 Printed = printed,
-                NumberFormat = sec.PageNumbering.Format,
+                NumberFormat = geo.PageNumbering.Format,
                 NumPages = totals?.NumPages ?? 0,
                 SectionPages = totals is not null && sec.Index < totals.SectionPages.Length ? totals.SectionPages[sec.Index] : 0,
                 SectionNumber = sec.Index + 1,
@@ -412,7 +413,7 @@ public static partial class LayoutEngine
                 Totals = totals,
             };
 
-            HeaderFooter? header = sec.ForPage(HeaderFooterKind.Header, first, printed).Story;
+            HeaderFooter? header = ctx.HeaderFooters.ForPage(sec, HeaderFooterKind.Header, first, printed);
             if (header is not null)
             {
                 List<FormattedParagraph> fps = FormatStory(header, state, area.Width);
@@ -422,7 +423,7 @@ public static partial class LayoutEngine
                 AddWatermark(page, header, geo, area);
             }
 
-            HeaderFooter? footer = sec.ForPage(HeaderFooterKind.Footer, first, printed).Story;
+            HeaderFooter? footer = ctx.HeaderFooters.ForPage(sec, HeaderFooterKind.Footer, first, printed);
             if (footer is not null)
             {
                 List<FormattedParagraph> fps = FormatStory(footer, state, area.Width);
@@ -667,7 +668,7 @@ public static partial class LayoutEngine
 
         private void ResetLineNumbers(SectionGeometry geo, bool firstOfDocument)
         {
-            if (geo.Source?.LineNumbering is not { } ln)
+            if (geo.LineNumbering is not { } ln)
             {
                 return;
             }
@@ -683,7 +684,7 @@ public static partial class LayoutEngine
 
         private void NumberLine(FormattedParagraph fp, FormattedLine fl, LayoutLine line, double y, double left)
         {
-            if (probe || _geo?.Source?.LineNumbering is not { } ln || ln.CountBy <= 0)
+            if (probe || _geo?.LineNumbering is not { } ln || ln.CountBy <= 0)
             {
                 return;
             }

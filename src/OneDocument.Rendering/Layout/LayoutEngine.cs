@@ -48,15 +48,17 @@ public static partial class LayoutEngine
         FieldFacts? facts = null;
         Dictionary<NoteKey, int>? notePages = null;
         int maxPasses = Math.Clamp(opt.MaxFieldPasses, 1, 50);
+        // The sections and their blocks are read once: finding them walks the whole body, which page by page would be the square of its length.
+        IReadOnlyList<Section> sections = work.Sections;
+        List<BlockElement> body = [.. work.Body.Blocks()];
         for (int pass = 1; ; pass++)
         {
             opt.ResultSink?.Reset();
             var env = new FieldEnv { Doc = work, Model = model, Options = opt, Facts = facts };
-            var ctx = new LayoutContext(work, fonts, compat, fontTable) { Fields = env, NotePlan = NotePlan.Build(work, work.Sections, notePages) };
+            var ctx = new LayoutContext(work, fonts, compat, fontTable) { Fields = env, NotePlan = NotePlan.Build(work, sections, body, notePages), Body = body, HeaderFooters = new HeaderFooterStories(work, sections) };
             env.Notes = ctx.NotePlan;
             ctx.Notes.AddRange(pending);
             var flow = new Flow(ctx, opt, facts?.Totals, probe: false);
-            IReadOnlyList<Section> sections = work.Sections;
             for (int s = 0; s < sections.Count; s++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -71,7 +73,7 @@ public static partial class LayoutEngine
             flow.Finish();
             // Footnote numbers that restart on each page depend on where the references land.
             bool notesSettled = !ctx.NotePlan.UsesPageRestart || ctx.NoteRefPages.Count == (notePages?.Count ?? -1) && ctx.NoteRefPages.All(p => notePages!.TryGetValue(p.Key, out int pg) && pg == p.Value);
-            FieldFacts? built = env.UsedFacts ? FieldFacts.Build(flow.Pages, model, PageTotals.Of(flow.Pages, sections.Count), work) : null;
+            FieldFacts? built = env.UsedFacts ? FieldFacts.Build(flow.Pages, model, PageTotals.Of(flow.Pages, sections.Count), sections) : null;
             bool fieldsSettled = built is null || (facts is not null && facts.Equals(built));
             int limit = Math.Max(env.UsedFacts ? maxPasses : 1, ctx.NotePlan.UsesPageRestart ? 4 : 1);
             if ((fieldsSettled && notesSettled) || pass >= limit)

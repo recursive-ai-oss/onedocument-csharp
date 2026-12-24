@@ -31,10 +31,10 @@ internal sealed class FieldFacts : IEquatable<FieldFacts>
     /// <summary>The paragraphs that start on each page, in page order.</summary>
     public List<int>[] ByPage = [];
 
-    public static FieldFacts Build(IReadOnlyList<LayoutPage> pages, FieldModel model, PageTotals totals, Document doc)
+    public static FieldFacts Build(IReadOnlyList<LayoutPage> pages, FieldModel model, PageTotals totals, IReadOnlyList<Section> sections)
     {
         var facts = new FieldFacts { Totals = totals };
-        IReadOnlyList<Section> sections = doc.Sections;
+        var formats = new (bool Read, string? Format)[sections.Count];
         facts.Pages = new PageFact[pages.Count];
         facts.ByPage = new List<int>[pages.Count];
         facts.FirstPage = new int[model.Paragraphs.Count];
@@ -42,7 +42,18 @@ internal sealed class FieldFacts : IEquatable<FieldFacts>
         for (int i = 0; i < pages.Count; i++)
         {
             LayoutPage page = pages[i];
-            string? format = page.SectionIndex < sections.Count ? sections[page.SectionIndex].PageNumbering.Format : null;
+            string? format = null;
+            if (page.SectionIndex < sections.Count)
+            {
+                ref (bool Read, string? Format) known = ref formats[page.SectionIndex];
+                if (!known.Read)
+                {
+                    known = (true, sections[page.SectionIndex].PageNumbering.Format);
+                }
+
+                format = known.Format;
+            }
+
             facts.Pages[i] = new PageFact { Printed = page.PrintedNumber, Format = format, Section = page.SectionIndex };
             facts.ByPage[i] = [];
             Visit(facts, model, page, i);

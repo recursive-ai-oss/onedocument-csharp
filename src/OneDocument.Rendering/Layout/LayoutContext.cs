@@ -171,6 +171,10 @@ internal sealed class LayoutContext
         return match;
     }
 
+    public required IReadOnlyList<BlockElement> Body { get; init; } // the blocks of the body, read once for the layout
+
+    public required HeaderFooterStories HeaderFooters { get; init; }
+
     public void NoteOnce(string key, string code, string message, BlockElement? source)
     {
         if (_noteOnce.Add(key))

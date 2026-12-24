@@ -144,6 +144,15 @@ public sealed partial class Section
         }
     }
 
+    // The blocks of this section out of the body's blocks, for a reader that holds them: the walk in Blocks() starts at the top of the body.
+    internal IEnumerable<BlockElement> Blocks(IReadOnlyList<BlockElement> body)
+    {
+        for (int i = _firstBlock; i <= _lastBlock && i < body.Count; i++)
+        {
+            yield return body[i];
+        }
+    }
+
     /// <summary>Gets how the section starts; <see cref="SectionBreakType.NextPage"/> when <c>w:type</c> is absent.</summary>
     public SectionBreakType BreakType => Wml.Attr(Wml.Child(_properties, "type"u8) ?? default, "val") switch
     {

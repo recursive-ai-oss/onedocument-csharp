@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.5] - Unreleased
+
+### Files that end the process
+
+- Converting a Word document to PDF, images or SVG took time with the square of its number of pages: a file of a few kilobytes with thousands of page breaks or empty sections kept a server busy for minutes or hours. The time now grows in line with the pages. A broken header or footer reference is now listed once per section among the defects, not again for every page.
+
 ## [1.0.4] - 2026-12-24
 
 This release fixes files that can end your process and sanitising that left content behind. If you open files from others, update.
