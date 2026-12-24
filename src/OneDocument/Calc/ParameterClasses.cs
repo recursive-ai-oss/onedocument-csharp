@@ -53,7 +53,8 @@ internal static class ParameterClasses
     // 16.0.20625 shows @ there in Formula2. A bit per parameter from the first; -1 is every parameter, -2 every one but the first.
     private static readonly FrozenDictionary<string, int> SingleValued = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["CELL"] = 1, ["DDB"] = 8, ["CHOOSE"] = -1, ["CHOOSECOLS"] = -2, ["CHOOSEROWS"] = -2, ["DROP"] = -2, ["EXPAND"] = -2, ["FILTER"] = 4, ["GROWTH"] = 8,
+        ["AGGREGATE"] = 8, ["CELL"] = 1, ["DAVERAGE"] = -2, ["DCOUNT"] = -2, ["DCOUNTA"] = -2, ["DDB"] = 8, ["DGET"] = -2, ["DMAX"] = -2, ["DMIN"] = -2,
+        ["DPRODUCT"] = -2, ["DSTDEV"] = -2, ["DSTDEVP"] = -2, ["DSUM"] = -2, ["DVAR"] = -2, ["DVARP"] = -2, ["CHOOSE"] = -1, ["CHOOSECOLS"] = -2, ["CHOOSEROWS"] = -2, ["DROP"] = -2, ["EXPAND"] = -2, ["FILTER"] = 4, ["GROWTH"] = 8,
         ["HLOOKUP"] = -1, ["HYPERLINK"] = -1, ["IF"] = -1, ["IFERROR"] = -1, ["IFNA"] = -1, ["IFS"] = -1, ["INDEX"] = -2, ["INDIRECT"] = -1,
         ["LINEST"] = 12, ["LOGEST"] = 12, ["MATCH"] = 4, ["MUNIT"] = -1, ["OFFSET"] = -2, ["SEQUENCE"] = -1, ["SORT"] = -2, ["SORTBY"] = 0b0101_0100,
         ["SWITCH"] = -1, ["TAKE"] = -2, ["TEXTSPLIT"] = -1, ["TREND"] = 8, ["UNIQUE"] = -2, ["VLOOKUP"] = -1, ["WRAPCOLS"] = -2, ["WRAPROWS"] = -2,

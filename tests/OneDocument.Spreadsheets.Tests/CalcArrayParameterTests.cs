@@ -62,6 +62,9 @@ public sealed class CalcArrayParameterTests
     [InlineData("SUMPRODUCT(CHOOSE(2,A1:A3,B1:B3))", "60")]
     [InlineData("SUMPRODUCT(SUBTOTAL(9,OFFSET(B1,ROW(B1:B3)-1,0)))", "60")]
     [InlineData("SUM(LEN({\"a\",\"bb\"}))", "3")]
+    [InlineData("SUMPRODUCT(N(+A1:A3))", "4")]
+    [InlineData("SUMPRODUCT(QUOTIENT(B1:B3*1,10))", "6")]
+    [InlineData("SUMPRODUCT(QUOTIENT(B1:B3,10))", "Value")]
     // IF, IFERROR and TRANSPOSE want the array entry even inside SUMPRODUCT, and SUM, MAX and LEN do on their own.
     [InlineData("SUMPRODUCT(IF(A1:A3=1,B1:B3,0))", "Value")]
     [InlineData("SUMPRODUCT(MMULT(TRANSPOSE(--(A1:A3=1)),B1:B3))", "Value")]

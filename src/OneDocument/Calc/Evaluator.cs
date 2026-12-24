@@ -619,18 +619,26 @@ public sealed class Evaluator
         bool outerArray = _inArray;
         for (int i = 0; i < args.Count; i++)
         {
+            char parameter = 'b';
             if (_options.LegacyImplicitIntersection)
             {
-                _inArray = !ParameterClasses.TakesOneValue(def.Name, i) && ParameterClasses.Of(def.Name, i, args.Count) switch
+                parameter = ParameterClasses.Of(def.Name, i, args.Count);
+                _inArray = !ParameterClasses.TakesOneValue(def.Name, i) && parameter switch
                 {
                     'a' or 'e' => true,
-                    'n' or 'w' => false,
+                    'w' => false,
                     _ => outerArray,
                 };
             }
 
             CalcValue v = Eval(args[i]);
             ArgKind kind = def.KindOf(i);
+            // The former add-in functions take no range for a value even below an array parameter; an array computed there they take.
+            if (parameter == 'n' && v.Kind == ValueKind.Reference)
+            {
+                _inArray = false;
+            }
+
             switch (kind)
             {
                 case ArgKind.Value:
