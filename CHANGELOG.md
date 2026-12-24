@@ -4,61 +4,74 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-## [1.0.5] - Unreleased
+## [1.1.0] - 2026-12-24
 
-### Files that end the process
+**Update if you open files from others, or if you recalculate workbooks.**
 
-- Converting a Word document to PDF, images or SVG took time with the square of its number of pages: a file of a few kilobytes with thousands of page breaks or empty sections kept a server busy for minutes or hours. The time now grows in line with the pages. A broken header or footer reference is now listed once per section among the defects, not again for every page.
-- A chart shown by many frames was read again for each of them when converting to PDF, images or SVG, so a presentation of a few kilobytes took over a minute. A chart is now read once. A file whose charts together claim millions of points and are each shown again and again has the frames past a limit left empty, with the note `chart.reread-limit`.
-- A long table, in a file of a few kilobytes, took time with the square of its number of rows to convert to PDF, images, SVG or Markdown. The time now grows in line with the rows.
-- A Word document with many `STYLEREF` fields, or one in a header over many pages, took time with the square of its size to convert to PDF, images or SVG.
-- A Word document with thousands of lists or list overrides took time with the square of their number to convert.
-- A table style with thousands of conditional formatting entries was read again for every paragraph and run of a table, so a file of a few kilobytes kept a server busy for a minute. It is now read once.
-- A table style with thousands of conditional formatting entries was read again for every paragraph and run of a table, so a file of a few kilobytes kept a server busy for minutes. It is now read and merged once.
-- Styles based on one another in a chain thousands long made converting a small Word document take minutes. A chain is now followed over at most `OfficeLimits.MaxRecursionDepth` (256) styles; the styles further up are left out, and `docx.style-chain-too-long` says so once among the defects.
-- Converting PowerPoint and Excel files to PDF took time or memory out of proportion to the file for many placeholders, many hyperlinks in one shape, a picture shown on many slides or sheets (now stored once in the PDF) and a long text repeated in many cells. Pages of a laid-out workbook can also be painted from several threads.
-- Opening a workbook that states one row in many pieces took time and memory with the square of their number.
-- Opening or converting an `.xls` file of a few hundred kilobytes that lists thousands of sheets took minutes. The sheet list is now built in one step, and appending a sheet to a workbook no longer compares it with every other pair of sheets.
-- A `.ppt` file of a few hundred kilobytes whose thousands of slide entries all name one slide took minutes and gigabytes of memory to convert or redact. A slide container is now read for one entry only; the other entries are dropped and listed as `ppt.slide-repeated` among the defects.
-- A document with thousands of footnotes or endnotes took time and memory with the square of their number to convert to HTML, ODT, Markdown or RTF, or to append: a Word file of 88 KB took over 100 seconds. Both now grow in line with the notes.
-- A document with thousands of comments, such as overlapping ones, took time with the square of their number to convert to ODT or RTF, or to append: a file of 172 KB took over 100 seconds. It now grows in line with the comments.
-- Appending a document with thousands of sections that have headers or footers took time and memory far beyond their number: an RTF file of 112 KB took over 100 seconds. Both now grow in line with the file.
+- **Small files could take minutes.** In 1.0.0 to 1.0.4 a file of a few kilobytes that repeats one thing thousands of times could keep a server busy for minutes or use up its memory, just by being opened, converted or edited. The cases we found are fixed; those that are left are listed below.
+- **Common formulas gave wrong results.** `Recalculate` got formulas such as `SUMPRODUCT((A1:A10="x")*B1:B10)` wrong, some of them without an error. Results stored in a file were not touched until you recalculated. If you saved recalculated workbooks with formulas like the ones below, recalculate them with this version.
+
+Imported HTML also looks different, closer to a browser; see "HTML import".
 
 ### Formulas that give other results
 
-These change what `Recalculate` gives for formulas entered without the array entry: those set through `Cell.Formula`, and those of a file that are not array formulas. Values stored in a file stay as they are until you recalculate.
+This is about formulas entered without the array entry: those set through `Cell.Formula`, and those in a file that are not array formulas.
 
-- `SUMPRODUCT`, `MMULT`, `LOOKUP`, `INDEX`, `AGGREGATE` and other functions that work on whole arrays now keep the ranges below them whole, as Excel does. Before, `SUMPRODUCT((A1:A10="x")*B1:B10)` or `SUMPRODUCT(1/COUNTIF(A1:A10,A1:A10))` gave `#VALUE!`, or a wrong number with no error when the formula stood in a row the range covers.
+- `SUMPRODUCT`, `MMULT`, `LOOKUP`, `INDEX`, `AGGREGATE` and other functions that work on whole arrays now keep the ranges inside them whole, as Excel does. Before, `SUMPRODUCT((A1:A10="x")*B1:B10)` or `SUMPRODUCT(1/COUNTIF(A1:A10,A1:A10))` gave `#VALUE!`, or a wrong number with no error when the formula stood in a row the range covers. The arguments that Excel still takes one value from are cut as Excel cuts them.
+- A formula reached by `INDIRECT` or `OFFSET` that had not been calculated yet was read with its old value, or as 0, with no error. It is now calculated first, and a circle that goes through these functions is reported as one.
 - A range given to a function that takes one value, such as `LEN(C2:C4)`, took the wrong cell when the range did not start in row 1 or column A.
 - `IFERROR`, `IFNA` and `SWITCH` now take the cell of the formula's own row or column from a range, as `IF` does.
-- Inside those functions, the arguments that Excel still takes one value from are cut as Excel cuts them: what `IF`, `CHOOSE`, `IFERROR` and `SWITCH` choose from when it is computed, the value `VLOOKUP`, `HLOOKUP` and `XLOOKUP` look up, the row and column of `INDEX`, the offsets of `OFFSET` and others.
 - An array constant or a computed array given to a function that takes one value is worked element by element, so `SUM(LEN({"a","bb"}))` is 3.
-- A formula reached by `INDIRECT` or `OFFSET` that had not been calculated yet was read with its old value, or as 0, also by a full recalculation, with no error. It is now calculated first, and a circle that goes through these functions is reported as one.
-- An `.xls` file of a few hundred kilobytes in which thousands of shapes show one picture took gigabytes of memory or minutes to convert or redact. The picture is now stored once in the workbook, however many shapes show it.
-- Converting a small spreadsheet whose many cells share one very long text to `.ods`, HTML or Markdown ran out of memory. What these exports write again now counts against `OfficeLimits.MaxAllocationBytes` (1 GiB by default), and past it they end in `OfficeLimitException`. A text of up to 1,000 characters is not counted.
-- A presentation with thousands of slides on a master of thousands of shapes took minutes to convert to PDF or images. Each shape of a master or layout now counts as 4 KiB of `OfficeLimits.MaxAllocationBytes` for each slide that shows it, and past the limit (about 260,000 shapes painted, by default) the conversion ends in `OfficeLimitException`.
-
-### Stopping long work
-
-- Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula, and while a `LAMBDA`, a long array or `MMULT` runs.
-- A recalculation that was cancelled left the formulas it had not reached with their old values for good: the next `Recalculate` found nothing to do. The next call now calculates every formula again.
-- Cancelling the conversion of a workbook to PDF or images waited until the conditional formats of the sheet had all been worked out. It now stops between cells.
-- Exporting a Word document or a workbook to images or SVG did not look at the cancellation token until the whole file was laid out. It now does.
-- Opening, extracting the text of or converting an OpenDocument file (`.odt`, `.ods`, `.odp` and their flat forms) with a long chain of parent styles took time and memory with the square of its length: a file of 68 KB took 41 seconds and 10 GB. Both now grow in line with the file.
-- Appending a document with `StyleConflict.UseSource` left the first paragraph or run using each replaced style without its style.
-- Appending a Word document with thousands of styles, checking its accessibility or converting it to Markdown took time with the square of their number.
-- A `.doc` file under a megabyte could name one long list of paragraph properties from hundreds of thousands of paragraphs, so that opening it or reading its text ran for minutes and out of memory. It now ends in `OfficeLimitException` (`MaxExpansionRatio`).
-- Converting a Word document with thousands of lists to HTML took time with the square of their number.
-- A Word document with thousands of styles in a chain still took long to convert to Markdown or check for accessibility: each chain is now followed once.
 
 ### HTML import
 
-- A small page whose style sheet is very costly to apply could keep an HTML import, a Markdown import with raw HTML or a template `html` tag busy for minutes after the caller had cancelled. They now stop soon after the token is cancelled.
-- HTML import now uses RecursiveAI.OneHtml 1.14.0 (was 1.5.1). Documents made from HTML change where the old version departed from HTML and CSS: relative font sizes are no longer applied twice to text inside headings and other elements; list items follow the alignment around them; `font` shorthands with a percentage size, media queries with viewport units and legacy `-webkit-` properties are honoured; text with `font-size: 0` is kept at 1 point; a percentage `line-height` becomes a minimum line height instead of a multiple; form control text kept with `HtmlSanitization.KeepInert` gets the font of a browser's controls.
-- An `.odt` of 2 KB that names one tracked deletion thousands of times took minutes and tens of gigabytes to open, convert or extract. Each repeat now counts against `OfficeLimits.MaxAllocationBytes`, and such a file ends in `OfficeLimitException`.
-- Replacing text took time with the square of the number of matches in one paragraph (`.docx` and `.pptx`) or in one rich-text cell (`.xlsx`): 4,000 matches in a file of 3 KB ran for more than 100 seconds. It now grows in line with the matches. The files written are the same as before.
-- A page header or footer was laid out from the start for every page, so a long header in a document of many pages took minutes and gigabytes. A header or footer paragraph without fields or drawings is now laid out once.
-- Redacting a `.pptx` with thousands of paragraphs in one shape took time and memory with the square of their number: a file of under 10 KB ran for more than two minutes. It now grows in line with the paragraphs, and what is removed is unchanged.
+HTML import now uses RecursiveAI.OneHtml 1.14.1 (was 1.5.1).
+
+- Text inside headings and other sized elements is no longer enlarged twice: `<h1>Title <span>x</span></h1>` gave a span of 48 pt, now 24 pt, as in a browser. Documents can get longer or shorter by that.
+- List items follow the centring or right alignment around them.
+- More style rules take effect, among them `font:` with a percentage size. A percentage `line-height` is now a minimum line height, and text with `font-size: 0` comes out at 1 pt instead of full size.
+- Content of a fixed-width table wider than the page can now run past the page edge when it is aligned right.
+
+### Files that took minutes or gigabytes
+
+Time and memory now grow in line with the file, unless a limit is named.
+
+- **Word to PDF, images and SVG:** thousands of pages, sections, table rows, lists or `STYLEREF` fields; long page headers and footers; table styles with thousands of conditional entries. Styles based on one another are followed over at most `OfficeLimits.MaxRecursionDepth` (256) styles; the rest is left out and reported once as `docx.style-chain-too-long`.
+- **Word to HTML, Markdown, OpenDocument and RTF, appending and the accessibility check:** thousands of footnotes, comments, styles or lists, and sections with headers.
+- **PowerPoint and Excel to PDF:** many placeholders or hyperlinks, one chart or picture shown again and again, one long text in many cells. A picture is now stored once in the PDF, which makes some files much smaller. A file whose charts claim millions of points and are shown many times has the frames past a limit left empty, with the note `chart.reread-limit`.
+- **Replacing text** with thousands of matches in one paragraph or rich-text cell, and **redacting** a `.pptx` with thousands of paragraphs in one shape. What is replaced or removed is unchanged.
+- **OpenDocument** files with a long chain of parent styles: 68 KB took 41 seconds and 10 GB to open.
+- **`.xlsx`** files that state one row in many pieces, and **`.xls`** files with thousands of sheets or one picture in thousands of shapes.
+- **`.ppt`** files whose slide entries all name one slide: it is read once, and the others are reported as `ppt.slide-repeated`.
+
+### Stopping long work
+
+- Cancelling a recalculation on one thread did nothing until it had finished. The token is now looked at before every formula and while a long one runs.
+- **After a cancelled recalculation, some formulas kept their old values for good:** the next `Recalculate` found nothing to do. It now calculates every formula again.
+- Conditional formats, the export of Word files and workbooks to images and SVG, HTML and Markdown import and the template `html` tag now stop soon after the token is cancelled.
+
+### Also fixed
+
+- Pages of a laid-out workbook can be painted from several threads. Before, that could draw wrong numbers.
+- Appending a document with `StyleConflict.UseSource` left the first paragraph or run using each replaced style without its style.
+
+### Files that are now refused
+
+These end in `OfficeLimitException`, which names the limit to raise. We found no ordinary file that comes near them.
+
+- `.doc` files that name one long list of paragraph properties from hundreds of thousands of paragraphs (`MaxExpansionRatio`).
+- `.odt` files that repeat one tracked deletion thousands of times, saving a workbook as `.ods`, HTML or Markdown when one long text in many cells adds up to more than the limit, and decks whose masters and layouts put more than about 262,000 shapes on all slides together (`MaxAllocationBytes`).
+
+### Still slow
+
+If you open files from others, pass a `CancellationToken` with a time limit. These small files can still take from ten seconds to about two minutes:
+
+- a page header of thousands of paragraphs in a document of many pages (also about 4 GB of memory), or many references to one very long bookmark, to PDF;
+- one text of tens of thousands of characters in thousands of cells, to PDF;
+- thousands of formulas or conditional formats that each read a whole column;
+- HTML with thousands of style rules such as `div div div p` over thousands of paragraphs.
+
+Inside one slide, one step of laying out a Word document, or one function over a very large range, the token is still looked at late.
 
 ## [1.0.4] - 2026-12-24
 
