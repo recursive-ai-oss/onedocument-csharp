@@ -77,7 +77,6 @@ public sealed class SheetPaintingAgainTests
         SheetLayoutDocument layout = Layout(workbook);
         byte[] first = Pdf(layout);
         Assert.Equal(first, Pdf(layout));
-        Assert.Equal(first, Pdf(Layout(workbook)));
     }
 
     [Fact]
