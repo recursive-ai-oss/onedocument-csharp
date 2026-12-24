@@ -100,4 +100,22 @@ public sealed class CalcRunTimeReferenceTests
         Assert.Equal(0, result.CircularCells);
         Assert.Equal(6, sheet["H3"].Value.Number);
     }
+
+    [Fact]
+    public void AChainTooDeepToFollowIsReported()
+    {
+        using Workbook workbook = Workbook.Create();
+        Worksheet sheet = workbook.Sheets[0];
+        for (int i = 1; i <= 300; i++)
+        {
+            sheet["B" + i].Formula = "INDIRECT(\"B" + (i + 1) + "\")+1";
+        }
+
+        sheet["B301"].Value = 0;
+
+        Calc.RecalcResult result = workbook.Recalculate();
+
+        Assert.NotEqual(300, sheet["B1"].Value.Number);
+        Assert.NotEmpty(result.LimitCells);
+    }
 }

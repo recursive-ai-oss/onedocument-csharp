@@ -888,6 +888,7 @@ internal sealed partial class CalcEngine
         // Each formula waiting for another is a level of this thread's stack, which may be small.
         if (w.Stack.Count >= MaxInlineDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
+            ReportTooDeep(w.Stack.Count > 0 ? w.Stack[^1] : n);
             return false;
         }
 
@@ -972,6 +973,17 @@ internal sealed partial class CalcEngine
         {
             WorkbookResolver.LimitHit = outerLimit;
         }
+    }
+
+    // The formula reads one that is not calculated here, so what it shows, and what reads it, may be out of date.
+    private void ReportTooDeep(int n)
+    {
+        CalcGraph.Decode(_graph!.Keys[n], out int s, out int r, out int c);
+        Worksheet ws = Book.Sheets[s];
+        LimitReached(ws, r, c);
+        _wb.OpenContext.Defects.Report(new Defect(DefectKind.Limit, "calc.limit-exceeded", DefectSeverity.Repaired,
+            "Too many formulas reached through INDIRECT or OFFSET wait for each other; this one used a value that had not been calculated.",
+            DefectLocation.InCell(ws.Name, new CellAddress(r, c).ToString())));
     }
 
     private void LimitReached(Worksheet ws, int row, int column) => _result.LimitCells.Enqueue(ws.Name + "!" + new CellAddress(row, column));

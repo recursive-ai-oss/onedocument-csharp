@@ -284,7 +284,7 @@ Locations are the sheet and cell address. These are reported to `OpenContext.Def
 |---|---|---|
 | `calc.circular-reference` | repaired | A formula is part of a circular reference (or reads itself). Without iterative calculation it reads as 0, and so does every formula on the cycle. |
 | `calc.formula-unparsable` | dropped | A formula's text cannot be read; the cell keeps its stored value and is left out of the dependency graph. |
-| `calc.limit-exceeded` | repaired | Evaluating a formula passed a limit (steps, allocation); the cell shows `#VALUE!`. Also an array formula or data table whose range is too large to fill: an array formula's cell shows `#VALUE!`, and the other cells keep their stored values. |
+| `calc.limit-exceeded` | repaired | Evaluating a formula passed a limit (steps, allocation); the cell shows `#VALUE!`. Also an array formula or data table whose range is too large to fill: an array formula's cell shows `#VALUE!`, and the other cells keep their stored values. Also a chain of more than 200 formulas that read each other through `INDIRECT` or `OFFSET` against the calculation order: the cell keeps what it gave from a value not yet calculated. |
 | `calc.iteration-limit` | repaired | Iterative calculation is on and a circular reference was still changing by more than the maximum change after the maximum number of iterations. The cells keep their last values. Located at the first cell of the cycle. |
 | `calc.external-resolve-failed` | repaired | The `IExternalWorkbookResolver` threw an `OfficeException` or `IOException` for a link. The link's cached values are used. Located at the link's part. |
 
